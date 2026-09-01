@@ -1,0 +1,120 @@
+# Proof of Concept — pair-spread backtest, minimum viable rebuild
+
+A from-scratch rebuild of the Concept-Proof backtest engine, per
+`Concept-Proof/docs/backtest_rebuild_handoff.md`. The **data updaters were
+ported** from Concept-Proof (reviewed first); the **feature builder, engine,
+grid and screen were rewritten** from the handoff's reasoning, not the old
+code.
+
+Two pairs, one strategy: the same equity listed in two places, hedged leg
+against leg, trading mean reversion of the price gap — while refusing to
+believe any edge smaller than the cost of crossing two order books.
+
+| | Taiwan leg | Overseas leg | FX | Sessions |
+|---|---|---|---|---|
+| `ccf_umc` | TAIFEX CCF (2,000 sh/contract) | NYSE:UMC ADR (=5 sh) | FX_IDC USDTWD splice | NYSE RTH |
+| `qff_tsm` | TAIFEX QFF (100 sh/contract) | OKX TSM-USDT perp (=5 sh) | BitoPro USDT/TWD 1m | TAIFEX clock |
+
+## Running
+
+Everything runs in the `ConceptProof` conda env (see `requirements.txt`):
+
+```
+conda run -n ConceptProof python scripts/backtest/engine.py --self-test
+conda run -n ConceptProof python scripts/backtest/engine.py --pair ccf_umc --window 1950 --entry-z 2 --exit-z 0.25
+conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
+conda run -n ConceptProof python scripts/update_data.py            # refresh bars + rebuild spreads
+```
+
+Single runs and grids write to `data/runs/<tag>/` (trades.csv, equity.csv,
+summary.json / grid.csv, survivors.csv).
+
+## Layout
+
+```
+scripts/
+  lib/        paths, Taipei time, bar IO, FX splice, IBKR fee schedule,
+              pairs.py  <- THE registry: contract terms, tick & displacement
+                           schedules, fees, session model, weekend policy
+  ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
+              ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
+              ibkr_umc (optional deep UMC backfill; needs IB Gateway)
+  features/   spread.py -> data/features/<pair>/spread_1m.csv
+  backtest/   engine.py (signals, fills, costs, audit, self-tests)
+  report/     grid.py (parameter sweep + tick-based screen)
+  update_data.py  runs the updaters in dependency order, then the spreads
+data/
+  raw/        TAIFEX daily time-&-sales zips, byte-for-byte
+  bars/       canonical 1m series per venue, append-merged forever
+  features/   spread files (pure function of bars; safe to regenerate)
+  runs/       backtest outputs
+```
+
+## The rules that keep the numbers honest
+
+- **Displacement in two places at once.** Half the round-trip book width (in
+  spread units) both shifts the entry/exit thresholds (`z_short = z - d/σ`,
+  `z_long = z + d/σ`; closing flips the side) *and* is charged on every fill
+  (`notional × d / 100` per side). Both live in `engine.py` a few lines apart.
+  It scales 1/price and follows a per-date schedule (QFF's tick cut
+  2026-07-05: 5 → 1 TWD), resolved per bar; the guard checks the **resolved**
+  value.
+- **Signal at close, fill at next tradable bar's open.** Entries cancel after
+  15 minutes unfilled; exits always fill. A leg with no native open at the
+  fill bar fills at the last close and is **labelled** `close` — never
+  silently substituted (`tw_entry_basis` / `tw_exit_basis` on every trade).
+- **Ticks, at the entry-time tick.** `ticks = net / contracts / tick_value`,
+  with the tick in force at ENTRY. The grid screen requires ≥15 trades,
+  median ≥2 ticks, ≤15% of trades under 1 tick, and neighbour cells' mean
+  Sharpe ≥ the grid median. **If nothing passes, that is the finding** — there
+  is deliberately no fallback to the unscreened best.
+- **Windows count bars, not time.** A rolling window spanning a data hole
+  wider than the widest legitimate weekend (3.3 days) takes no entries.
+- **The weekend rule belongs to qff_tsm only**, and is implemented as "the
+  next session starts >24h from now": the perp trades through TAIFEX's halt,
+  so holding is a naked perp position. It also fires before single-leg
+  holidays — same failure, different calendar. ccf_umc has no such rule (both
+  legs halt together; adding it cost 19.7% of net in the old system).
+- **Masks are derived by the engine from `lib/pairs.py`,** never read from
+  data files. The old file-carried masks are exactly how the wrong weekend
+  rule reached ccf_umc.
+- **Independent audit after every run** (`audit_trades`): every fill price,
+  basis label, cost and PnL is re-derived from the input frame at the trade's
+  own timestamps and compared to what the run recorded — not from the trade's
+  own fields, which is how the old self-certifying validator passed its own
+  bug.
+- **First-principles validation** (`scripts/report/validate.py`), deliberately
+  independent of the old system — its results are the thing under doubt, so
+  agreement with them proves nothing. Per pair: every spread row re-derived
+  straight from the raw bar CSVs (exact-minute matches, forward-fill
+  provenance, session membership, and proof that each FX close had already
+  become *known* by the row's close time); **walk-forward invariance** (trades
+  completed inside a 70% prefix must be bit-identical with and without the
+  future 30% — any lookahead anywhere breaks this); trade invariants (fills
+  strictly after signals, inside the delay budget, no position across a halt);
+  and the ledger (final equity − capital = Σ trade PnL). The ledger check
+  caught a real bug on first run: entry costs evaporated from the equity curve
+  at position close.
+- **Costs**: crossing, TAIFEX fee 88 TWD/contract/side, TAIFEX tax
+  `round(price × mult × 2e-5)`, IBKR per-share schedule (ccf_umc) or 5 bps
+  (qff_tsm). Crossing must dominate (observed here: ~78% ccf_umc, ~61%
+  qff_tsm); if it does not, suspect the displacement is not reaching the
+  fills.
+
+## Known caveats
+
+- **qff_tsm displacement is inherited, not observed**: measured on Binance's
+  book, applied to OKX data (thinner). Costs are probably understated until
+  re-measured; every report carries this note.
+- The spread files' credibility rests on `validate.py`'s raw-bar re-derivation,
+  not on agreement with the old repo. (For the record, a one-off diff at
+  rebuild time found qff_tsm identical and ccf_umc differing only where
+  intended: the 2026-03-02 session dropped by the FX-staleness filter the old
+  1m config defined but never applied, plus 201 bars of upstream FX
+  revisions.)
+- tvdatafeed's anonymous endpoint serves ~19 days of UMC 1m; TAIFEX publishes
+  30 trading days of time & sales. **History exists only because the
+  updaters run on a schedule and append-merge.** `data/raw/` holds every
+  TAIFEX zip ever captured; bars can be rebuilt from it with
+  `taifex_1m.py --from-cache`.
+- Raw period returns are reported unannualised, deliberately.

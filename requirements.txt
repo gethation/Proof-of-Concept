@@ -1,0 +1,35 @@
+# Runs on the existing conda env `ConceptProof` (Python 3.12), which already
+# holds all of this:
+#
+#     conda run -n ConceptProof python scripts/backtest/engine.py --self-test
+#
+# To rebuild the env from scratch:
+#
+#     conda create -n ConceptProof python=3.12
+#     conda run -n ConceptProof pip install -r requirements.txt
+
+# --- numerical core -------------------------------------------------------
+# Pinned exactly: the spread files are verified against the previous system's
+# byte-for-byte, and rolling-window edge handling / float formatting move
+# across minor pandas releases. NOTE pandas 3.x stores timestamps at
+# MICROSECOND resolution by default -- the engine normalises with
+# .as_unit("ns") before integer time arithmetic; keep that in mind before
+# floating these pins.
+pandas==3.0.3
+numpy==2.4.6
+
+# --- data ingest ----------------------------------------------------------
+# ccxt: OKX TSM-USDT perp and BitoPro USDT/TWD 1m OHLCV (scripts/ingest/ccxt_ohlcv.py)
+ccxt>=4.5,<5
+
+# requests: TAIFEX time-and-sales archive downloads (scripts/ingest/taifex_ticks.py)
+requests>=2.32,<3
+
+# ib_async: optional deep UMC backfill via IB Gateway (scripts/ingest/ibkr_umc.py);
+# nothing else imports it, so the pipeline runs without a Gateway.
+ib_async>=2.0,<3
+
+# tvdatafeed: NYSE UMC 1m and FX_IDC USDTWD bars (scripts/ingest/tv_bars.py).
+# NOT the PyPI package of the same name -- the maintained rongardF fork,
+# pinned to a commit.
+tvdatafeed @ git+https://github.com/rongardF/tvdatafeed.git@e6f6aaa7de439ac6e454d9b26d2760ded8dc4923
