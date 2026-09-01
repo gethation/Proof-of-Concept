@@ -84,10 +84,14 @@ class PairSpec:
     # sessions
     weekend_force_close: bool = False
     halt_gap_hours: float = 24.0  # inter-session gap that counts as a halt
-    # Which sessions may OPEN a position: "all", or "day" (TAIFEX day session
-    # only; exits stay allowed everywhere). "day" is only meaningful on the
-    # taifex_grid model -- the us_rth window has no overlap with it.
+    # Which sessions may OPEN a position: "all", "day" (TAIFEX day session
+    # only), or "night" (TAIFEX night session only). Only meaningful on the
+    # taifex_grid model -- the us_rth window has no overlap with either.
     entry_sessions: str = "all"
+    # Which sessions may CLOSE a position: "all" (default -- exits fill at the
+    # first open bar), or "night". Restricting exits requires the same or a
+    # narrower entry restriction, or a position could open it cannot close.
+    exit_sessions: str = "all"
 
     # engine defaults
     max_entry_delay_minutes: float = 15.0

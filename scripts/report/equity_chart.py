@@ -228,8 +228,13 @@ def main(argv: list[str]) -> int:
         ticks.append({"i": i, "label": label})
 
     params = summary["params"]
-    day_note = "（僅日盤進場）" if summary.get("entry_sessions") == "day" else ""
-    title = args.title or f"{summary['pair']} 權益曲線{day_note} — {args.run}"
+    if summary.get("exit_sessions") == "night":
+        session_note = "（僅夜盤進出）"
+    elif summary.get("entry_sessions") == "day":
+        session_note = "（僅日盤進場）"
+    else:
+        session_note = ""
+    title = args.title or f"{summary['pair']} 權益曲線{session_note} — {args.run}"
     subtitle = (
         f"window {params['window']} bars · entry_z {params['entry_z']:g} · "
         f"exit_z {params['exit_z']:g} · "

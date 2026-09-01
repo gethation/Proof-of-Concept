@@ -176,14 +176,16 @@ def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
 
 def build_masks(
     spec: PairSpec, index: pd.DatetimeIndex
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """(session_id, entry_allowed, force_close, force_close_is_halt) per bar.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(session_id, entry_allowed, close_allowed, force_close, is_halt) per bar.
 
     ``entry_allowed`` is False throughout any session whose following session
     starts more than ``halt_gap_hours`` later, when the pair carries the
     weekend/halt rule; the session's last bar gets ``force_close``. The final
     bar of the data always force-closes so no position dangles, labelled
-    end-of-data rather than halt.
+    end-of-data rather than halt. Session policies (``entry_sessions`` /
+    ``exit_sessions``) further restrict which bars may open or close a
+    position; ``entry_allowed`` is always a subset of ``close_allowed``.
     """
     if spec.session_model == "taifex_grid":
         keys = taifex_session_keys(index)
@@ -197,19 +199,34 @@ def build_masks(
     session_id[1:] = np.cumsum(keys[1:] != keys[:-1])
 
     entry_allowed = np.ones(n, dtype=bool)
+    close_allowed = np.ones(n, dtype=bool)
     force_close = np.zeros(n, dtype=bool)
     is_halt = np.zeros(n, dtype=bool)
 
-    if spec.entry_sessions == "day":
+    if spec.entry_sessions != "all" or spec.exit_sessions != "all":
         if spec.session_model != "taifex_grid":
             raise RuntimeError(
-                "entry_sessions='day' means the TAIFEX day session, which has "
-                f"no overlap with the {spec.session_model} trading window"
+                "session policies refer to the TAIFEX clock, which has no "
+                f"overlap with the {spec.session_model} trading window"
             )
         minute = index.hour * 60 + index.minute
-        entry_allowed &= (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-    elif spec.entry_sessions != "all":
-        raise RuntimeError(f"Unknown entry_sessions: {spec.entry_sessions!r}")
+        day_bar = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
+        night_bar = (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
+        if spec.entry_sessions == "day":
+            entry_allowed &= day_bar
+        elif spec.entry_sessions == "night":
+            entry_allowed &= night_bar
+        elif spec.entry_sessions != "all":
+            raise RuntimeError(f"Unknown entry_sessions: {spec.entry_sessions!r}")
+        if spec.exit_sessions == "night":
+            if spec.entry_sessions != "night":
+                raise RuntimeError(
+                    "exit_sessions='night' requires entry_sessions='night': a "
+                    "position opened elsewhere could not be closed promptly"
+                )
+            close_allowed &= night_bar
+        elif spec.exit_sessions != "all":
+            raise RuntimeError(f"Unknown exit_sessions: {spec.exit_sessions!r}")
 
     last_of_session = np.zeros(n, dtype=bool)
     last_of_session[:-1] = session_id[1:] != session_id[:-1]
@@ -226,7 +243,7 @@ def build_masks(
                 is_halt[pos] = True
 
     force_close[-1] = True  # end of data
-    return session_id, entry_allowed, force_close, is_halt
+    return session_id, entry_allowed, close_allowed, force_close, is_halt
 
 
 # --------------------------------------------------------------------------
@@ -385,7 +402,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     sig = compute_signals(frame, spec, params)
     index = sig["index"]
     n = len(frame)
-    session_id, entry_allowed, force_close, force_is_halt = build_masks(spec, index)
+    session_id, entry_allowed, close_allowed, force_close, force_is_halt = build_masks(
+        spec, index
+    )
 
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
@@ -408,6 +427,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     pending_exit: dict | None = None
     cancelled_delay = 0
     cancelled_size = 0
+    cancelled_exits = 0
 
     def open_position(i: int, side: int, signal_i: int) -> dict | None:
         tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
@@ -528,17 +548,24 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         )
 
     for i in range(n):
-        # 1. fill a pending exit at this bar's open (exits always allowed)
+        # 1. fill a pending exit at this bar's open, where exits are allowed.
+        # A pending exit that cannot fill within the delay budget is dropped
+        # rather than filled stale hours later: exit signals are re-evaluated
+        # on every actionable bar, so a still-true condition re-fires.
         if position is not None and pending_exit is not None:
-            close_position(
-                position,
-                i,
-                at_close=False,
-                reason="signal",
-                exit_signal_i=pending_exit["signal_i"],
-            )
-            position = None
-            pending_exit = None
+            if close_allowed[i]:
+                close_position(
+                    position,
+                    i,
+                    at_close=False,
+                    reason="signal",
+                    exit_signal_i=pending_exit["signal_i"],
+                )
+                position = None
+                pending_exit = None
+            elif (ts_ns[i] - ts_ns[pending_exit["signal_i"]]) > max_delay_ns:
+                pending_exit = None
+                cancelled_exits += 1
 
         # 2. fill or cancel a pending entry at this bar's open
         if pending_entry is not None:
@@ -561,7 +588,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 pending_entry = {"side": -1, "signal_i": i}  # short the spread
             elif z_long[i] < -params.entry_z:
                 pending_entry = {"side": 1, "signal_i": i}
-        elif position is not None and pending_exit is None and not force_close[i]:
+        elif (
+            position is not None
+            and pending_exit is None
+            and not force_close[i]
+            and close_allowed[i]  # only watch where the next bar can act
+        ):
             zs, zl = z_short[i], z_long[i]
             if position["side"] < 0 and np.isfinite(zl) and zl < -params.exit_z:
                 pending_exit = {"signal_i": i}
@@ -597,7 +629,15 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     trades_df = pd.DataFrame(trades)
     equity_df = pd.DataFrame({"timestamp": index, "equity": equity})
     summary = summarise(
-        trades_df, equity, index, session_id, spec, params, cancelled_delay, cancelled_size
+        trades_df,
+        equity,
+        index,
+        session_id,
+        spec,
+        params,
+        cancelled_delay,
+        cancelled_size,
+        cancelled_exits,
     )
     return {"trades": trades_df, "equity": equity_df, "summary": summary}
 
@@ -616,6 +656,7 @@ def summarise(
     params: Params,
     cancelled_delay: int,
     cancelled_size: int,
+    cancelled_exits: int = 0,
 ) -> dict:
     n_trades = len(trades)
     last_of_session = np.zeros(len(index), dtype=bool)
@@ -638,6 +679,8 @@ def summarise(
     summary = {
         "pair": spec.name,
         "entry_sessions": spec.entry_sessions,
+        "exit_sessions": spec.exit_sessions,
+        "overseas_fee_model": spec.overseas_fee_model,
         "params": {
             "window": params.window,
             "entry_z": params.entry_z,
@@ -653,6 +696,7 @@ def summarise(
         "n_trades": n_trades,
         "cancelled_entries_delay": cancelled_delay,
         "cancelled_entries_size": cancelled_size,
+        "cancelled_exits_window": cancelled_exits,
         "displacement_provenance": spec.displacement_provenance,
     }
     if n_trades == 0:
@@ -1064,6 +1108,40 @@ def self_test() -> None:
         assert trades.iloc[0]["entry_ts"] == stamps[151]
         audit_trades(frame, spec, trades)
 
+    def test_night_only_trading():
+        spec = _synthetic_spec(
+            session_model="taifex_grid",
+            entry_sessions="night",
+            exit_sessions="night",
+            weekend_force_close=True,
+        )
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        mon_night = _minutes("2026-01-05 17:25", 120)
+        tue_day = _minutes("2026-01-06 08:45", 100)
+        tue_night = _minutes("2026-01-06 17:25", 120)
+        stamps = mon_night.append([tue_day, tue_night])
+        s = _base_spread(len(stamps))
+        s[50:] = 3.0  # Monday-night spike: short entry at a night bar
+        # Reversion arrives during the Tuesday DAY session; keep it wiggling
+        # so the rolling std never collapses to zero.
+        s[150:] = -3.0
+        s[151::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        result = run_backtest(frame, spec, params)
+        trades = result["trades"]
+        assert len(trades) >= 1
+        first = trades.iloc[0]
+        entry = pd.Timestamp(first["entry_ts"])
+        entry_minute = entry.hour * 60 + entry.minute
+        assert (
+            entry_minute >= NIGHT_START_MINUTE or entry_minute <= NIGHT_END_MINUTE
+        ), "entry must sit inside the night session"
+        assert first["exit_ts"] >= tue_night[0], (
+            "the exit condition holds all Tuesday day session, but the fill "
+            "must wait for the night session"
+        )
+        audit_trades(frame, spec, trades)
+
     def test_no_lookahead_fill_index():
         spec = _synthetic_spec()
         params = Params(window=10, entry_z=2.0, exit_z=0.0)
@@ -1086,6 +1164,7 @@ def self_test() -> None:
     check("tick regime resolved at entry", test_tick_regime_at_entry)
     check("window spanning a hole takes no entries", test_window_hole_invalidates)
     check("day-only entries: night signal cancels, day fills", test_day_only_entries)
+    check("night-only trading: day exit waits for the night session", test_night_only_trading)
     check("no lookahead in fill indices", test_no_lookahead_fill_index)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
@@ -1107,10 +1186,23 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
-        choices=["all", "day"],
+        choices=["all", "day", "night"],
         default=None,
-        help="Restrict which sessions may OPEN a position (exits stay free). "
-        "'day' = TAIFEX day session only; taifex_grid pairs only.",
+        help="Restrict which sessions may OPEN a position; taifex_grid pairs only.",
+    )
+    parser.add_argument(
+        "--exit-sessions",
+        choices=["all", "night"],
+        default=None,
+        help="Restrict which sessions may CLOSE a position. 'night' requires "
+        "--entry-sessions night.",
+    )
+    parser.add_argument(
+        "--overseas-fee",
+        choices=["bps", "ibkr"],
+        default=None,
+        help="Override the overseas-leg fee model: 'bps' (taker bps of "
+        "notional, Binance/OKX style) or 'ibkr' (per-share IBKR schedule).",
     )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
@@ -1127,6 +1219,13 @@ def main(argv: list[str]) -> int:
     spec = get_pair(args.pair)
     if args.entry_sessions:
         spec = replace(spec, entry_sessions=args.entry_sessions)
+    if args.exit_sessions:
+        spec = replace(spec, exit_sessions=args.exit_sessions)
+    if args.overseas_fee:
+        spec = replace(
+            spec,
+            overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
+        )
     params = Params(window=args.window, entry_z=args.entry_z, exit_z=args.exit_z)
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -1140,6 +1239,8 @@ def main(argv: list[str]) -> int:
     tag = args.tag or (
         f"{spec.name}_w{params.window}_e{params.entry_z:g}_x{params.exit_z:g}"
         + ("_day" if spec.entry_sessions == "day" else "")
+        + ("_night" if spec.exit_sessions == "night" else "")
+        + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -56,9 +56,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
-        choices=["all", "day"],
+        choices=["all", "day", "night"],
         default=None,
-        help="Restrict which sessions may OPEN a position (exits stay free).",
+        help="Restrict which sessions may OPEN a position.",
+    )
+    parser.add_argument(
+        "--exit-sessions",
+        choices=["all", "night"],
+        default=None,
+        help="Restrict which sessions may CLOSE a position.",
+    )
+    parser.add_argument(
+        "--overseas-fee",
+        choices=["bps", "ibkr"],
+        default=None,
+        help="Override the overseas-leg fee model.",
     )
     parser.add_argument("--tag", default=None)
     return parser.parse_args(argv)
@@ -96,6 +108,13 @@ def main(argv: list[str]) -> int:
     spec = get_pair(args.pair)
     if args.entry_sessions:
         spec = replace(spec, entry_sessions=args.entry_sessions)
+    if args.exit_sessions:
+        spec = replace(spec, exit_sessions=args.exit_sessions)
+    if args.overseas_fee:
+        spec = replace(
+            spec,
+            overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
+        )
     windows = [int(w) for w in parse_floats(args.windows)]
     entry_zs = parse_floats(args.entry_z)
     exit_zs = parse_floats(args.exit_z)
@@ -107,8 +126,12 @@ def main(argv: list[str]) -> int:
         f"{len(windows)}x{len(entry_zs)}x{len(exit_zs)} = "
         f"{len(windows) * len(entry_zs) * len(exit_zs)} cells"
     )
-    if spec.entry_sessions != "all":
-        print(f"entry sessions restricted to: {spec.entry_sessions}")
+    if spec.entry_sessions != "all" or spec.exit_sessions != "all":
+        print(
+            f"session policy: entries={spec.entry_sessions}, "
+            f"exits={spec.exit_sessions}"
+        )
+    print(f"overseas fee model: {spec.overseas_fee_model}")
     print(f"displacement: {spec.displacement_provenance}\n")
 
     rows = []
@@ -163,7 +186,10 @@ def main(argv: list[str]) -> int:
     )
 
     tag = args.tag or (
-        f"grid_{spec.name}" + ("_day" if spec.entry_sessions == "day" else "")
+        f"grid_{spec.name}"
+        + ("_day" if spec.entry_sessions == "day" else "")
+        + ("_night" if spec.exit_sessions == "night" else "")
+        + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)
