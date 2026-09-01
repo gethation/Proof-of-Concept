@@ -1,0 +1,190 @@
+"""The pair registry: everything the pipeline needs to know about one pair.
+
+One table owns market structure (sessions, contract terms, tick and
+displacement schedules, fees, the weekend rule) so that no engine, feature
+builder or report hard-codes a per-pair fact. The previous system let a second
+engine mirror this by hand and fall three fields behind; deriving everything
+from here is the fix.
+
+Two structural decisions worth restating:
+
+* **Masks are derived by the engine from this spec, never shipped in data
+  files.** The old split (mask columns in the CCF/UMC spread file, clock-derived
+  masks for QFF/TSM) is how a weekend rule that belongs to one pair silently
+  reached the other.
+
+* **The weekend rule is a hedge-integrity property, not prudence.** QFF/TSM
+  pairs a 24/7 perpetual against a futures leg frozen from Friday night to
+  Monday morning; holding through that freeze is a naked perp position, so the
+  last session before any long halt takes no new entries and force-closes at
+  its end. CCF/UMC's legs halt together, so it carries no such rule -- adding
+  it cost 19.7% of net return and protected against nothing. The engine
+  implements the rule as "next session starts more than ``halt_gap_hours``
+  later", which also covers single-leg holidays, the same failure with a
+  different calendar.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from lib import paths
+from lib.timeutil import parse_taipei
+
+# TAIFEX single-stock futures are quoted per share; the overseas unit (ADR or
+# perp contract) represents this many underlying shares. Both pairs use 5.
+ADR_SHARE_RATIO = 5.0
+
+
+@dataclass(frozen=True)
+class Regime:
+    """Contract terms in force from ``effective`` (Taipei, inclusive) onward.
+
+    ``displacement`` is half the round-trip book width in spread units (one
+    unit is about 1% of leg notional), measured at ``displacement_ref_price``.
+    A tick is a fixed number of TWD while a spread unit is a percentage, so the
+    engine rescales per bar as ``displacement * ref_price / price``.
+    """
+
+    effective: str
+    tick_size_twd: float
+    displacement: float
+    displacement_ref_price: float
+
+    @property
+    def effective_ts(self) -> pd.Timestamp:
+        return parse_taipei(self.effective)
+
+
+@dataclass(frozen=True)
+class PairSpec:
+    name: str
+
+    # market structure
+    session_model: str  # "taifex_grid" | "us_rth"
+    share_ratio: float
+    multiplier: int  # shares per futures contract
+    regimes: tuple[Regime, ...]  # ascending by effective date
+
+    # data inputs
+    tw_bars: Path
+    overseas_bars: Path
+    fx_mode: str  # "bars" (one 1m file) | "splice" (FX_IDC multi-interval)
+    fx_bars: Path | None
+
+    # costs
+    overseas_fee_model: str  # "ibkr_adr" | "bps"
+    displacement_provenance: str
+    taifex_fee_twd: float = 88.0  # per contract per side
+    taifex_tax_rate: float = 2e-5  # round(price * multiplier * rate) per contract/side
+    overseas_fee_bps: float = 5.0  # used when overseas_fee_model == "bps"
+
+    # sessions
+    weekend_force_close: bool = False
+    halt_gap_hours: float = 24.0  # inter-session gap that counts as a halt
+    # Which sessions may OPEN a position: "all", or "day" (TAIFEX day session
+    # only; exits stay allowed everywhere). "day" is only meaningful on the
+    # taifex_grid model -- the us_rth window has no overlap with it.
+    entry_sessions: str = "all"
+
+    # engine defaults
+    max_entry_delay_minutes: float = 15.0
+    capital_twd: float = 2_000_000.0
+    leg_notional_twd: float = 1_000_000.0
+    # A rolling window counts bars, not time; one spanning a hole wider than
+    # the widest legitimate weekend (~3.2 days) averages across a market that
+    # did not exist and must be invalidated, not traded.
+    max_window_gap_days: float = 3.3
+
+    def regime_at(self, ts: pd.Timestamp) -> Regime:
+        """The regime in force at ``ts``. Schedules are short; linear scan."""
+        current = self.regimes[0]
+        for regime in self.regimes[1:]:
+            if ts >= regime.effective_ts:
+                current = regime
+            else:
+                break
+        return current
+
+    def tick_value_twd(self, ts: pd.Timestamp) -> float:
+        regime = self.regime_at(ts)
+        return regime.tick_size_twd * self.multiplier
+
+
+PAIRS: dict[str, PairSpec] = {
+    # TAIFEX CCF (UMC stock futures, 2,000 shares) vs NYSE:UMC ADR (1 ADR = 5
+    # shares). Tradable only inside NYSE RTH, both legs halt together at the
+    # weekend, so no weekend rule.
+    "ccf_umc": PairSpec(
+        name="ccf_umc",
+        session_model="us_rth",
+        share_ratio=ADR_SHARE_RATIO,
+        multiplier=2000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.5,
+                displacement=0.2317,
+                displacement_ref_price=121.50,
+            ),
+        ),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.UMC_1M,
+        fx_mode="splice",
+        fx_bars=None,
+        overseas_fee_model="ibkr_adr",
+        displacement_provenance=(
+            "measured from 2,618 live CCF quote bars at ref price 121.50; "
+            "validated three independent ways against live fills to ~1%"
+        ),
+        weekend_force_close=False,
+    ),
+    # TAIFEX QFF (TSMC stock futures, 100 shares) vs OKX TSM-USDT perpetual
+    # (1 unit = 5 shares). Runs on the TAIFEX clock; the perp trades 24/7, so
+    # the last session before any halt longer than halt_gap_hours is
+    # close-only and force-closes at its end.
+    "qff_tsm": PairSpec(
+        name="qff_tsm",
+        session_model="taifex_grid",
+        share_ratio=ADR_SHARE_RATIO,
+        multiplier=100,
+        regimes=(
+            # TAIFEX cut QFF's tick from 5 TWD to 1 TWD on 2026-07-05, which
+            # cut the crossing cost -- and the noise floor -- by four fifths.
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=5.0,
+                displacement=0.1589,
+                displacement_ref_price=2390.0,
+            ),
+            Regime(
+                effective="2026-07-05",
+                tick_size_twd=1.0,
+                displacement=0.0755,
+                displacement_ref_price=2390.0,
+            ),
+        ),
+        tw_bars=paths.QFF1_1M,
+        overseas_bars=paths.OKX_TSMUSDTP_1M,
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        overseas_fee_model="bps",
+        displacement_provenance=(
+            "INHERITED, NOT OBSERVED: measured on Binance's TSM-USDT book, but "
+            "the data leg is now OKX, which is thinner -- costs are probably "
+            "understated until re-measured on OKX"
+        ),
+        weekend_force_close=True,
+    ),
+}
+
+
+def get_pair(name: str) -> PairSpec:
+    try:
+        return PAIRS[name]
+    except KeyError:
+        raise SystemExit(
+            f"Unknown pair {name!r}. Available: {', '.join(sorted(PAIRS))}"
+        ) from None
