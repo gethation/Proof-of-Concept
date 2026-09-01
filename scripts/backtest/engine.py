@@ -1,0 +1,1166 @@
+"""The backtest engine: executable-price mean reversion on a pair spread.
+
+    python scripts/backtest/engine.py --pair qff_tsm --window 1950 --entry-z 2 --exit-z 0.25
+    python scripts/backtest/engine.py --self-test
+
+Everything here follows one discipline: the edge and the cost of crossing two
+order books are the same order of magnitude, so any place where cost is
+modelled casually produces a profitable-looking strategy that does not exist.
+
+The one idea that must not come apart -- **displacement** (half the round-trip
+book width, in spread units) is applied in two places that must move together:
+
+1. the entry/exit thresholds shift: ``z_short = z - disp/std`` and
+   ``z_long = z + disp/std``; a short entry is judged on z_short, and closing
+   flips the side, so a short exits on ``z_long < -exit_z``;
+2. every fill is charged ``notional * displacement / 100`` per side
+   (a spread unit is already a percent, hence /100).
+
+Both live in this file, a few lines apart, so they cannot drift.
+
+Other rules carried from the measured system (see docs and lib.pairs):
+
+* Signal at a bar's close, fill at the next tradable bar's open. If a leg has
+  no native open at the fill bar, the fill is taken at the forward-filled
+  close and **labelled** ``close`` -- never silently substituted.
+* An entry that cannot fill within ``max_entry_delay_minutes`` is cancelled.
+* Rolling windows count bars, not time: a window spanning a data hole wider
+  than the widest legitimate weekend is invalid and takes no entries.
+* Session masks are derived here from lib.pairs, not read from data files.
+  For a pair whose overseas leg trades through a TAIFEX halt (qff_tsm), the
+  last session before any halt longer than ``halt_gap_hours`` takes no new
+  entries and force-closes on its final bar.
+* Displacement is guarded on the **resolved per-bar value**, not on any input
+  parameter.
+* Results are reported in ticks per contract, using the tick in force at the
+  trade's ENTRY time.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from lib import paths  # noqa: E402
+from lib.ibkr_fees import ibkr_adr_fee_usd  # noqa: E402
+from lib.pairs import PairSpec, Regime, get_pair  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, format_taipei  # noqa: E402
+
+# TAIFEX equity-futures clock, Taipei local minutes past midnight.
+DAY_START_MINUTE = 8 * 60 + 45
+DAY_END_MINUTE = 13 * 60 + 45
+NIGHT_START_MINUTE = 17 * 60 + 25
+NIGHT_END_MINUTE = 5 * 60
+
+TRADING_DAYS_PER_YEAR = 252
+
+REQUIRED_COLUMNS = [
+    "timestamp",
+    "tw_close",
+    "tw_close_filled",
+    "tw_was_filled",
+    "tw_open",
+    "overseas_open",
+    "overseas_close",
+    "fx_open",
+    "fx_close",
+    "fair",
+    "spread",
+]
+NON_NULL_COLUMNS = [
+    "tw_close_filled",
+    "overseas_open",
+    "overseas_close",
+    "fx_open",
+    "fx_close",
+    "spread",
+]
+
+
+@dataclass(frozen=True)
+class Params:
+    window: int  # bars
+    entry_z: float
+    exit_z: float
+
+
+# --------------------------------------------------------------------------
+# input loading
+# --------------------------------------------------------------------------
+
+
+def load_spread_frame(path: Path, spec: PairSpec) -> pd.DataFrame:
+    if not path.exists():
+        raise FileNotFoundError(f"Spread file does not exist: {path}")
+    frame = pd.read_csv(path)
+    missing = set(REQUIRED_COLUMNS).difference(frame.columns)
+    if missing:
+        raise RuntimeError(f"{path} is missing columns: {sorted(missing)}")
+    frame = frame.copy()
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_convert(
+        TAIPEI_TZ
+    )
+    frame["tw_was_filled"] = frame["tw_was_filled"].astype(bool)
+    timestamps = pd.DatetimeIndex(frame["timestamp"])
+    if not timestamps.is_unique:
+        raise RuntimeError(f"{path} has duplicate timestamps")
+    if not timestamps.is_monotonic_increasing:
+        raise RuntimeError(f"{path} is not sorted")
+    nulls = frame[NON_NULL_COLUMNS].isna().sum()
+    bad = nulls[nulls > 0]
+    if not bad.empty:
+        raise RuntimeError(f"{path} has missing values:\n{bad}")
+
+    # Trust but verify: the file's fair/spread must be reproducible from its
+    # own leg columns, or the engine is trading a formula it cannot see.
+    for position in sorted({0, len(frame) // 2, len(frame) - 1}):
+        row = frame.iloc[position]
+        fair = row["overseas_close"] * row["fx_close"] / spec.share_ratio
+        expected = (
+            (fair - row["tw_close_filled"]) / (fair + row["tw_close_filled"]) * 200
+        )
+        if abs(expected - row["spread"]) > 1e-9:
+            raise RuntimeError(
+                f"{path} spread at row {position} does not match its own legs"
+            )
+    return frame
+
+
+# --------------------------------------------------------------------------
+# sessions and masks (derived, never read from data files)
+# --------------------------------------------------------------------------
+
+
+DAY_NS = 86_400_000_000_000
+
+
+def asi8_ns(index: pd.DatetimeIndex) -> np.ndarray:
+    """Epoch nanoseconds regardless of the index's storage resolution.
+
+    pandas 3.0 stores many indexes at microsecond resolution, so a bare
+    ``.asi8`` against nanosecond constants is silently off by 1000x -- enough
+    to disable every time-gap rule in this engine while looking plausible.
+    """
+    return index.as_unit("ns").asi8
+
+
+def taifex_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
+    """Session key per bar: the session's start date + day/night half."""
+    minute = index.hour * 60 + index.minute
+    day = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
+    night_late = minute >= NIGHT_START_MINUTE
+    night_early = minute <= NIGHT_END_MINUTE
+    outside = ~(day | night_late | night_early)
+    if outside.any():
+        raise RuntimeError(
+            f"{int(outside.sum())} bars sit outside the TAIFEX session clock, "
+            f"first at {index[outside][0]}"
+        )
+    start_day = asi8_ns(index.normalize()).copy()
+    start_day[night_early] -= DAY_NS
+    # day session sorts before the night session that starts the same date
+    half = np.where(day, 0, 1)
+    return (start_day // DAY_NS) * 2 + half
+
+
+def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
+    return asi8_ns((index - pd.Timedelta(hours=12)).normalize()) // DAY_NS
+
+
+def build_masks(
+    spec: PairSpec, index: pd.DatetimeIndex
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(session_id, entry_allowed, force_close, force_close_is_halt) per bar.
+
+    ``entry_allowed`` is False throughout any session whose following session
+    starts more than ``halt_gap_hours`` later, when the pair carries the
+    weekend/halt rule; the session's last bar gets ``force_close``. The final
+    bar of the data always force-closes so no position dangles, labelled
+    end-of-data rather than halt.
+    """
+    if spec.session_model == "taifex_grid":
+        keys = taifex_session_keys(index)
+    elif spec.session_model == "us_rth":
+        keys = us_session_keys(index)
+    else:
+        raise RuntimeError(f"Unknown session model: {spec.session_model}")
+
+    n = len(index)
+    session_id = np.zeros(n, dtype=np.int64)
+    session_id[1:] = np.cumsum(keys[1:] != keys[:-1])
+
+    entry_allowed = np.ones(n, dtype=bool)
+    force_close = np.zeros(n, dtype=bool)
+    is_halt = np.zeros(n, dtype=bool)
+
+    if spec.entry_sessions == "day":
+        if spec.session_model != "taifex_grid":
+            raise RuntimeError(
+                "entry_sessions='day' means the TAIFEX day session, which has "
+                f"no overlap with the {spec.session_model} trading window"
+            )
+        minute = index.hour * 60 + index.minute
+        entry_allowed &= (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
+    elif spec.entry_sessions != "all":
+        raise RuntimeError(f"Unknown entry_sessions: {spec.entry_sessions!r}")
+
+    last_of_session = np.zeros(n, dtype=bool)
+    last_of_session[:-1] = session_id[1:] != session_id[:-1]
+    last_of_session[-1] = True
+
+    if spec.weekend_force_close:
+        ts_ns = asi8_ns(index)
+        halt_gap_ns = int(spec.halt_gap_hours * 3600 * 1e9)
+        last_positions = np.flatnonzero(last_of_session)
+        for pos in last_positions[:-1]:
+            if (ts_ns[pos + 1] - ts_ns[pos]) > halt_gap_ns:
+                entry_allowed[session_id == session_id[pos]] = False
+                force_close[pos] = True
+                is_halt[pos] = True
+
+    force_close[-1] = True  # end of data
+    return session_id, entry_allowed, force_close, is_halt
+
+
+# --------------------------------------------------------------------------
+# signals
+# --------------------------------------------------------------------------
+
+
+def resolve_regimes(
+    spec: PairSpec, index: pd.DatetimeIndex
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(displacement, displacement_ref_price, tick_size) arrays per bar."""
+    regime_idx = np.zeros(len(index), dtype=np.int64)
+    for k, regime in enumerate(spec.regimes[1:], start=1):
+        regime_idx[index >= regime.effective_ts] = k
+    disp = np.array([r.displacement for r in spec.regimes])[regime_idx]
+    ref = np.array([r.displacement_ref_price for r in spec.regimes])[regime_idx]
+    tick = np.array([r.tick_size_twd for r in spec.regimes])[regime_idx]
+    return disp, ref, tick
+
+
+def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
+    index = pd.DatetimeIndex(frame["timestamp"])
+    spread = frame["spread"].to_numpy(dtype=float)
+    tw_close_filled = frame["tw_close_filled"].to_numpy(dtype=float)
+    n = len(frame)
+    if params.window < 2:
+        raise ValueError("window must be at least 2 bars")
+    if params.window > n:
+        raise ValueError(f"window {params.window} exceeds {n} available bars")
+
+    rolling = pd.Series(spread).rolling(params.window, min_periods=params.window)
+    mean = rolling.mean().to_numpy()
+    std = rolling.std(ddof=1).to_numpy()
+
+    # A rolling window counts bars, not time. Any window that straddles a hole
+    # wider than the widest legitimate weekend averages across a market that
+    # did not exist, so it is invalid for entries.
+    ts_ns = asi8_ns(index)
+    hole = np.zeros(n, dtype=bool)
+    max_gap_ns = int(spec.max_window_gap_days * 24 * 3600 * 1e9)
+    hole[1:] = np.diff(ts_ns) > max_gap_ns
+    hole_cum = np.cumsum(hole)
+    spans_hole = np.zeros(n, dtype=bool)
+    w = params.window
+    # window at bar i covers rows [i-w+1, i]; the gaps inside it are
+    # hole[i-w+2 .. i], i.e. hole_cum[i] - hole_cum[i-w+1]
+    spans_hole[w - 1 :] = (hole_cum[w - 1 :] - hole_cum[: n - w + 1]) > 0
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z = (spread - mean) / std
+
+    disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    # A tick is a fixed number of TWD; a spread unit is a percentage. The same
+    # book width is a different number of spread units at a different price.
+    displacement = disp_base * disp_ref / tw_close_filled
+
+    # Guard the RESOLVED value: the previous engine guarded an input parameter
+    # and let a zero-displacement frame run displaced past every check.
+    if not np.isfinite(displacement).all() or (displacement <= 0).any():
+        raise RuntimeError("Resolved per-bar displacement must be finite and > 0")
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        gap_z = displacement / std
+        z_short = z - gap_z
+        z_long = z + gap_z
+
+    valid = np.isfinite(z) & np.isfinite(gap_z) & (std > 0) & ~spans_hole
+
+    return {
+        "index": index,
+        "spread": spread,
+        "z": z,
+        "z_short": z_short,
+        "z_long": z_long,
+        "valid": valid,
+        "displacement": displacement,
+        "disp_base": disp_base,
+        "disp_ref": disp_ref,
+        "tick_size": tick_size,
+    }
+
+
+# --------------------------------------------------------------------------
+# fills and costs
+# --------------------------------------------------------------------------
+
+
+def taifex_tax_twd(price: float, spec: PairSpec, contracts: int) -> float:
+    return round(price * spec.multiplier * spec.taifex_tax_rate) * contracts
+
+
+def overseas_fee_twd(
+    spec: PairSpec,
+    qty: float,
+    price: float,
+    fx: float,
+    notional_twd: float,
+    *,
+    is_sell: bool,
+) -> float:
+    if spec.overseas_fee_model == "ibkr_adr":
+        return ibkr_adr_fee_usd(qty, price, is_sell=is_sell) * fx
+    if spec.overseas_fee_model == "bps":
+        return notional_twd * spec.overseas_fee_bps / 10_000
+    raise RuntimeError(f"Unknown overseas fee model: {spec.overseas_fee_model}")
+
+
+def fill_prices(arrays: dict, i: int) -> tuple[float, str, float, float]:
+    """(tw_price, tw_basis, overseas_price, fx_rate) at bar i's open.
+
+    The overseas and FX legs always carry an open. The futures leg only has
+    one where a native bar printed; otherwise the fill takes the last known
+    close and says so -- never both substitute and mislabel.
+    """
+    tw_open = arrays["tw_open"][i]
+    if np.isfinite(tw_open):
+        tw_price, tw_basis = float(tw_open), "open"
+    else:
+        tw_price, tw_basis = float(arrays["tw_close_filled"][i]), "close"
+    return tw_price, tw_basis, float(arrays["overseas_open"][i]), float(
+        arrays["fx_open"][i]
+    )
+
+
+def leg_costs(
+    spec: PairSpec,
+    *,
+    tw_price: float,
+    overseas_price: float,
+    fx: float,
+    contracts: int,
+    qty: float,
+    disp_base: float,
+    disp_ref: float,
+    overseas_is_sell: bool,
+) -> dict:
+    """All costs of one fill (one side), in TWD, itemised."""
+    notional = contracts * spec.multiplier * tw_price
+    displacement = disp_base * disp_ref / tw_price
+    return {
+        "crossing": notional * displacement / 100,
+        "taifex_fee": spec.taifex_fee_twd * contracts,
+        "taifex_tax": taifex_tax_twd(tw_price, spec, contracts),
+        "overseas_fee": overseas_fee_twd(
+            spec, qty, overseas_price, fx, notional, is_sell=overseas_is_sell
+        ),
+    }
+
+
+# --------------------------------------------------------------------------
+# the backtest
+# --------------------------------------------------------------------------
+
+
+def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
+    sig = compute_signals(frame, spec, params)
+    index = sig["index"]
+    n = len(frame)
+    session_id, entry_allowed, force_close, force_is_halt = build_masks(spec, index)
+
+    arrays = {
+        "tw_open": frame["tw_open"].to_numpy(dtype=float),
+        "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
+        "overseas_open": frame["overseas_open"].to_numpy(dtype=float),
+        "overseas_close": frame["overseas_close"].to_numpy(dtype=float),
+        "fx_open": frame["fx_open"].to_numpy(dtype=float),
+        "fx_close": frame["fx_close"].to_numpy(dtype=float),
+    }
+    ts_ns = asi8_ns(index)
+    max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
+    z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
+    disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
+
+    trades: list[dict] = []
+    equity = np.empty(n, dtype=float)
+    realized = 0.0
+    position: dict | None = None
+    pending_entry: dict | None = None
+    pending_exit: dict | None = None
+    cancelled_delay = 0
+    cancelled_size = 0
+
+    def open_position(i: int, side: int, signal_i: int) -> dict | None:
+        tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_price)))
+        if contracts < 1:
+            return None
+        notional = contracts * spec.multiplier * tw_price
+        qty = notional / (os_price * fx_rate)
+        # short the spread = spread too high = overseas leg rich: short
+        # overseas, long TW futures. Long spread is the mirror.
+        tw_dir, os_dir = (1, -1) if side < 0 else (-1, 1)
+        costs = leg_costs(
+            spec,
+            tw_price=tw_price,
+            overseas_price=os_price,
+            fx=fx_rate,
+            contracts=contracts,
+            qty=qty,
+            disp_base=float(disp_base[i]),
+            disp_ref=float(disp_ref[i]),
+            overseas_is_sell=os_dir < 0,
+        )
+        return {
+            "side": side,
+            "signal_i": signal_i,
+            "entry_i": i,
+            "tw_dir": tw_dir,
+            "os_dir": os_dir,
+            "contracts": contracts,
+            "qty": qty,
+            "tw_entry": tw_price,
+            "tw_entry_basis": tw_basis,
+            "os_entry": os_price,
+            "fx_entry": fx_rate,
+            "entry_notional": notional,
+            "entry_costs": costs,
+            "tick_value": float(tick_size[i]) * spec.multiplier,
+        }
+
+    def close_position(
+        pos: dict,
+        i: int,
+        *,
+        at_close: bool,
+        reason: str,
+        exit_signal_i: int | None,
+    ) -> None:
+        nonlocal realized
+        if at_close:
+            tw_price, tw_basis = float(arrays["tw_close_filled"][i]), "close"
+            os_price = float(arrays["overseas_close"][i])
+            fx_rate = float(arrays["fx_close"][i])
+        else:
+            tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        costs = leg_costs(
+            spec,
+            tw_price=tw_price,
+            overseas_price=os_price,
+            fx=fx_rate,
+            contracts=pos["contracts"],
+            qty=pos["qty"],
+            disp_base=float(disp_base[i]),
+            disp_ref=float(disp_ref[i]),
+            overseas_is_sell=pos["os_dir"] > 0,  # closing flips the side
+        )
+        tw_pnl = (
+            (tw_price - pos["tw_entry"])
+            * spec.multiplier
+            * pos["contracts"]
+            * pos["tw_dir"]
+        )
+        os_pnl = pos["os_dir"] * pos["qty"] * (
+            os_price * fx_rate - pos["os_entry"] * pos["fx_entry"]
+        )
+        gross = tw_pnl + os_pnl
+        entry_costs = sum(pos["entry_costs"].values())
+        exit_costs = sum(costs.values())
+        net = gross - entry_costs - exit_costs
+        realized += gross - exit_costs  # entry costs were charged at entry
+
+        trades.append(
+            {
+                "side": "short" if pos["side"] < 0 else "long",
+                "entry_signal_ts": index[pos["signal_i"]],
+                "entry_ts": index[pos["entry_i"]],
+                "exit_signal_ts": (
+                    index[exit_signal_i] if exit_signal_i is not None else pd.NaT
+                ),
+                "exit_ts": index[i],
+                "exit_reason": reason,
+                "contracts": pos["contracts"],
+                "qty": pos["qty"],
+                "tw_entry": pos["tw_entry"],
+                "tw_exit": tw_price,
+                "tw_entry_basis": pos["tw_entry_basis"],
+                "tw_exit_basis": tw_basis,
+                "os_entry": pos["os_entry"],
+                "os_exit": os_price,
+                "fx_entry": pos["fx_entry"],
+                "fx_exit": fx_rate,
+                "entry_notional": pos["entry_notional"],
+                "gross_pnl": gross,
+                "entry_cost_crossing": pos["entry_costs"]["crossing"],
+                "entry_cost_taifex_fee": pos["entry_costs"]["taifex_fee"],
+                "entry_cost_taifex_tax": pos["entry_costs"]["taifex_tax"],
+                "entry_cost_overseas": pos["entry_costs"]["overseas_fee"],
+                "exit_cost_crossing": costs["crossing"],
+                "exit_cost_taifex_fee": costs["taifex_fee"],
+                "exit_cost_taifex_tax": costs["taifex_tax"],
+                "exit_cost_overseas": costs["overseas_fee"],
+                "net_pnl": net,
+                "tick_value_twd": pos["tick_value"],
+                "ticks": net / pos["contracts"] / pos["tick_value"],
+                "entry_delay_minutes": (
+                    (ts_ns[pos["entry_i"]] - ts_ns[pos["signal_i"]]) / 60e9
+                ),
+            }
+        )
+
+    for i in range(n):
+        # 1. fill a pending exit at this bar's open (exits always allowed)
+        if position is not None and pending_exit is not None:
+            close_position(
+                position,
+                i,
+                at_close=False,
+                reason="signal",
+                exit_signal_i=pending_exit["signal_i"],
+            )
+            position = None
+            pending_exit = None
+
+        # 2. fill or cancel a pending entry at this bar's open
+        if pending_entry is not None:
+            delay_ok = (ts_ns[i] - ts_ns[pending_entry["signal_i"]]) <= max_delay_ns
+            if not delay_ok:
+                pending_entry = None
+                cancelled_delay += 1
+            elif entry_allowed[i]:
+                position = open_position(i, pending_entry["side"], pending_entry["signal_i"])
+                if position is None:
+                    cancelled_size += 1
+                else:
+                    # entry costs hit the ledger at the entry fill
+                    realized -= sum(position["entry_costs"].values())
+                pending_entry = None
+
+        # 3. signals at this bar's close
+        if position is None and pending_entry is None and valid[i]:
+            if z_short[i] > params.entry_z:
+                pending_entry = {"side": -1, "signal_i": i}  # short the spread
+            elif z_long[i] < -params.entry_z:
+                pending_entry = {"side": 1, "signal_i": i}
+        elif position is not None and pending_exit is None and not force_close[i]:
+            zs, zl = z_short[i], z_long[i]
+            if position["side"] < 0 and np.isfinite(zl) and zl < -params.exit_z:
+                pending_exit = {"signal_i": i}
+            elif position["side"] > 0 and np.isfinite(zs) and zs > params.exit_z:
+                pending_exit = {"signal_i": i}
+
+        # 4. forced close at this bar's end
+        if position is not None and force_close[i]:
+            close_position(
+                position,
+                i,
+                at_close=True,
+                reason="halt" if force_is_halt[i] else "end_of_data",
+                exit_signal_i=None,
+            )
+            position = None
+            pending_exit = None
+
+        # 5. mark to market (entry costs are already in `realized`)
+        eq = spec.capital_twd + realized
+        if position is not None:
+            eq += (
+                (arrays["tw_close_filled"][i] - position["tw_entry"])
+                * spec.multiplier
+                * position["contracts"]
+                * position["tw_dir"]
+            ) + position["os_dir"] * position["qty"] * (
+                arrays["overseas_close"][i] * arrays["fx_close"][i]
+                - position["os_entry"] * position["fx_entry"]
+            )
+        equity[i] = eq
+
+    trades_df = pd.DataFrame(trades)
+    equity_df = pd.DataFrame({"timestamp": index, "equity": equity})
+    summary = summarise(
+        trades_df, equity, index, session_id, spec, params, cancelled_delay, cancelled_size
+    )
+    return {"trades": trades_df, "equity": equity_df, "summary": summary}
+
+
+# --------------------------------------------------------------------------
+# summary
+# --------------------------------------------------------------------------
+
+
+def summarise(
+    trades: pd.DataFrame,
+    equity: np.ndarray,
+    index: pd.DatetimeIndex,
+    session_id: np.ndarray,
+    spec: PairSpec,
+    params: Params,
+    cancelled_delay: int,
+    cancelled_size: int,
+) -> dict:
+    n_trades = len(trades)
+    last_of_session = np.zeros(len(index), dtype=bool)
+    last_of_session[:-1] = session_id[1:] != session_id[:-1]
+    last_of_session[-1] = True
+    session_equity = equity[last_of_session]
+    session_returns = np.diff(session_equity) / session_equity[:-1]
+    if len(session_returns) > 1 and session_returns.std(ddof=1) > 0:
+        sharpe = float(
+            session_returns.mean()
+            / session_returns.std(ddof=1)
+            * np.sqrt(TRADING_DAYS_PER_YEAR)
+        )
+    else:
+        sharpe = float("nan")
+
+    running_max = np.maximum.accumulate(equity)
+    max_drawdown = float(((equity - running_max) / running_max).min())
+
+    summary = {
+        "pair": spec.name,
+        "entry_sessions": spec.entry_sessions,
+        "params": {
+            "window": params.window,
+            "entry_z": params.entry_z,
+            "exit_z": params.exit_z,
+        },
+        "bars": int(len(index)),
+        "sessions": int(session_id[-1] + 1) if len(index) else 0,
+        "period_start": str(index[0]) if len(index) else None,
+        "period_end": str(index[-1]) if len(index) else None,
+        "period_days": (
+            float((index[-1] - index[0]).total_seconds() / 86400) if len(index) else 0.0
+        ),
+        "n_trades": n_trades,
+        "cancelled_entries_delay": cancelled_delay,
+        "cancelled_entries_size": cancelled_size,
+        "displacement_provenance": spec.displacement_provenance,
+    }
+    if n_trades == 0:
+        summary.update(
+            {
+                "net_pnl_twd": 0.0,
+                "period_return": 0.0,
+                "sharpe_session": sharpe,
+                "max_drawdown": max_drawdown,
+            }
+        )
+        return summary
+
+    net = trades["net_pnl"]
+    ticks = trades["ticks"]
+    cost_columns = [c for c in trades.columns if c.startswith(("entry_cost_", "exit_cost_"))]
+    total_costs = float(trades[cost_columns].sum().sum())
+    crossing = float(
+        trades[["entry_cost_crossing", "exit_cost_crossing"]].sum().sum()
+    )
+    summary.update(
+        {
+            "net_pnl_twd": float(net.sum()),
+            "gross_pnl_twd": float(trades["gross_pnl"].sum()),
+            "total_costs_twd": total_costs,
+            "crossing_cost_share": crossing / total_costs if total_costs else float("nan"),
+            "period_return": float(net.sum() / spec.capital_twd),
+            "win_rate": float((net > 0).mean()),
+            "median_ticks": float(ticks.median()),
+            "mean_ticks": float(ticks.mean()),
+            "pct_trades_under_1_tick": float((ticks < 1).mean()),
+            "sharpe_session": sharpe,
+            "max_drawdown": max_drawdown,
+            "tw_entry_fill_close_basis": float((trades["tw_entry_basis"] == "close").mean()),
+            "tw_exit_fill_close_basis": float((trades["tw_exit_basis"] == "close").mean()),
+            "exit_reasons": trades["exit_reason"].value_counts().to_dict(),
+            "median_entry_delay_minutes": float(trades["entry_delay_minutes"].median()),
+        }
+    )
+    return summary
+
+
+# --------------------------------------------------------------------------
+# independent audit: recompute every trade from the input frame
+# --------------------------------------------------------------------------
+
+
+def audit_trades(frame: pd.DataFrame, spec: PairSpec, trades: pd.DataFrame) -> None:
+    """Re-derive each trade's fills, costs and PnL from the input frame at the
+    trade's own fill timestamps -- independently of the fields the run recorded.
+
+    The previous system's validator re-derived fees from values the engine had
+    recorded on the trade, so a run charging the wrong bar's displacement
+    reproduced its own error and passed. This one looks the bars up fresh.
+    """
+    if trades.empty:
+        return
+    index = pd.DatetimeIndex(frame["timestamp"])
+    disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    arrays = {
+        "tw_open": frame["tw_open"].to_numpy(dtype=float),
+        "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
+        "overseas_open": frame["overseas_open"].to_numpy(dtype=float),
+        "overseas_close": frame["overseas_close"].to_numpy(dtype=float),
+        "fx_open": frame["fx_open"].to_numpy(dtype=float),
+        "fx_close": frame["fx_close"].to_numpy(dtype=float),
+    }
+
+    for t, trade in trades.iterrows():
+        entry_i = index.get_loc(trade["entry_ts"])
+        exit_i = index.get_loc(trade["exit_ts"])
+
+        tw_entry, entry_basis, os_entry, fx_entry = fill_prices(arrays, entry_i)
+        if trade["exit_reason"] == "signal":
+            tw_exit, exit_basis, os_exit, fx_exit = fill_prices(arrays, exit_i)
+        else:
+            tw_exit, exit_basis = float(arrays["tw_close_filled"][exit_i]), "close"
+            os_exit = float(arrays["overseas_close"][exit_i])
+            fx_exit = float(arrays["fx_close"][exit_i])
+
+        checks = {
+            "tw_entry": (tw_entry, trade["tw_entry"]),
+            "tw_exit": (tw_exit, trade["tw_exit"]),
+            "os_entry": (os_entry, trade["os_entry"]),
+            "os_exit": (os_exit, trade["os_exit"]),
+            "fx_entry": (fx_entry, trade["fx_entry"]),
+            "fx_exit": (fx_exit, trade["fx_exit"]),
+        }
+        for name, (expected, recorded) in checks.items():
+            if abs(expected - recorded) > 1e-9:
+                raise RuntimeError(
+                    f"AUDIT: trade {t} {name} mismatch: frame says {expected}, "
+                    f"run recorded {recorded}"
+                )
+        if entry_basis != trade["tw_entry_basis"] or exit_basis != trade["tw_exit_basis"]:
+            raise RuntimeError(f"AUDIT: trade {t} fill basis mislabelled")
+
+        contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_entry)))
+        if contracts != trade["contracts"]:
+            raise RuntimeError(f"AUDIT: trade {t} contracts mismatch")
+        notional = contracts * spec.multiplier * tw_entry
+        qty = notional / (os_entry * fx_entry)
+        tw_dir, os_dir = (1, -1) if trade["side"] == "short" else (-1, 1)
+
+        entry_costs = leg_costs(
+            spec,
+            tw_price=tw_entry,
+            overseas_price=os_entry,
+            fx=fx_entry,
+            contracts=contracts,
+            qty=qty,
+            disp_base=float(disp_base[entry_i]),
+            disp_ref=float(disp_ref[entry_i]),
+            overseas_is_sell=os_dir < 0,
+        )
+        exit_costs = leg_costs(
+            spec,
+            tw_price=tw_exit,
+            overseas_price=os_exit,
+            fx=fx_exit,
+            contracts=contracts,
+            qty=qty,
+            disp_base=float(disp_base[exit_i]),
+            disp_ref=float(disp_ref[exit_i]),
+            overseas_is_sell=os_dir > 0,
+        )
+        gross = (
+            (tw_exit - tw_entry) * spec.multiplier * contracts * tw_dir
+            + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
+        )
+        net = gross - sum(entry_costs.values()) - sum(exit_costs.values())
+        if abs(net - trade["net_pnl"]) > 1e-6:
+            raise RuntimeError(
+                f"AUDIT: trade {t} net PnL mismatch: recomputed {net:.4f}, "
+                f"recorded {trade['net_pnl']:.4f}"
+            )
+        expected_tick_value = spec.tick_value_twd(trade["entry_ts"])
+        if abs(expected_tick_value - trade["tick_value_twd"]) > 1e-9:
+            raise RuntimeError(
+                f"AUDIT: trade {t} tick value is not the one in force at entry"
+            )
+        expected_ticks = net / contracts / expected_tick_value
+        if abs(expected_ticks - trade["ticks"]) > 1e-9:
+            raise RuntimeError(f"AUDIT: trade {t} ticks mismatch")
+
+
+# --------------------------------------------------------------------------
+# self-tests on synthetic frames
+# --------------------------------------------------------------------------
+
+
+def _synthetic_spec(**overrides) -> PairSpec:
+    from dataclasses import replace
+
+    base = PairSpec(
+        name="synthetic",
+        session_model="us_rth",
+        share_ratio=1.0,
+        multiplier=1000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.5,
+                displacement=0.0001,
+                displacement_ref_price=100.0,
+            ),
+        ),
+        tw_bars=Path("synthetic"),
+        overseas_bars=Path("synthetic"),
+        fx_mode="bars",
+        fx_bars=None,
+        overseas_fee_model="bps",
+        displacement_provenance="synthetic",
+        weekend_force_close=False,
+    )
+    return replace(base, **overrides)
+
+
+def _synthetic_frame(
+    spread_values: np.ndarray,
+    timestamps: pd.DatetimeIndex,
+    *,
+    tw_price: float = 100.0,
+    fx: float = 1.0,
+    ratio: float = 1.0,
+    tw_open_missing: frozenset = frozenset(),
+) -> pd.DataFrame:
+    s = np.asarray(spread_values, dtype=float)
+    if len(s) != len(timestamps):
+        raise ValueError("spread values and timestamps must be the same length")
+    tw = np.full(len(s), tw_price)
+    fair = tw * (200 + s) / (200 - s)
+    overseas = fair * ratio / fx
+    tw_open = tw.copy()
+    for i in tw_open_missing:
+        tw_open[i] = np.nan
+    return pd.DataFrame(
+        {
+            "timestamp": timestamps,
+            "tw_close": tw,
+            "tw_close_filled": tw,
+            "tw_was_filled": False,
+            "tw_open": tw_open,
+            "overseas_open": overseas,
+            "overseas_close": overseas,
+            "fx_open": fx,
+            "fx_close": fx,
+            "fair": fair,
+            "spread": (fair - tw) / (fair + tw) * 200,
+        }
+    )
+
+
+def _minutes(start: str, count: int) -> pd.DatetimeIndex:
+    return pd.date_range(start=start, periods=count, freq="min", tz=TAIPEI_TZ)
+
+
+def _base_spread(n: int) -> np.ndarray:
+    """Alternating +/-0.1: mean 0, std ~0.1, no accidental threshold crossing."""
+    s = np.full(n, 0.1)
+    s[1::2] = -0.1
+    return s
+
+
+def self_test() -> None:
+    failures: list[str] = []
+
+    def check(name: str, fn) -> None:
+        try:
+            fn()
+            print(f"  PASS {name}")
+        except Exception as exc:  # noqa: BLE001
+            failures.append(name)
+            print(f"  FAIL {name}: {exc}")
+
+    def expected_first_signal(spread: np.ndarray, spec, params) -> int:
+        """Recompute the first entry-signal bar independently of the engine."""
+        series = pd.Series(spread)
+        mean = series.rolling(params.window, min_periods=params.window).mean()
+        std = series.rolling(params.window, min_periods=params.window).std(ddof=1)
+        disp = (
+            spec.regimes[0].displacement
+            * spec.regimes[0].displacement_ref_price
+            / 100.0
+        )
+        z_short = (series - mean) / std - disp / std
+        z_long = (series - mean) / std + disp / std
+        hits = ((z_short > params.entry_z) | (z_long < -params.entry_z)).to_numpy()
+        return int(np.flatnonzero(hits)[0])
+
+    def test_one_trade():
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 3.0  # spike: short-the-spread entry
+        s[36:] = -3.0  # hard reversion: exit
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        result = run_backtest(frame, spec, params)
+        trades = result["trades"]
+        assert len(trades) == 1, f"expected 1 trade, got {len(trades)}"
+        first = expected_first_signal(s, spec, params)
+        assert trades.iloc[0]["entry_signal_ts"] == frame["timestamp"][first]
+        assert trades.iloc[0]["entry_ts"] == frame["timestamp"][first + 1], (
+            "fill must be the first bar after the signal"
+        )
+        assert trades.iloc[0]["side"] == "short"
+        assert trades.iloc[0]["tw_entry_basis"] == "open"
+        assert trades.iloc[0]["exit_reason"] == "signal"
+        audit_trades(frame, spec, trades)
+
+    def test_displacement_gates_entry():
+        # Same tape, but displacement so wide that z_short never clears the
+        # threshold: the executable spread cannot reach the plain spread's z.
+        spec = _synthetic_spec(
+            regimes=(
+                Regime(
+                    effective="2000-01-01",
+                    tick_size_twd=0.5,
+                    displacement=1.0,
+                    displacement_ref_price=100.0,
+                ),
+            )
+        )
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 1.0  # crosses plain z, not z_short
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        result = run_backtest(frame, spec, params)
+        assert len(result["trades"]) == 0, "displacement must gate this entry"
+
+    def test_entry_delay_cancel():
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = np.concatenate([_base_spread(30), [3.0], _base_spread(10)])
+        stamps = _minutes("2026-01-05 09:00", 31).append(
+            _minutes("2026-01-05 09:51", 10)  # next bar 20 minutes after signal
+        )
+        frame = _synthetic_frame(s, stamps)
+        result = run_backtest(frame, spec, params)
+        assert len(result["trades"]) == 0, "delayed entry must cancel, not chase"
+        assert result["summary"]["cancelled_entries_delay"] == 1
+
+    def test_fill_basis_labelled():
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        first = expected_first_signal(s, spec, params)
+        frame = _synthetic_frame(
+            s,
+            _minutes("2026-01-05 09:00", 60),
+            tw_open_missing=frozenset({first + 1}),
+        )
+        result = run_backtest(frame, spec, params)
+        trades = result["trades"]
+        assert len(trades) == 1
+        assert trades.iloc[0]["tw_entry_basis"] == "close", (
+            "a missing native open must be labelled a close-basis fill"
+        )
+        audit_trades(frame, spec, trades)
+
+    def test_weekend_force_close():
+        spec = _synthetic_spec(
+            session_model="taifex_grid", weekend_force_close=True
+        )
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        # Friday day session, Friday night session, Monday day session.
+        fri_day = _minutes("2026-01-09 08:45", 100)
+        fri_night = _minutes("2026-01-09 17:25", 100)
+        mon_day = _minutes("2026-01-12 08:45", 60)
+        stamps = fri_day.append([fri_night, mon_day])
+        s = _base_spread(len(stamps))
+        s[50:] = 3.0  # entry mid Friday-day; never reverts, so only the halt closes it
+        frame = _synthetic_frame(s, stamps)
+        result = run_backtest(frame, spec, params)
+        trades = result["trades"]
+        assert len(trades) >= 1
+        first = trades.iloc[0]
+        assert first["exit_reason"] == "halt"
+        assert first["exit_ts"] == fri_night[-1], (
+            "forced close must land on the last bar before the halt"
+        )
+        # No entries inside the close-only Friday night session: any later
+        # trade must have been entered on Monday.
+        for _, trade in trades.iloc[1:].iterrows():
+            assert trade["entry_ts"] >= mon_day[0]
+        audit_trades(frame, spec, trades)
+
+    def test_tick_regime_at_entry():
+        regimes = (
+            Regime("2000-01-01", tick_size_twd=5.0, displacement=0.0001,
+                   displacement_ref_price=100.0),
+            Regime("2026-02-01", tick_size_twd=1.0, displacement=0.0001,
+                   displacement_ref_price=100.0),
+        )
+        spec = _synthetic_spec(regimes=regimes)
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        for start, expected_tick_value in (
+            ("2026-01-05 09:00", 5.0 * spec.multiplier),
+            ("2026-03-02 09:00", 1.0 * spec.multiplier),
+        ):
+            frame = _synthetic_frame(s, _minutes(start, 60))
+            trades = run_backtest(frame, spec, params)["trades"]
+            assert len(trades) == 1
+            assert trades.iloc[0]["tick_value_twd"] == expected_tick_value, (
+                "ticks must use the tick in force at the trade's ENTRY time"
+            )
+            audit_trades(frame, spec, trades)
+
+    def test_window_hole_invalidates():
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        early = _minutes("2026-01-05 09:00", 15)
+        late = _minutes("2026-01-12 09:00", 20)  # 7-day hole
+        stamps = early.append(late)
+        s = _base_spread(len(stamps))
+        s[20:26] = 3.0  # spike 5 bars after the hole: window spans it
+        frame = _synthetic_frame(s, stamps)
+        result = run_backtest(frame, spec, params)
+        assert len(result["trades"]) == 0, (
+            "a window spanning a data hole must not produce entries"
+        )
+
+    def test_day_only_entries():
+        spec = _synthetic_spec(session_model="taifex_grid", entry_sessions="day")
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        thu_night = _minutes("2026-01-08 17:25", 100)
+        fri_day = _minutes("2026-01-09 08:45", 100)
+        stamps = thu_night.append(fri_day)
+        s = _base_spread(len(stamps))
+        s[50:56] = 3.0  # night spike: signal fires, fill is blocked, cancels
+        s[150:] = 3.0  # day spike: fills normally
+        frame = _synthetic_frame(s, stamps)
+        result = run_backtest(frame, spec, params)
+        trades = result["trades"]
+        assert result["summary"]["cancelled_entries_delay"] >= 1, (
+            "the night-session signal must cancel, not fill"
+        )
+        assert len(trades) >= 1, "the day-session signal must still trade"
+        minutes = pd.DatetimeIndex(trades["entry_ts"])
+        entry_minute = minutes.hour * 60 + minutes.minute
+        assert (
+            (entry_minute >= DAY_START_MINUTE) & (entry_minute <= DAY_END_MINUTE)
+        ).all(), "every entry must sit inside the day session"
+        assert trades.iloc[0]["entry_ts"] == stamps[151]
+        audit_trades(frame, spec, trades)
+
+    def test_no_lookahead_fill_index():
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        trades = run_backtest(frame, spec, params)["trades"]
+        for _, trade in trades.iterrows():
+            assert trade["entry_ts"] > trade["entry_signal_ts"], "lookahead entry"
+            if trade["exit_reason"] == "signal":
+                assert trade["exit_ts"] > trade["exit_signal_ts"], "lookahead exit"
+
+    print("engine self-tests:")
+    check("one trade at the expected bar", test_one_trade)
+    check("displacement gates entry", test_displacement_gates_entry)
+    check("entry delay cancels", test_entry_delay_cancel)
+    check("missing open is labelled close-basis", test_fill_basis_labelled)
+    check("weekend halt force-close (taifex grid)", test_weekend_force_close)
+    check("tick regime resolved at entry", test_tick_regime_at_entry)
+    check("window spanning a hole takes no entries", test_window_hole_invalidates)
+    check("day-only entries: night signal cancels, day fills", test_day_only_entries)
+    check("no lookahead in fill indices", test_no_lookahead_fill_index)
+    if failures:
+        raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
+    print("all self-tests passed")
+
+
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--pair")
+    parser.add_argument("--window", type=int)
+    parser.add_argument("--entry-z", type=float)
+    parser.add_argument("--exit-z", type=float)
+    parser.add_argument("--spread-file", type=Path, default=None)
+    parser.add_argument(
+        "--entry-sessions",
+        choices=["all", "day"],
+        default=None,
+        help="Restrict which sessions may OPEN a position (exits stay free). "
+        "'day' = TAIFEX day session only; taifex_grid pairs only.",
+    )
+    parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    if args.self_test:
+        self_test()
+        return 0
+    if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
+        raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
+
+    spec = get_pair(args.pair)
+    if args.entry_sessions:
+        spec = replace(spec, entry_sessions=args.entry_sessions)
+    params = Params(window=args.window, entry_z=args.entry_z, exit_z=args.exit_z)
+    spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
+    frame = load_spread_frame(spread_path, spec)
+    result = run_backtest(frame, spec, params)
+    audit_trades(frame, spec, result["trades"])
+    print("independent trade audit passed")
+
+    summary = result["summary"]
+    print(json.dumps(summary, indent=2, default=str))
+
+    tag = args.tag or (
+        f"{spec.name}_w{params.window}_e{params.entry_z:g}_x{params.exit_z:g}"
+        + ("_day" if spec.entry_sessions == "day" else "")
+    )
+    out_dir = paths.run_dir(tag)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    trades = result["trades"].copy()
+    for column in ("entry_signal_ts", "entry_ts", "exit_signal_ts", "exit_ts"):
+        if column in trades and not trades.empty:
+            trades[column] = format_taipei(trades[column])
+    trades.to_csv(out_dir / "trades.csv", index=False)
+    equity = result["equity"].copy()
+    equity["timestamp"] = format_taipei(equity["timestamp"])
+    equity.to_csv(out_dir / "equity.csv", index=False)
+    (out_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, default=str), encoding="utf-8"
+    )
+    print(f"Wrote {out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except Exception as exc:  # noqa: BLE001 - CLI boundary
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)
