@@ -1,0 +1,9 @@
+# Derived data: features are a pure function of bars + parameters, and runs
+# are regenerable backtest outputs. Only the canonical inputs (data/bars,
+# data/raw) are tracked -- history the feeds no longer serve cannot be
+# re-fetched, so those ARE source.
+data/features/
+data/runs/
+
+__pycache__/
+*.pyc

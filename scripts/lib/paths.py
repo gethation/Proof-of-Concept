@@ -1,0 +1,53 @@
+"""Where everything lives on disk.
+
+One module owns the layout so a path appears once instead of once per script.
+Files are separated by *lifetime*:
+
+    data/raw/      exchange downloads, byte-for-byte as received
+    data/bars/     canonical bar series -- one file per symbol+interval,
+                   append-merged forever, expensive or impossible to re-fetch
+    data/features/ spread files, a pure function of bars + parameters
+    data/runs/     one directory per backtest or grid run
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+DATA = REPO_ROOT / "data"
+RAW = DATA / "raw"
+BARS = DATA / "bars"
+FEATURES = DATA / "features"
+RUNS = DATA / "runs"
+
+TAIFEX_RAW = RAW / "taifex_time_sales"
+
+TAIFEX = BARS / "taifex"
+NYSE = BARS / "nyse"
+OKX = BARS / "okx"
+BITOPRO = BARS / "bitopro"
+FXIDC = BARS / "fxidc"
+
+CCF1_1M = TAIFEX / "ccf1_1m.csv"
+QFF1_1M = TAIFEX / "qff1_1m.csv"
+UMC_1M = NYSE / "umc_1m.csv"
+OKX_TSMUSDTP_1M = OKX / "tsmusdtp_1m.csv"
+USDTTWD_1M = BITOPRO / "usdttwd_1m.csv"
+
+# FX_IDC splice inputs, finest interval first (see lib.fx.build_fx_series).
+FX_IDC_SPLICE: list[tuple[int, Path]] = [
+    (5, FXIDC / "usdtwd_5m.csv"),
+    (15, FXIDC / "usdtwd_15m.csv"),
+    (60, FXIDC / "usdtwd_1h.csv"),
+]
+
+
+def feature(pair: str, name: str) -> Path:
+    """A derived series for one pair, e.g. feature('ccf_umc', 'spread_1m')."""
+    return FEATURES / pair / f"{name}.csv"
+
+
+def run_dir(tag: str) -> Path:
+    """The directory holding one backtest or grid run's outputs."""
+    return RUNS / tag
