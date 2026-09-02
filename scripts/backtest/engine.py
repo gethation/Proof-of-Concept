@@ -89,6 +89,17 @@ class Params:
     window: int  # bars
     entry_z: float
     exit_z: float
+    # Session-specific thresholds (taifex_grid pairs only). None inherits the
+    # base value, so a Params with both None is the single-threshold engine
+    # bit for bit. A signal on a night bar is judged against night_entry_z;
+    # a position OPENED on a night signal exits on night_exit_z wherever the
+    # exit lands -- the exit threshold follows the entry, not the clock.
+    night_entry_z: float | None = None
+    night_exit_z: float | None = None
+
+    @property
+    def session_specific(self) -> bool:
+        return self.night_entry_z is not None or self.night_exit_z is not None
 
 
 # --------------------------------------------------------------------------
@@ -168,6 +179,12 @@ def taifex_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
     # day session sorts before the night session that starts the same date
     half = np.where(day, 0, 1)
     return (start_day // DAY_NS) * 2 + half
+
+
+def taifex_night_bars(index: pd.DatetimeIndex) -> np.ndarray:
+    """True on TAIFEX night-session bars (17:25 through 05:00 Taipei)."""
+    minute = np.asarray(index.hour) * 60 + np.asarray(index.minute)
+    return (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
 
 
 def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
@@ -419,6 +436,24 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
 
+    # Session-specific thresholds: the entry threshold is per bar; the exit
+    # threshold is resolved once, at open, from the SIGNAL bar's session.
+    if params.session_specific and spec.session_model != "taifex_grid":
+        raise RuntimeError(
+            "night_entry_z / night_exit_z refer to the TAIFEX clock, which has "
+            f"no overlap with the {spec.session_model} trading window"
+        )
+    # The night mask is always real on the TAIFEX clock (it labels every
+    # trade's entry_session); only the thresholds depend on the params.
+    is_night = (
+        taifex_night_bars(index)
+        if spec.session_model == "taifex_grid"
+        else np.zeros(n, dtype=bool)
+    )
+    entry_thr = np.full(n, float(params.entry_z))
+    if params.night_entry_z is not None:
+        entry_thr[is_night] = float(params.night_entry_z)
+
     trades: list[dict] = []
     equity = np.empty(n, dtype=float)
     realized = 0.0
@@ -454,6 +489,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "side": side,
             "signal_i": signal_i,
             "entry_i": i,
+            "entry_night": bool(is_night[signal_i]),
+            "exit_z": (
+                float(params.night_exit_z)
+                if is_night[signal_i] and params.night_exit_z is not None
+                else float(params.exit_z)
+            ),
             "tw_dir": tw_dir,
             "os_dir": os_dir,
             "contracts": contracts,
@@ -518,6 +559,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 ),
                 "exit_ts": index[i],
                 "exit_reason": reason,
+                "entry_session": (
+                    ("night" if pos["entry_night"] else "day")
+                    if spec.session_model == "taifex_grid"
+                    else "rth"
+                ),
+                "exit_z_used": pos["exit_z"],
                 "contracts": pos["contracts"],
                 "qty": pos["qty"],
                 "tw_entry": pos["tw_entry"],
@@ -584,9 +631,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
 
         # 3. signals at this bar's close
         if position is None and pending_entry is None and valid[i]:
-            if z_short[i] > params.entry_z:
+            if z_short[i] > entry_thr[i]:
                 pending_entry = {"side": -1, "signal_i": i}  # short the spread
-            elif z_long[i] < -params.entry_z:
+            elif z_long[i] < -entry_thr[i]:
                 pending_entry = {"side": 1, "signal_i": i}
         elif (
             position is not None
@@ -595,9 +642,10 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             and close_allowed[i]  # only watch where the next bar can act
         ):
             zs, zl = z_short[i], z_long[i]
-            if position["side"] < 0 and np.isfinite(zl) and zl < -params.exit_z:
+            exit_thr = position["exit_z"]
+            if position["side"] < 0 and np.isfinite(zl) and zl < -exit_thr:
                 pending_exit = {"signal_i": i}
-            elif position["side"] > 0 and np.isfinite(zs) and zs > params.exit_z:
+            elif position["side"] > 0 and np.isfinite(zs) and zs > exit_thr:
                 pending_exit = {"signal_i": i}
 
         # 4. forced close at this bar's end
@@ -685,6 +733,8 @@ def summarise(
             "window": params.window,
             "entry_z": params.entry_z,
             "exit_z": params.exit_z,
+            "night_entry_z": params.night_entry_z,
+            "night_exit_z": params.night_exit_z,
         },
         "bars": int(len(index)),
         "sessions": int(session_id[-1] + 1) if len(index) else 0,
@@ -733,6 +783,7 @@ def summarise(
             "tw_entry_fill_close_basis": float((trades["tw_entry_basis"] == "close").mean()),
             "tw_exit_fill_close_basis": float((trades["tw_exit_basis"] == "close").mean()),
             "exit_reasons": trades["exit_reason"].value_counts().to_dict(),
+            "entries_by_session": trades["entry_session"].value_counts().to_dict(),
             "median_entry_delay_minutes": float(trades["entry_delay_minutes"].median()),
         }
     )
@@ -1155,6 +1206,85 @@ def self_test() -> None:
             if trade["exit_reason"] == "signal":
                 assert trade["exit_ts"] > trade["exit_signal_ts"], "lookahead exit"
 
+    def test_session_thresholds_inherit():
+        # Night params of None must be the single-threshold engine bit for
+        # bit, and explicit night params equal to the day ones likewise.
+        spec = _synthetic_spec(session_model="taifex_grid")
+        mon_night = _minutes("2026-01-05 17:25", 120)
+        tue_day = _minutes("2026-01-06 08:45", 200)
+        stamps = mon_night.append(tue_day)
+        s = _base_spread(len(stamps))
+        s[50:56] = 3.0  # night spike
+        s[56:120] = -3.0
+        s[57:120:2] = -2.9
+        s[170:176] = 3.0  # day spike
+        s[176:] = -3.0
+        s[177::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        base = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        assert len(base) >= 2 and set(base["entry_session"]) == {"day", "night"}
+        same_none = run_backtest(frame, spec, Params(10, 2.0, 0.0, None, None))["trades"]
+        same_explicit = run_backtest(frame, spec, Params(10, 2.0, 0.0, 2.0, 0.0))["trades"]
+        assert base.equals(same_none), "None night params must not change a trade"
+        assert base.equals(same_explicit), "equal night params must not change a trade"
+        try:
+            run_backtest(frame, _synthetic_spec(), Params(10, 2.0, 0.0, 2.5, None))
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("night params on a us_rth pair must be refused")
+
+    def test_night_threshold_applies_to_night_signals():
+        spec = _synthetic_spec(session_model="taifex_grid")
+        mon_night = _minutes("2026-01-05 17:25", 120)
+        tue_day = _minutes("2026-01-06 08:45", 200)
+        stamps = mon_night.append(tue_day)
+        s = _base_spread(len(stamps))
+        s[50:56] = 0.3  # night spike: z ~ 3 on its first bar, then decays
+        s[170:176] = 3.0  # day spike: z >> 4
+        s[176:] = -3.0
+        s[177::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        loose = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        assert loose.iloc[0]["entry_session"] == "night", "z~3 must clear entry 2.0 at night"
+        strict = run_backtest(frame, spec, Params(10, 2.0, 0.0, night_entry_z=4.0))["trades"]
+        assert len(strict) >= 1
+        assert (strict["entry_session"] == "day").all(), (
+            "night_entry_z=4.0 must block the z~3 night signal; day signals unchanged"
+        )
+        assert strict.iloc[0]["entry_ts"] == stamps[171]
+        audit_trades(frame, spec, strict)
+
+    def test_exit_threshold_follows_entry_session():
+        spec = _synthetic_spec(session_model="taifex_grid")
+        # Night-entered short: with exit 0.0 the first negative wiggle exits;
+        # with night_exit_z=5.0 nothing ever does, so only the end of data
+        # closes it.
+        mon_night = _minutes("2026-01-05 17:25", 120)
+        tue_day = _minutes("2026-01-06 08:45", 100)
+        stamps = mon_night.append(tue_day)
+        s = _base_spread(len(stamps))
+        s[50:56] = 3.0
+        s[56:] = -3.0
+        s[57::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        loose = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        strict = run_backtest(frame, spec, Params(10, 2.0, 0.0, night_exit_z=5.0))["trades"]
+        assert loose.iloc[0]["entry_session"] == "night"
+        assert loose.iloc[0]["exit_reason"] == "signal"
+        assert strict.iloc[0]["entry_session"] == "night"
+        assert strict.iloc[0]["exit_reason"] == "end_of_data", (
+            "a night-opened position must use night_exit_z"
+        )
+        assert strict.iloc[0]["exit_z_used"] == 5.0
+        # The same tape in the DAY session: night_exit_z is irrelevant.
+        day_stamps = _minutes("2026-01-06 08:45", 220)
+        day_frame = _synthetic_frame(s[:220], day_stamps)
+        a = run_backtest(day_frame, spec, Params(10, 2.0, 0.0))["trades"]
+        b = run_backtest(day_frame, spec, Params(10, 2.0, 0.0, night_exit_z=5.0))["trades"]
+        assert a.iloc[0]["entry_session"] == "day"
+        assert a.equals(b), "night_exit_z must not touch a day-opened position"
+
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
     check("displacement gates entry", test_displacement_gates_entry)
@@ -1166,6 +1296,9 @@ def self_test() -> None:
     check("day-only entries: night signal cancels, day fills", test_day_only_entries)
     check("night-only trading: day exit waits for the night session", test_night_only_trading)
     check("no lookahead in fill indices", test_no_lookahead_fill_index)
+    check("session thresholds: None/equal inherit bit for bit", test_session_thresholds_inherit)
+    check("night_entry_z judges night signals only", test_night_threshold_applies_to_night_signals)
+    check("exit threshold follows the entry session", test_exit_threshold_follows_entry_session)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -1183,6 +1316,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--window", type=int)
     parser.add_argument("--entry-z", type=float)
     parser.add_argument("--exit-z", type=float)
+    parser.add_argument(
+        "--night-entry-z",
+        type=float,
+        default=None,
+        help="Entry threshold for signals on TAIFEX night bars (default: --entry-z).",
+    )
+    parser.add_argument(
+        "--night-exit-z",
+        type=float,
+        default=None,
+        help="Exit threshold for positions OPENED on a night signal (default: --exit-z).",
+    )
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
@@ -1226,7 +1371,13 @@ def main(argv: list[str]) -> int:
             spec,
             overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
         )
-    params = Params(window=args.window, entry_z=args.entry_z, exit_z=args.exit_z)
+    params = Params(
+        window=args.window,
+        entry_z=args.entry_z,
+        exit_z=args.exit_z,
+        night_entry_z=args.night_entry_z,
+        night_exit_z=args.night_exit_z,
+    )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
     result = run_backtest(frame, spec, params)
@@ -1238,6 +1389,8 @@ def main(argv: list[str]) -> int:
 
     tag = args.tag or (
         f"{spec.name}_w{params.window}_e{params.entry_z:g}_x{params.exit_z:g}"
+        + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
+        + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")

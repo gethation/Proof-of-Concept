@@ -45,6 +45,8 @@ scripts/
   research/   ev_table.py (second-tranche expected value by frozen-frame
               state: what one more contract nets, added at each point of a
               baseline trade; the pre-check for any scaled-entry rule)
+              session_params.py (day x night threshold sweep: does each
+              session want its own entry / exit z? diagonal = ordinary grid)
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte
