@@ -41,12 +41,17 @@ scripts/
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
   features/   spread.py -> data/features/<pair>/spread_1m.csv
   backtest/   engine.py (signals, fills, costs, audit, self-tests)
+              scaled.py (1-3 tranches on the frozen entry frame; day/night
+              rung lists; split vs add-on sizing; no-rung run is bit-identical
+              to engine.py -- gated on real data before every study)
   report/     grid.py (parameter sweep + tick-based screen)
   research/   ev_table.py (second-tranche expected value by frozen-frame
               state: what one more contract nets, added at each point of a
               baseline trade; the pre-check for any scaled-entry rule)
               session_params.py (day x night threshold sweep: does each
               session want its own entry / exit z? diagonal = ordinary grid)
+              scaled_sweep.py (ladders vs the plain engine on the same
+              thresholds: Sharpe, drawdown, monthly record, 70/30 time split)
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte
