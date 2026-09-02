@@ -111,6 +111,26 @@ data/
   qff_tsm); if it does not, suspect the displacement is not reaching the
   fills.
 
+## Current qff_tsm configuration (frozen 2026-09-02, awaiting out-of-sample months)
+
+```
+conda run -n ConceptProof python scripts/backtest/engine.py --pair qff_tsm \
+    --window 2340 --entry-z 1.5 --exit-z 0.25 --night-entry-z 2.5 --night-exit-z 0.25 \
+    --tag qff_tsm_recommended
+```
+
+The original single-threshold configuration (w2340, 1.5 / 0.25) plus exactly
+one learned rule: a night-session signal needs 2.5 sigma. That rule is the
+only part of the day x night study that held its direction on held-out
+blocks (`scripts/research/walk_forward.py`); the window choice, a
+session-specific exit, the time-fallback rung, and the deeper ladders did
+not, and the selection pipeline as a whole scored below the fixed original
+out of sample. The night-only two-tranche split (`backtest/scaled.py`) is a
+candidate, not part of the configuration: its gain sits in May-July and
+reverses in August. In-sample: Sharpe 2.85, 60 trades, 28% of them under one
+tick -- expect about 2 to 2.5 forward, and re-measure OKX's book before
+trading it.
+
 ## Known caveats
 
 - **qff_tsm displacement is inherited, not observed**: measured on Binance's
