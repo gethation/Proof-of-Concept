@@ -42,6 +42,9 @@ scripts/
   features/   spread.py -> data/features/<pair>/spread_1m.csv
   backtest/   engine.py (signals, fills, costs, audit, self-tests)
   report/     grid.py (parameter sweep + tick-based screen)
+  research/   ev_table.py (second-tranche expected value by frozen-frame
+              state: what one more contract nets, added at each point of a
+              baseline trade; the pre-check for any scaled-entry rule)
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte
