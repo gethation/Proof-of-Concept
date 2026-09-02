@@ -45,6 +45,8 @@ scripts/
               rung lists; split vs add-on sizing; no-rung run is bit-identical
               to engine.py -- gated on real data before every study)
   report/     grid.py (parameter sweep + tick-based screen)
+              equity_chart.py / equity_compare.py (one run, or several runs
+              overlaid on one interactive chart)
   research/   ev_table.py (second-tranche expected value by frozen-frame
               state: what one more contract nets, added at each point of a
               baseline trade; the pre-check for any scaled-entry rule)
