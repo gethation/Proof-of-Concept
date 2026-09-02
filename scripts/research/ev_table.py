@@ -587,6 +587,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--window", type=int)
     parser.add_argument("--entry-z", type=float)
     parser.add_argument("--exit-z", type=float)
+    parser.add_argument("--night-entry-z", type=float, default=None)
+    parser.add_argument("--night-exit-z", type=float, default=None)
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument("--entry-sessions", choices=["all", "day", "night"], default=None)
     parser.add_argument("--exit-sessions", choices=["all", "night"], default=None)
@@ -612,12 +614,23 @@ def main(argv: list[str]) -> int:
         spec = replace(
             spec, overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee]
         )
-    params = Params(window=args.window, entry_z=args.entry_z, exit_z=args.exit_z)
+    params = Params(
+        window=args.window,
+        entry_z=args.entry_z,
+        exit_z=args.exit_z,
+        night_entry_z=args.night_entry_z,
+        night_exit_z=args.night_exit_z,
+    )
     frame = load_spread_frame(args.spread_file or paths.feature(spec.name, "spread_1m"), spec)
 
     bars, trades, guard = build_bars(frame, spec, params)
+    night_desc = (
+        f" night e{params.night_entry_z:g}/x{params.night_exit_z:g}"
+        if params.session_specific
+        else ""
+    )
     print(
-        f"{spec.name} w{params.window}/e{params.entry_z:g}/x{params.exit_z:g} "
+        f"{spec.name} w{params.window}/e{params.entry_z:g}/x{params.exit_z:g}{night_desc} "
         f"entries={spec.entry_sessions} exits={spec.exit_sessions} "
         f"fee={spec.overseas_fee_model}: {len(trades)} baseline trades, "
         f"{len(bars):,} eligible add bars"
@@ -632,6 +645,14 @@ def main(argv: list[str]) -> int:
         return 0
 
     bars = with_bins(bars)
+    # Which session the BASELINE trade was opened in -- with session-specific
+    # thresholds the two populations were selected by different rules.
+    bars["entry_session"] = trades["entry_session"].to_numpy()[bars["trade"].to_numpy()]
+    by_delta_entry = table_by(bars, ["delta_bin", "entry_session"])
+    touches_by_entry = {
+        name: first_touch(bars[bars["entry_session"] == name])
+        for name in sorted(bars["entry_session"].unique())
+    }
     by_delta_session = table_by(bars, ["delta_bin", "session"])
     by_delta = table_by(bars, ["delta_bin"])
     by_class_session = table_by(bars, ["klass", "session"])
@@ -649,9 +670,14 @@ def main(argv: list[str]) -> int:
     print_table("All bars by elapsed minutes", by_elapsed)
     print_table(f"Bars beyond the cap (d > {D_CAP})", over_cap)
     print_table("First touch per trade: one rung at each threshold, fired once", touches)
+    print_table("EV per contract by frozen delta x ENTRY session of the baseline trade", by_delta_entry)
+    for name, table in touches_by_entry.items():
+        print_table(f"First touch, trades OPENED in the {name} session", table)
 
     tag = args.tag or (
         f"study_ev_{spec.name}_w{params.window}_e{params.entry_z:g}_x{params.exit_z:g}"
+        + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
+        + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.entry_sessions == "night" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
@@ -672,11 +698,19 @@ def main(argv: list[str]) -> int:
         ("hover_by_elapsed", hover_by_elapsed),
         ("ev_by_elapsed", by_elapsed),
         ("first_touch", touches),
+        ("ev_by_delta_entry_session", by_delta_entry),
+        *[(f"first_touch_entry_{k}", v) for k, v in touches_by_entry.items()],
     ]:
         table.to_csv(out / f"{name}.csv", index=False)
     summary = {
         "pair": spec.name,
-        "params": {"window": params.window, "entry_z": params.entry_z, "exit_z": params.exit_z},
+        "params": {
+            "window": params.window,
+            "entry_z": params.entry_z,
+            "exit_z": params.exit_z,
+            "night_entry_z": params.night_entry_z,
+            "night_exit_z": params.night_exit_z,
+        },
         "entry_sessions": spec.entry_sessions,
         "exit_sessions": spec.exit_sessions,
         "overseas_fee_model": spec.overseas_fee_model,
