@@ -118,7 +118,7 @@ def label_of(p: Params) -> str:
     s = f"w{p.window} d{p.entry_z:g}/{p.exit_z:g}"
     if p.session_specific:
         s += f" n{p.night_entry_z:g}/{p.night_exit_z:g}"
-    return s
+    return s + p.estimator_label()
 
 
 def blocks_for(scheme: str, starts: pd.DatetimeIndex) -> tuple[np.ndarray, list[str]]:

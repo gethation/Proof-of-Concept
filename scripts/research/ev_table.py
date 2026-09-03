@@ -113,11 +113,6 @@ NEAR = 0.25  # half-width of "near entry" in sigma units
 # --------------------------------------------------------------------------
 
 
-def rolling_stats(spread: np.ndarray, window: int) -> tuple[np.ndarray, np.ndarray]:
-    rolling = pd.Series(spread).rolling(window, min_periods=window)
-    return rolling.mean().to_numpy(), rolling.std(ddof=1).to_numpy()
-
-
 def session_buckets(index: pd.DatetimeIndex) -> np.ndarray:
     """One of SESSIONS per bar. TAIFEX day bars are tw_day; night bars are
     split on the New York clock into before / during / after NYSE regular
@@ -252,11 +247,11 @@ def build_bars(
     sig = compute_signals(frame, spec, params)
     index = sig["index"]
     spread, z = sig["spread"], sig["z"]
-    mean, std = rolling_stats(spread, params.window)
+    mean, std = sig["mean"], sig["std"]  # the engine's own estimators, whichever were chosen
     with np.errstate(invalid="ignore", divide="ignore"):
         z_check = (spread - mean) / std
     if not np.allclose(z_check, z, equal_nan=True, rtol=1e-9, atol=1e-12):
-        raise RuntimeError("rolling stats do not reproduce the engine's z")
+        raise RuntimeError("the engine's mean/std do not reproduce its z")
 
     disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
     _sid, entry_allowed, _close_allowed, _force, _halt = build_masks(spec, index)

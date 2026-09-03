@@ -68,7 +68,10 @@ scripts/
               ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
   features/   spread.py -> data/features/<pair>/spread_1m.csv
-  backtest/   engine.py (signals, fills, costs, audit, self-tests)
+  backtest/   engine.py (signals, fills, costs, audit, self-tests; the mean
+              and sigma behind the z-score are pluggable -- Params.mean_kind,
+              sigma_kind, sigma_window -- with the defaults the original
+              rolling mean / sample std bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; no-rung run is bit-identical
               to engine.py -- gated on real data before every study)

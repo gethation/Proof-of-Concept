@@ -26,6 +26,9 @@ Other rules carried from the measured system (see docs and lib.pairs):
 * An entry that cannot fill within ``max_entry_delay_minutes`` is cancelled.
 * Rolling windows count bars, not time: a window spanning a data hole wider
   than the widest legitimate weekend is invalid and takes no entries.
+* The mean and sigma behind the z-score are pluggable (``Params.mean_kind``,
+  ``sigma_kind``, ``sigma_window``); the defaults are the original rolling
+  mean and sample std over ``window``, bit for bit.
 * Session masks are derived here from lib.pairs, not read from data files.
   For a pair whose overseas leg trades through a TAIFEX halt (qff_tsm), the
   last session before any halt longer than ``halt_gap_hours`` takes no new
@@ -96,10 +99,53 @@ class Params:
     # exit lands -- the exit threshold follows the entry, not the clock.
     night_entry_z: float | None = None
     night_exit_z: float | None = None
+    # Signal estimators. The defaults are the rolling mean and sample std of
+    # the spread over ``window`` -- the original engine bit for bit. Any other
+    # choice keeps the z-score's units (a deviation over a scale in spread
+    # units, so displacement/sigma still converts the book width into z) and
+    # changes only how the two statistics are estimated:
+    #   mean_kind    "sma"  rolling mean over window
+    #                "ewm"  exponentially weighted mean, span = window
+    #   sigma_kind   "sma"            sample std of the spread LEVEL over sigma_window
+    #                "dev_rms"        RMS of (spread - mean) over sigma_window
+    #                "dev_ewm"        EWMA RMS of (spread - mean), span = sigma_window
+    #                "dev_expanding"  RMS of (spread - mean) since the start of the
+    #                                 data, once sigma_window deviations exist
+    #                "session_rms"    RMS of (spread - mean) over the last sigma_window
+    #                                 bars OF THE SAME TAIFEX SESSION TYPE (day/night)
+    #   sigma_window bars for the sigma estimator; None inherits window
+    mean_kind: str = "sma"
+    sigma_kind: str = "sma"
+    sigma_window: int | None = None
 
     @property
     def session_specific(self) -> bool:
         return self.night_entry_z is not None or self.night_exit_z is not None
+
+    @property
+    def sigma_bars(self) -> int:
+        return self.window if self.sigma_window is None else int(self.sigma_window)
+
+    @property
+    def estimator_default(self) -> bool:
+        return (
+            self.mean_kind == "sma"
+            and self.sigma_kind == "sma"
+            and self.sigma_bars == self.window
+        )
+
+    def estimator_label(self) -> str:
+        """Tag suffix for a non-default estimator, e.g. ``_mewm_sdev_ewm780``; '' on the default path."""
+        parts = []
+        if self.mean_kind != "sma":
+            parts.append(f"m{self.mean_kind}")
+        if self.sigma_kind != "sma" or self.sigma_bars != self.window:
+            parts.append(f"s{self.sigma_kind}{self.sigma_bars}")
+        return "".join(f"_{p}" for p in parts)
+
+
+MEAN_KINDS = ("sma", "ewm")
+SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
 
 
 # --------------------------------------------------------------------------
@@ -281,6 +327,63 @@ def resolve_regimes(
     return disp, ref, tick
 
 
+def signal_stats(
+    spread: np.ndarray, index: pd.DatetimeIndex, spec: PairSpec, params: Params
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """(mean, sigma, footprint) per bar for the configured estimators.
+
+    The default pair -- rolling mean and sample std of the spread over
+    ``window`` -- is the original engine's exact call. Every other kind keeps
+    the z-score's units and changes only how the statistics are estimated;
+    all are causal (bar i uses bars <= i). The footprint is how many trailing
+    bars the statistics reach over, for the hole rule in compute_signals: a
+    ``dev_*`` sigma at bar i is built from deviations whose own means reach
+    ``window`` bars further back, so it spans ``window + sigma_window - 1``.
+    """
+    n = len(spread)
+    w = params.window
+    sw = params.sigma_bars
+    if params.mean_kind not in MEAN_KINDS:
+        raise ValueError(f"mean_kind must be one of {MEAN_KINDS}, got {params.mean_kind!r}")
+    if params.sigma_kind not in SIGMA_KINDS:
+        raise ValueError(f"sigma_kind must be one of {SIGMA_KINDS}, got {params.sigma_kind!r}")
+    if sw < 2:
+        raise ValueError("sigma_window must be at least 2 bars")
+    if sw > n:
+        raise ValueError(f"sigma_window {sw} exceeds {n} available bars")
+
+    series = pd.Series(spread)
+    if params.mean_kind == "sma":
+        mean = series.rolling(w, min_periods=w).mean().to_numpy()
+    else:
+        mean = series.ewm(span=w, min_periods=w, adjust=True).mean().to_numpy()
+
+    if params.sigma_kind == "sma":
+        std = series.rolling(sw, min_periods=sw).std(ddof=1).to_numpy()
+        return mean, std, max(w, sw)
+
+    dev2 = pd.Series((spread - mean) ** 2)
+    footprint = w + sw - 1
+    if params.sigma_kind == "dev_rms":
+        var = dev2.rolling(sw, min_periods=sw).mean().to_numpy()
+    elif params.sigma_kind == "dev_ewm":
+        var = dev2.ewm(span=sw, min_periods=sw, adjust=True).mean().to_numpy()
+    elif params.sigma_kind == "dev_expanding":
+        # Anchored at the start of the data: this estimate is meant to span
+        # everything, so only the mean's footprint counts toward the hole rule.
+        var = dev2.expanding(min_periods=sw).mean().to_numpy()
+        footprint = w
+    else:  # session_rms: the last sw bars of the SAME session type
+        if spec.session_model != "taifex_grid":
+            raise RuntimeError("sigma_kind='session_rms' refers to the TAIFEX clock")
+        night = taifex_night_bars(index)
+        var = np.full(n, np.nan)
+        for mask in (night, ~night):
+            if mask.any():
+                var[mask] = dev2[mask].rolling(sw, min_periods=sw).mean().to_numpy()
+    return mean, np.sqrt(var), footprint
+
+
 def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     index = pd.DatetimeIndex(frame["timestamp"])
     spread = frame["spread"].to_numpy(dtype=float)
@@ -291,20 +394,21 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     if params.window > n:
         raise ValueError(f"window {params.window} exceeds {n} available bars")
 
-    rolling = pd.Series(spread).rolling(params.window, min_periods=params.window)
-    mean = rolling.mean().to_numpy()
-    std = rolling.std(ddof=1).to_numpy()
+    mean, std, footprint = signal_stats(spread, index, spec, params)
+    if footprint > n:
+        raise ValueError(f"estimator footprint {footprint} exceeds {n} available bars")
 
     # A rolling window counts bars, not time. Any window that straddles a hole
     # wider than the widest legitimate weekend averages across a market that
-    # did not exist, so it is invalid for entries.
+    # did not exist, so it is invalid for entries. The footprint is the window
+    # itself on the default path and the estimators' combined reach otherwise.
     ts_ns = asi8_ns(index)
     hole = np.zeros(n, dtype=bool)
     max_gap_ns = int(spec.max_window_gap_days * 24 * 3600 * 1e9)
     hole[1:] = np.diff(ts_ns) > max_gap_ns
     hole_cum = np.cumsum(hole)
     spans_hole = np.zeros(n, dtype=bool)
-    w = params.window
+    w = footprint
     # window at bar i covers rows [i-w+1, i]; the gaps inside it are
     # hole[i-w+2 .. i], i.e. hole_cum[i] - hole_cum[i-w+1]
     spans_hole[w - 1 :] = (hole_cum[w - 1 :] - hole_cum[: n - w + 1]) > 0
@@ -332,6 +436,8 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     return {
         "index": index,
         "spread": spread,
+        "mean": mean,
+        "std": std,
         "z": z,
         "z_short": z_short,
         "z_long": z_long,
@@ -735,6 +841,9 @@ def summarise(
             "exit_z": params.exit_z,
             "night_entry_z": params.night_entry_z,
             "night_exit_z": params.night_exit_z,
+            "mean_kind": params.mean_kind,
+            "sigma_kind": params.sigma_kind,
+            "sigma_window": params.sigma_bars,
         },
         "bars": int(len(index)),
         "sessions": int(session_id[-1] + 1) if len(index) else 0,
@@ -1309,6 +1418,136 @@ def self_test() -> None:
         assert a.iloc[0]["entry_session"] == "day"
         assert a.equals(b), "night_exit_z must not touch a day-opened position"
 
+    def test_estimator_defaults_identical():
+        # Explicit default estimator fields are the original engine bit for
+        # bit, in every trade and every equity mark.
+        spec = _synthetic_spec(session_model="taifex_grid")
+        stamps = _minutes("2026-01-05 17:25", 120).append(_minutes("2026-01-06 08:45", 200))
+        s = _base_spread(len(stamps))
+        s[50:56] = 3.0
+        s[56:120] = -3.0
+        s[57:120:2] = -2.9
+        s[170:176] = 3.0
+        s[176:] = -3.0
+        s[177::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+        explicit = run_backtest(
+            frame, spec, Params(10, 2.0, 0.0, mean_kind="sma", sigma_kind="sma", sigma_window=10)
+        )
+        assert len(base["trades"]) >= 2
+        assert base["trades"].equals(explicit["trades"]), "explicit defaults changed a trade"
+        assert np.array_equal(
+            base["equity"]["equity"].to_numpy(), explicit["equity"]["equity"].to_numpy()
+        ), "explicit defaults changed the equity curve"
+        assert Params(10, 2.0, 0.0).estimator_default
+        assert Params(10, 2.0, 0.0).estimator_label() == ""
+        assert not Params(10, 2.0, 0.0, sigma_window=5).estimator_default
+        assert (
+            Params(10, 2.0, 0.0, mean_kind="ewm", sigma_kind="dev_ewm", sigma_window=5).estimator_label()
+            == "_mewm_sdev_ewm5"
+        )
+        for bad in (Params(10, 2.0, 0.0, mean_kind="median"), Params(10, 2.0, 0.0, sigma_kind="atr")):
+            try:
+                run_backtest(frame, spec, bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("an unknown estimator kind must be refused")
+
+    def test_estimators_match_reference():
+        # Every estimator against a plain loop that does not use pandas'
+        # rolling/ewm machinery, on a noisy tape with both session types.
+        spec = _synthetic_spec(session_model="taifex_grid")
+        stamps = _minutes("2026-01-05 17:25", 150).append(_minutes("2026-01-06 08:45", 150))
+        index = pd.DatetimeIndex(stamps)
+        night = taifex_night_bars(index)
+        rng = np.random.default_rng(3)
+        s = rng.normal(0, 1.0, len(stamps)).cumsum() * 0.1 + rng.normal(0, 0.5, len(stamps))
+        n, w, sw = len(s), 20, 8
+        pos = np.arange(n)
+        ref_mean = np.full(n, np.nan)
+        for i in range(w - 1, n):
+            ref_mean[i] = s[i - w + 1 : i + 1].mean()
+        dev = s - ref_mean
+
+        def loop_sigma(kind: str) -> np.ndarray:
+            ref = np.full(n, np.nan)
+            for i in range(n):
+                if kind == "sma" and i >= sw - 1:
+                    ref[i] = s[i - sw + 1 : i + 1].std(ddof=1)
+                elif kind == "dev_rms" and i >= w + sw - 2:
+                    ref[i] = np.sqrt(np.mean(dev[i - sw + 1 : i + 1] ** 2))
+                elif kind == "dev_expanding" and i >= w + sw - 2:
+                    ref[i] = np.sqrt(np.mean(dev[w - 1 : i + 1] ** 2))
+                elif kind == "session_rms":
+                    same = pos[(night == night[i]) & (pos <= i)]
+                    if len(same) >= sw and np.isfinite(dev[same[-sw:]]).all():
+                        ref[i] = np.sqrt(np.mean(dev[same[-sw:]] ** 2))
+                elif kind == "dev_ewm" and i >= w + sw - 2:
+                    ages = np.arange(i - (w - 1) + 1)  # every valid deviation, newest first
+                    wts = (1 - 2.0 / (sw + 1)) ** ages
+                    ref[i] = np.sqrt(np.sum(wts * dev[i - ages] ** 2) / np.sum(wts))
+            return ref
+
+        for kind in ("sma", "dev_rms", "dev_expanding", "session_rms", "dev_ewm"):
+            params = Params(w, 2.0, 0.0, sigma_kind=kind, sigma_window=sw)
+            mean, std, _ = signal_stats(s, index, spec, params)
+            assert np.allclose(mean, ref_mean, equal_nan=True)
+            assert np.allclose(std, loop_sigma(kind), equal_nan=True), f"{kind} sigma differs from the loop"
+        mean, _, _ = signal_stats(s, index, spec, Params(w, 2.0, 0.0, mean_kind="ewm"))
+        ref = np.full(n, np.nan)
+        for i in range(w - 1, n):
+            ages = np.arange(i + 1)
+            wts = (1 - 2.0 / (w + 1)) ** ages
+            ref[i] = np.sum(wts * s[i - ages]) / np.sum(wts)
+        assert np.allclose(mean, ref, equal_nan=True), "ewm mean differs from the loop"
+
+    def test_session_sigma_scales_per_session():
+        # Night noise 3x day noise: the session estimator sees two scales
+        # where the mixed one sees their blend.
+        spec = _synthetic_spec(session_model="taifex_grid")
+        pieces = []
+        for day in pd.date_range("2026-01-05", periods=6, freq="D"):
+            d = day.strftime("%Y-%m-%d")
+            pieces += [_minutes(f"{d} 08:45", 60), _minutes(f"{d} 17:25", 60)]
+        stamps = pieces[0].append(pieces[1:])
+        night = taifex_night_bars(stamps)
+        rng = np.random.default_rng(5)
+        s = np.where(night, 3.0, 1.0) * rng.normal(0, 1, len(stamps))
+        w, sw = 30, 240  # sigma spans four sessions of its own type
+        by_session = signal_stats(
+            s, stamps, spec, Params(w, 2.0, 0.0, sigma_kind="session_rms", sigma_window=sw)
+        )[1]
+        mixed = signal_stats(s, stamps, spec, Params(w, 2.0, 0.0, sigma_kind="dev_rms", sigma_window=sw))[1]
+
+        def ratio(std: np.ndarray) -> float:
+            ok = np.isfinite(std)
+            return float(np.median(std[night & ok]) / np.median(std[~night & ok]))
+
+        assert 2.4 < ratio(by_session) < 3.6, f"session sigma night/day {ratio(by_session):.2f}, expected ~3"
+        assert 0.8 < ratio(mixed) < 1.25, f"mixed sigma night/day {ratio(mixed):.2f}, expected ~1"
+        try:
+            signal_stats(s, stamps, _synthetic_spec(), Params(w, 2.0, 0.0, sigma_kind="session_rms"))
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("session_rms on a us_rth pair must be refused")
+
+    def test_estimator_footprint_spans_hole():
+        spec = _synthetic_spec()
+        early = _minutes("2026-01-05 09:00", 20)
+        late = _minutes("2026-01-12 09:00", 40)  # 7-day hole before position 20
+        stamps = early.append(late)
+        s = _base_spread(len(stamps))
+        s[31:35] = 3.0  # 11 bars after the hole: a 10-bar window has cleared it
+        frame = _synthetic_frame(s, stamps)
+        base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+        assert len(base["trades"]) == 1, "the plain window has cleared the hole"
+        # dev_rms over 8 bars reaches 10 + 8 - 1 = 17 bars back: still across it
+        wide = run_backtest(frame, spec, Params(10, 2.0, 0.0, sigma_kind="dev_rms", sigma_window=8))
+        assert len(wide["trades"]) == 0, "a sigma footprint spanning the hole must block the entry"
+
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
     check("displacement gates entry", test_displacement_gates_entry)
@@ -1324,6 +1563,10 @@ def self_test() -> None:
     check("session thresholds: None/equal inherit bit for bit", test_session_thresholds_inherit)
     check("night_entry_z judges night signals only", test_night_threshold_applies_to_night_signals)
     check("exit threshold follows the entry session", test_exit_threshold_follows_entry_session)
+    check("estimator defaults are the original engine bit for bit", test_estimator_defaults_identical)
+    check("every estimator matches an independent loop", test_estimators_match_reference)
+    check("session sigma scales each session on its own", test_session_sigma_scales_per_session)
+    check("estimator footprint spanning a hole takes no entries", test_estimator_footprint_spans_hole)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -1352,6 +1595,25 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         type=float,
         default=None,
         help="Exit threshold for positions OPENED on a night signal (default: --exit-z).",
+    )
+    parser.add_argument(
+        "--mean-kind",
+        choices=list(MEAN_KINDS),
+        default="sma",
+        help="Mean estimator: sma (rolling, the default) or ewm (span = --window).",
+    )
+    parser.add_argument(
+        "--sigma-kind",
+        choices=list(SIGMA_KINDS),
+        default="sma",
+        help="Sigma estimator (default sma: sample std over --sigma-window); the "
+        "dev_* kinds scale the deviation from the mean, session_rms per TAIFEX session type.",
+    )
+    parser.add_argument(
+        "--sigma-window",
+        type=int,
+        default=None,
+        help="Bars for the sigma estimator (default: --window).",
     )
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
@@ -1413,6 +1675,9 @@ def main(argv: list[str]) -> int:
         exit_z=args.exit_z,
         night_entry_z=args.night_entry_z,
         night_exit_z=args.night_exit_z,
+        mean_kind=args.mean_kind,
+        sigma_kind=args.sigma_kind,
+        sigma_window=args.sigma_window,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -1427,6 +1692,7 @@ def main(argv: list[str]) -> int:
         f"{spec.name}_w{params.window}_e{params.entry_z:g}_x{params.exit_z:g}"
         + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
+        + params.estimator_label()
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")

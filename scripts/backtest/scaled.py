@@ -50,6 +50,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backtest.engine import (  # noqa: E402
+    MEAN_KINDS,
+    SIGMA_KINDS,
     TRADING_DAYS_PER_YEAR,
     Params,
     asi8_ns,
@@ -119,12 +121,6 @@ class Ladder:
         )
 
 
-def rolling_stats(spread: np.ndarray, window: int) -> tuple[np.ndarray, np.ndarray]:
-    """The engine's rolling mean and sample std, same call, same numerics."""
-    rolling = pd.Series(spread).rolling(window, min_periods=window)
-    return rolling.mean().to_numpy(), rolling.std(ddof=1).to_numpy()
-
-
 def largest_remainder(total: int, weights: np.ndarray) -> list[int]:
     """Integer allocation of ``total`` by ``weights`` (sum 1), first >= 1."""
     raw = total * weights
@@ -178,7 +174,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
     spread = sig["spread"]
-    mean, std = rolling_stats(spread, params.window)
+    mean, std = sig["mean"], sig["std"]  # whatever estimator the params chose
 
     if params.session_specific and spec.session_model != "taifex_grid":
         raise RuntimeError("session-specific thresholds need the TAIFEX clock")
@@ -538,6 +534,9 @@ def summarise_scaled(
             "exit_z": params.exit_z,
             "night_entry_z": params.night_entry_z,
             "night_exit_z": params.night_exit_z,
+            "mean_kind": params.mean_kind,
+            "sigma_kind": params.sigma_kind,
+            "sigma_window": params.sigma_bars,
         },
         "capital_twd_for_returns": capital,
         "bars": int(len(index)),
@@ -775,6 +774,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--exit-z", type=float)
     parser.add_argument("--night-entry-z", type=float, default=None)
     parser.add_argument("--night-exit-z", type=float, default=None)
+    parser.add_argument("--mean-kind", choices=list(MEAN_KINDS), default="sma")
+    parser.add_argument("--sigma-kind", choices=list(SIGMA_KINDS), default="sma")
+    parser.add_argument("--sigma-window", type=int, default=None, help="bars; default --window")
     parser.add_argument("--weights", default="1", help="per tranche incl. the first, e.g. 0.5,0.5")
     parser.add_argument("--day-rungs", default="", help="frozen-delta thresholds, e.g. 0.5,1.0")
     parser.add_argument("--night-rungs", default="", help="frozen-delta thresholds, e.g. 0.5")
@@ -793,7 +795,10 @@ def main(argv: list[str]) -> int:
     if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
         raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
     spec = get_pair(args.pair)
-    params = Params(args.window, args.entry_z, args.exit_z, args.night_entry_z, args.night_exit_z)
+    params = Params(
+        args.window, args.entry_z, args.exit_z, args.night_entry_z, args.night_exit_z,
+        args.mean_kind, args.sigma_kind, args.sigma_window,
+    )
     ladder = Ladder(
         parse_floats(args.weights),
         parse_floats(args.day_rungs),
@@ -812,6 +817,7 @@ def main(argv: list[str]) -> int:
         f"{spec.name}_scaled_w{params.window}_e{params.entry_z:g}_x{params.exit_z:g}"
         + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
+        + params.estimator_label()
         + f"_{ladder.label()}"
     )
     out_dir = paths.run_dir(tag)
