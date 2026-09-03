@@ -1,0 +1,52 @@
+{
+  "pair": "qff_tsm_bnc",
+  "entry_sessions": "all",
+  "exit_sessions": "all",
+  "overseas_fee_model": "bps",
+  "params": {
+    "window": 2340,
+    "entry_z": 1.5,
+    "exit_z": 0.25,
+    "night_entry_z": 2.5,
+    "night_exit_z": 0.25,
+    "funding": true
+  },
+  "bars": 96012,
+  "sessions": 193,
+  "period_start": "2026-04-07 08:45:00+08:00",
+  "period_end": "2026-08-31 13:44:00+08:00",
+  "period_days": 146.20763888888888,
+  "n_trades": 52,
+  "cancelled_entries_delay": 15,
+  "cancelled_entries_size": 0,
+  "cancelled_exits_window": 0,
+  "displacement_provenance": "OBSERVED on this venue: the schedule was measured on Binance's TSM-USDT book, which is the leg traded here. qff_tsm carries the same numbers against OKX, where they are inherited and thin",
+  "net_pnl_twd": 218984.72754303625,
+  "gross_pnl_twd": 448536.8053194746,
+  "total_costs_twd": 229552.07777643832,
+  "fill_costs_twd": 227514.23599999998,
+  "funding_twd": 2037.8417764383457,
+  "funding_settlements": 136,
+  "funding_trades": 49,
+  "funding_paid_twd": 6967.7233217152025,
+  "funding_received_twd": 4929.881545276858,
+  "crossing_cost_share": 0.5995362681392825,
+  "period_return": 0.10949236377151812,
+  "win_rate": 0.7692307692307693,
+  "median_ticks": 3.808892366711336,
+  "mean_ticks": 4.25243277914893,
+  "pct_trades_under_1_tick": 0.2692307692307692,
+  "sharpe_session": 2.54766412743221,
+  "max_drawdown": -0.028240927286905016,
+  "tw_entry_fill_close_basis": 0.019230769230769232,
+  "tw_exit_fill_close_basis": 0.19230769230769232,
+  "exit_reasons": {
+    "signal": 47,
+    "halt": 5
+  },
+  "entries_by_session": {
+    "day": 34,
+    "night": 18
+  },
+  "median_entry_delay_minutes": 1.0
+}
