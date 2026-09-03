@@ -1097,6 +1097,30 @@ def self_test() -> None:
             assert trade["entry_ts"] >= mon_day[0]
         audit_trades(frame, spec, trades)
 
+    def test_weekend_rule_off_rides_through():
+        # Same tape as test_weekend_force_close, rule off: the position must
+        # survive the halt and the close-only session must accept entries.
+        spec_on = _synthetic_spec(session_model="taifex_grid", weekend_force_close=True)
+        spec_off = _synthetic_spec(session_model="taifex_grid", weekend_force_close=False)
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        fri_day = _minutes("2026-01-09 08:45", 100)
+        fri_night = _minutes("2026-01-09 17:25", 100)
+        mon_day = _minutes("2026-01-12 08:45", 60)
+        stamps = fri_day.append([fri_night, mon_day])
+        s = _base_spread(len(stamps))
+        s[50:] = 3.0
+        s[240:] = -3.0  # reversion only on Monday
+        s[241::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        on = run_backtest(frame, spec_on, params)["trades"]
+        off = run_backtest(frame, spec_off, params)["trades"]
+        assert on.iloc[0]["exit_reason"] == "halt"
+        assert off.iloc[0]["exit_reason"] != "halt", "rule off must not force-close"
+        assert off.iloc[0]["exit_ts"] >= mon_day[0], "the position must ride into Monday"
+        assert off.iloc[0]["entry_ts"] == on.iloc[0]["entry_ts"], "entries unchanged"
+        assert not (off["exit_reason"] == "halt").any()
+        audit_trades(frame, spec_off, off)
+
     def test_tick_regime_at_entry():
         regimes = (
             Regime("2000-01-01", tick_size_twd=5.0, displacement=0.0001,
@@ -1291,6 +1315,7 @@ def self_test() -> None:
     check("entry delay cancels", test_entry_delay_cancel)
     check("missing open is labelled close-basis", test_fill_basis_labelled)
     check("weekend halt force-close (taifex grid)", test_weekend_force_close)
+    check("weekend rule off: position rides through the halt", test_weekend_rule_off_rides_through)
     check("tick regime resolved at entry", test_tick_regime_at_entry)
     check("window spanning a hole takes no entries", test_window_hole_invalidates)
     check("day-only entries: night signal cancels, day fills", test_day_only_entries)
@@ -1343,6 +1368,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--entry-sessions night.",
     )
     parser.add_argument(
+        "--weekend-close",
+        choices=["on", "off"],
+        default=None,
+        help="Override the halt/weekend rule. 'off' lets positions ride through "
+        "a TAIFEX halt with the perp leg live and unmanageable -- a research "
+        "switch, not a trading option; the frame has no bars inside the gap, so "
+        "nothing that happens there is visible to the backtest.",
+    )
+    parser.add_argument(
         "--overseas-fee",
         choices=["bps", "ibkr"],
         default=None,
@@ -1366,6 +1400,8 @@ def main(argv: list[str]) -> int:
         spec = replace(spec, entry_sessions=args.entry_sessions)
     if args.exit_sessions:
         spec = replace(spec, exit_sessions=args.exit_sessions)
+    if args.weekend_close:
+        spec = replace(spec, weekend_force_close=args.weekend_close == "on")
     if args.overseas_fee:
         spec = replace(
             spec,

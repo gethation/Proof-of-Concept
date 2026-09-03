@@ -133,6 +133,18 @@ reverses in August. In-sample: Sharpe 2.85, 60 trades, 28% of them under one
 tick -- expect about 2 to 2.5 forward, and re-measure OKX's book before
 trading it.
 
+The halt/weekend rule stays on. `scripts/research/weekend_rule.py` measures
+what it costs: turning it off is worth about +32k net and +0.4 Sharpe here,
+consistently across every block, which makes it the largest and steadiest
+improvement anyone has found in this repo. It is still not taken, because
+the frame has **no bars inside a halt**: the run holding through gaps of up
+to 100 hours cannot see what happened in them, so its drawdown is
+understated by construction, and the perp leg -- margined on its own
+account, with the futures leg's offsetting gain unreachable until the next
+weekday transfer -- moved up to 3.1% across the halts in this sample with
+only 24 of them observed. Buy that trade only after modelling the margin
+path, not on the backtest number.
+
 ## Known caveats
 
 - **qff_tsm displacement is inherited, not observed**: measured on Binance's
