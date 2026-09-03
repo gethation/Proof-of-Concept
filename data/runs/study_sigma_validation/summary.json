@@ -1,0 +1,108 @@
+{
+  "ccf_umc": [
+    {
+      "cell": "1.5/0.5",
+      "gap_full": -0.7302676052995825,
+      "blocks_ahead": "5/12"
+    },
+    {
+      "cell": "1.5/0.25",
+      "gap_full": -0.4669969110039034,
+      "blocks_ahead": "5/12"
+    },
+    {
+      "cell": "2/0.5",
+      "gap_full": -1.1123716578780916,
+      "blocks_ahead": "6/12"
+    },
+    {
+      "cell": "2/0.25",
+      "gap_full": -0.7903438136641254,
+      "blocks_ahead": "6/12"
+    }
+  ],
+  "costs": [
+    {
+      "displacement_x": 1.0,
+      "sharpe": 3.9072216712250047,
+      "gap_full": 1.0613384092544131,
+      "blocks_ahead": "8/8"
+    },
+    {
+      "displacement_x": 1.5,
+      "sharpe": 2.6130013841668176,
+      "gap_full": 0.5351317251372265,
+      "blocks_ahead": "6/8"
+    },
+    {
+      "displacement_x": 2.0,
+      "sharpe": 1.9267328320764832,
+      "gap_full": 0.764028324979148,
+      "blocks_ahead": "7/8"
+    }
+  ],
+  "bootstrap": [
+    {
+      "difference": "dev_ewm995 - frozen",
+      "point": 1.058676208143965,
+      "P(delta>0)": 0.9244,
+      "p05": -0.12885830572123608,
+      "median": 0.9836169796064392,
+      "p95": 2.327991015961699
+    },
+    {
+      "difference": "dev_ewm780 - frozen",
+      "point": 0.9951597492445758,
+      "P(delta>0)": 0.9228,
+      "p05": -0.12037202726984464,
+      "median": 0.92238675189221,
+      "p95": 2.213032756683568
+    },
+    {
+      "difference": "frozen - B0  (the adopted night rule, for calibration)",
+      "point": 0.1265806180643727,
+      "P(delta>0)": 0.6706,
+      "p05": -0.35959248064827515,
+      "median": 0.1288789142838499,
+      "p95": 0.6054755937092965
+    },
+    {
+      "difference": "dev_ewm995 - B0",
+      "point": 1.1852568262083376,
+      "P(delta>0)": 0.9132,
+      "p05": -0.181548691734483,
+      "median": 1.1388681034565744,
+      "p95": 2.656689513542948
+    }
+  ],
+  "ladder": [
+    {
+      "ladder": "plain",
+      "gap_vs_plain": 0.0,
+      "blocks_ahead": "-"
+    },
+    {
+      "ladder": "night34_66_r25",
+      "gap_vs_plain": -0.13113789726768044,
+      "blocks_ahead": "3/8"
+    },
+    {
+      "ladder": "night50_r25",
+      "gap_vs_plain": -0.07582483247256766,
+      "blocks_ahead": "3/8"
+    }
+  ],
+  "forward_only": {
+    "months": 4,
+    "pick_ahead": 4,
+    "span_ahead": 4,
+    "fixed995_ahead": 4
+  },
+  "parameter_map": {
+    "cells": 63,
+    "cells_ahead": 44,
+    "cells_6of8": 28,
+    "entry_1.5_cells_ahead": 16,
+    "entry_1.5_cells": 18
+  }
+}
