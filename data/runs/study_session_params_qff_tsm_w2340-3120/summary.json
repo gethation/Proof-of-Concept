@@ -1,0 +1,63 @@
+{
+  "pair": "qff_tsm",
+  "windows": [
+    2340,
+    3120
+  ],
+  "entry_z": [
+    1.5,
+    2.0,
+    2.5,
+    3.0
+  ],
+  "exit_z": [
+    0.0,
+    0.25,
+    0.5
+  ],
+  "cells": 288,
+  "grid_median_sharpe": 2.5002979217600725,
+  "diagonal_best": {
+    "window": 3120,
+    "day_entry_z": 2.5,
+    "day_exit_z": 0.25,
+    "night_entry_z": 2.5,
+    "night_exit_z": 0.25,
+    "diagonal": true,
+    "n_trades": 32,
+    "n_day": 6,
+    "n_night": 26,
+    "net_pnl_twd": 255201.18482765893,
+    "net_day": 94406.04653009806,
+    "net_night": 160795.13829756083,
+    "sharpe_session": 3.089311036161459,
+    "max_drawdown": -0.02930818606489258,
+    "median_ticks": 4.942638919362873,
+    "pct_under_1_tick": 0.1875,
+    "win_rate": 0.84375,
+    "neighbour_sharpe": 2.782063459274117,
+    "passes_screen": false
+  },
+  "off_diagonal_best": {
+    "window": 3120,
+    "day_entry_z": 1.5,
+    "day_exit_z": 0.0,
+    "night_entry_z": 2.5,
+    "night_exit_z": 0.25,
+    "diagonal": false,
+    "n_trades": 53,
+    "n_day": 33,
+    "n_night": 20,
+    "net_pnl_twd": 332890.8576721037,
+    "net_day": 222165.39040419005,
+    "net_night": 110725.4672679137,
+    "sharpe_session": 3.5777913418548613,
+    "max_drawdown": -0.02899030642248324,
+    "median_ticks": 3.034543038000258,
+    "pct_under_1_tick": 0.22641509433962265,
+    "win_rate": 0.8301886792452831,
+    "neighbour_sharpe": 3.0620741596302303,
+    "passes_screen": false
+  },
+  "screened_cells": 2
+}

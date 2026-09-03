@@ -1,0 +1,8 @@
+{
+  "pair": "qff_tsm",
+  "halt_gap_hours": 24.0,
+  "n_halts": 25,
+  "jump_sigma_abs_median": 0.6851793319372006,
+  "jump_sigma_abs_max": 3.121495830530023,
+  "note": "the frame has no bars inside a halt; rule-off drawdown is understated by construction"
+}

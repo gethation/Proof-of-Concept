@@ -1,0 +1,35 @@
+{
+  "pair": "ccf_umc",
+  "params": {
+    "window": 1560,
+    "entry_z": 1.5,
+    "exit_z": 0.5
+  },
+  "bars": 57718,
+  "sessions": 148,
+  "period_start": "2026-01-06 22:30:00+08:00",
+  "period_end": "2026-08-26 03:59:00+08:00",
+  "period_days": 231.22847222222222,
+  "n_trades": 43,
+  "cancelled_entries_delay": 1,
+  "cancelled_entries_size": 0,
+  "displacement_provenance": "measured from 2,618 live CCF quote bars at ref price 121.50; validated three independent ways against live fills to ~1%",
+  "net_pnl_twd": 430999.4963793641,
+  "gross_pnl_twd": 741693.1253377139,
+  "total_costs_twd": 310693.62895834993,
+  "crossing_cost_share": 0.7792349357522718,
+  "period_return": 0.21549974818968207,
+  "win_rate": 0.813953488372093,
+  "median_ticks": 2.900958171772699,
+  "mean_ticks": 2.5109246662558147,
+  "pct_trades_under_1_tick": 0.3023255813953488,
+  "sharpe_session": 4.4832656260267605,
+  "max_drawdown": -0.022388494899830715,
+  "tw_entry_fill_close_basis": 0.16279069767441862,
+  "tw_exit_fill_close_basis": 0.13953488372093023,
+  "exit_reasons": {
+    "signal": 42,
+    "end_of_data": 1
+  },
+  "median_entry_delay_minutes": 1.0
+}

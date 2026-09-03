@@ -1,9 +1,21 @@
-# Derived data: features are a pure function of bars + parameters, and runs
-# are regenerable backtest outputs. Only the canonical inputs (data/bars,
-# data/raw) are tracked -- history the feeds no longer serve cannot be
-# re-fetched, so those ARE source.
+# Derived data, separated by what it costs to keep.
+#
+# Tracked: data/raw (archives written once, never rewritten), data/bars (LFS
+# -- source, since OKX and tvdatafeed only serve recent history), and the
+# findings under data/runs: trades, positions, fills, summary.json, grid.csv
+# and the rendered reports. That record is about 4 MB and it is the reason
+# any number in the README can be checked.
+#
+# Not tracked: the two per-bar dumps, which are 99% of data/runs' weight and
+# regenerable in well under a second per run --
+#   equity.csv  per-minute equity, ~5 MB a run (the true max drawdown is
+#               already in summary.json; the charts downsample to 30 min)
+#   bars.csv    research/ev_table.py's per-bar table, ~15 MB a study
+# and data/features, a pure function of data/bars:
+#   conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm
 data/features/
-data/runs/
+data/runs/**/equity.csv
+data/runs/**/bars.csv
 
 __pycache__/
 *.pyc

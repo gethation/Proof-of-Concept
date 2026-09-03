@@ -1,0 +1,3 @@
+window,entry_z,exit_z,n_trades,net_pnl_twd,period_return,median_ticks,pct_under_1_tick,sharpe_session,max_drawdown,crossing_cost_share,win_rate,pass_trades,pass_median_ticks,pass_sub_tick,pass_neighbours,passes_screen
+1170,2.5,0.25,20,135972.2215335406,0.0679861107667703,3.157369579356177,0.1,2.7319625818109357,-0.018417044317688386,0.6367228273849476,0.9,True,True,True,True,True
+1170,2.5,0.0,20,107593.95028509182,0.05379697514254591,2.1181996303222963,0.1,2.4113828788353406,-0.019085002251508956,0.636743093055164,0.9,True,True,True,True,True

@@ -1,0 +1,45 @@
+{
+  "pair": "qff_tsm",
+  "entry_sessions": "all",
+  "exit_sessions": "all",
+  "overseas_fee_model": "bps",
+  "params": {
+    "window": 3120,
+    "entry_z": 3.0,
+    "exit_z": 0.0,
+    "night_entry_z": 3.0,
+    "night_exit_z": 0.25
+  },
+  "bars": 112265,
+  "sessions": 226,
+  "period_start": "2026-03-12 00:00:00+08:00",
+  "period_end": "2026-08-31 13:44:00+08:00",
+  "period_days": 172.57222222222222,
+  "n_trades": 20,
+  "cancelled_entries_delay": 4,
+  "cancelled_entries_size": 0,
+  "cancelled_exits_window": 0,
+  "displacement_provenance": "INHERITED, NOT OBSERVED: measured on Binance's TSM-USDT book, but the data leg is now OKX, which is thinner -- costs are probably understated until re-measured on OKX",
+  "net_pnl_twd": 219600.78945199092,
+  "gross_pnl_twd": 312998.53745199094,
+  "total_costs_twd": 93397.74799999999,
+  "crossing_cost_share": 0.6132058772980264,
+  "period_return": 0.10980039472599545,
+  "win_rate": 0.85,
+  "median_ticks": 6.115930340636645,
+  "mean_ticks": 8.646476635743971,
+  "pct_trades_under_1_tick": 0.15,
+  "sharpe_session": 3.0039854623261992,
+  "max_drawdown": -0.02382739311209872,
+  "tw_entry_fill_close_basis": 0.1,
+  "tw_exit_fill_close_basis": 0.3,
+  "exit_reasons": {
+    "signal": 16,
+    "halt": 4
+  },
+  "entries_by_session": {
+    "night": 16,
+    "day": 4
+  },
+  "median_entry_delay_minutes": 1.0
+}

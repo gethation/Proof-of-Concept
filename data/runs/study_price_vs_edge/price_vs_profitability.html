@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCF 價位與獲利能力</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; }
+  body { background: var(--page); }
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb; --page: #f9f9f7;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --baseline: #c3c2b7; --series-1: #2a78d6; --series-2: #eb6834;
+    --border: rgba(11,11,11,0.10); --good: #006300; --bad: #d03b3b;
+    --band: rgba(137,135,129,0.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19; --page: #0d0d0d;
+      --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --baseline: #383835; --series-1: #3987e5; --series-2: #d95926;
+      --border: rgba(255,255,255,0.10); --good: #0ca30c; --bad: #e66767;
+      --band: rgba(137,135,129,0.18);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19; --page: #0d0d0d;
+    --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --baseline: #383835; --series-1: #3987e5; --series-2: #d95926;
+    --border: rgba(255,255,255,0.10); --good: #0ca30c; --bad: #e66767;
+    --band: rgba(137,135,129,0.18);
+  }
+  .viz-root {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page); color: var(--text-primary);
+    min-height: 100vh; padding: 20px; box-sizing: border-box;
+  }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px 22px; max-width: 1060px; margin: 0 auto 16px;
+  }
+  h1 { font-size: 17px; font-weight: 650; margin: 0 0 2px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+  .sub { font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px; }
+  .plot { position: relative; }
+  svg { display: block; width: 100%; height: auto; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .zero { stroke: var(--baseline); stroke-width: 1; }
+  .axis-label { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .axis-title { fill: var(--muted); font-size: 11px; }
+  .direct { font-size: 11.5px; fill: var(--text-secondary); }
+  .dot1 { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 1.5; }
+  .dot2 { fill: var(--series-2); stroke: var(--surface-1); stroke-width: 1.5; }
+  .line1 { stroke: var(--series-1); stroke-width: 2; fill: none; }
+  .band-label { fill: var(--muted); font-size: 10.5px; }
+  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--text-secondary); margin: 2px 0 8px; }
+  .legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+                margin-right: 5px; vertical-align: -1px; }
+  .tooltip {
+    position: absolute; pointer-events: none; opacity: 0;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 9px; font-size: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12); white-space: nowrap; transition: opacity 80ms;
+  }
+  table { border-collapse: collapse; font-size: 12.5px; margin: 6px 0 2px;
+          font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 12px; text-align: right; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+  .pos { color: var(--good); } .neg { color: var(--bad); }
+  .foot { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+
+  <div class="card">
+    <h1>CCF 價位與獲利能力</h1>
+    <p class="sub">ccf_umc 最佳參數組（window 1560 · entry_z 1.5 · exit_z 0.5）的 43 筆交易 ·
+    2026-01-06 → 2026-08-26。tick 固定 0.5 TWD 而 spread 單位是百分比，
+    所以價位越低，過同一個掛單簿的成本（以部位百分比計）越高。</p>
+  </div>
+
+  <div class="card">
+    <h2>每筆交易：進場價位 vs 淨損益（ticks）</h2>
+    <p class="sub">Spearman 相關 0.52（n=43）。灰帶是 ±1 tick 雜訊地板——落在裡面的交易無法與成交在買賣哪一側的隨機性區分。</p>
+    <div class="plot" id="plot1">
+      <svg id="c1" viewBox="0 0 1000 360" role="img" aria-label="進場價位對每筆淨損益 ticks 的散佈圖"></svg>
+      <div class="tooltip" id="tt1"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>成本結構：價位 vs 每筆成本（bps of 部位）</h2>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--series-1)"></span>過書成本模型（round-trip crossing，2 × displacement）</span>
+      <span><span class="sw" style="background:var(--series-2)"></span>實際每筆總成本（含期交所費稅與 IBKR）</span>
+    </div>
+    <div class="plot" id="plot2">
+      <svg id="c2" viewBox="0 0 1000 360" role="img" aria-label="價位對每筆成本的曲線與散佈"></svg>
+      <div class="tooltip" id="tt2"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>逐月：平均價位 vs 月淨損益</h2>
+    <div class="plot" id="plot3">
+      <svg id="c3" viewBox="0 0 1000 360" role="img" aria-label="逐月平均價位對月淨損益"></svg>
+      <div class="tooltip" id="tt3"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>價位分桶（同一組參數的 43 筆交易）</h2>
+    <table>
+      <tr><th>進場價位</th><th>筆數</th><th>中位 ticks</th><th>中位毛利 bps</th><th>中位成本 bps</th><th>中位淨 bps</th><th>勝率</th><th>合計淨損益</th></tr>
+      <tr><td>&lt; 70 TWD</td><td>8</td><td class="neg">-0.31</td><td>96</td><td>119</td><td class="neg">-27</td><td>38%</td><td class="neg">-6,580</td></tr>
+      <tr><td>70–110</td><td>9</td><td class="pos">+1.46</td><td>180</td><td>89</td><td class="pos">+91</td><td>100%</td><td class="pos">+118,111</td></tr>
+      <tr><td>&gt; 110</td><td>26</td><td class="pos">+3.67</td><td>180</td><td>56</td><td class="pos">+128</td><td>88%</td><td class="pos">+319,468</td></tr>
+    </table>
+    <p class="foot">低價位桶的成本中位數（119 bps）超過毛利中位數（96 bps）——不是訊號變差，是同樣的訊號在那個價位「過書費」大於「獎品」。</p>
+  </div>
+
+  <div class="card">
+    <h2>對照：QFF 的 tick 降級（2026-07-05，5 → 1 TWD）</h2>
+    <p class="sub">同一個機制的自然實驗——價位幾乎不變、tick/價位比被交易所直接砍掉。qff_tsm 最佳組（w=2340 · 1.5 · 0.25）的 79 筆：</p>
+    <table>
+      <tr><th></th><th>筆數</th><th>中位價位</th><th>中位成本 bps</th><th>中位毛利 bps</th><th>中位淨 bps</th><th>勝率</th></tr>
+      <tr><td>tick = 5（之前）</td><td>53</td><td>2,245</td><td>52</td><td>113</td><td class="pos">+61</td><td>77%</td></tr>
+      <tr><td>tick = 1（之後）</td><td>26</td><td>2,393</td><td>33</td><td>74</td><td class="pos">+41</td><td>73%</td></tr>
+    </table>
+    <p class="foot">成本如模型預測地隨 tick 下降（52→33 bps）；門檻變窄後引擎接受較淺的進場，單筆毛利同步變小。
+    兩段市場環境不同，此表為機制一致性佐證，非嚴格因果。displacement 為 Binance 簿繼承值，成本水準可能低估。</p>
+  </div>
+
+</div>
+<script>
+const DATA = {"trades":[{"p":54.1,"ticks":-0.45,"cost_bps":132.8,"gross_bps":90.8,"net":-4087.0,"t":"2026-01-14 22:31"},{"p":73.2,"ticks":1.08,"cost_bps":98.3,"gross_bps":172.0,"net":7557.0,"t":"2026-01-28 22:34"},{"p":66.1,"ticks":-0.8,"cost_bps":108.7,"gross_bps":48.1,"net":-6405.0,"t":"2026-01-29 22:31"},{"p":63.0,"ticks":-0.64,"cost_bps":114.2,"gross_bps":63.1,"net":-5149.0,"t":"2026-02-06 22:33"},{"p":57.4,"ticks":-0.59,"cost_bps":125.2,"gross_bps":74.0,"net":-5293.0,"t":"2026-03-20 21:31"},{"p":59.7,"ticks":0.73,"cost_bps":120.6,"gross_bps":181.5,"net":5824.0,"t":"2026-03-26 01:55"},{"p":56.9,"ticks":0.39,"cost_bps":126.6,"gross_bps":161.0,"net":3525.0,"t":"2026-03-31 21:31"},{"p":61.0,"ticks":0.79,"cost_bps":117.9,"gross_bps":182.5,"net":6309.0,"t":"2026-04-14 00:51"},{"p":63.2,"ticks":-0.16,"cost_bps":114.1,"gross_bps":101.2,"net":-1303.0,"t":"2026-04-16 00:00"},{"p":77.0,"ticks":0.26,"cost_bps":93.5,"gross_bps":110.3,"net":1548.0,"t":"2026-04-21 23:00"},{"p":78.9,"ticks":2.48,"cost_bps":91.5,"gross_bps":248.7,"net":14877.0,"t":"2026-04-29 21:31"},{"p":82.1,"ticks":1.4,"cost_bps":87.7,"gross_bps":172.7,"net":8370.0,"t":"2026-04-29 22:34"},{"p":80.0,"ticks":1.27,"cost_bps":90.2,"gross_bps":169.5,"net":7617.0,"t":"2026-04-30 00:35"},{"p":80.5,"ticks":1.46,"cost_bps":89.4,"gross_bps":180.0,"net":8750.0,"t":"2026-05-01 00:01"},{"p":101.0,"ticks":4.11,"cost_bps":71.5,"gross_bps":274.7,"net":20527.0,"t":"2026-05-13 21:33"},{"p":109.5,"ticks":3.53,"cost_bps":66.2,"gross_bps":227.5,"net":17659.0,"t":"2026-05-14 21:33"},{"p":113.5,"ticks":4.27,"cost_bps":63.8,"gross_bps":251.7,"net":17062.0,"t":"2026-05-19 21:36"},{"p":116.0,"ticks":4.07,"cost_bps":62.4,"gross_bps":237.7,"net":16270.0,"t":"2026-05-22 21:54"},{"p":150.5,"ticks":3.7,"cost_bps":48.4,"gross_bps":171.3,"net":11100.0,"t":"2026-06-02 02:19"},{"p":143.5,"ticks":-2.62,"cost_bps":50.6,"gross_bps":-40.6,"net":-7859.0,"t":"2026-06-02 21:32"},{"p":124.5,"ticks":4.49,"cost_bps":58.1,"gross_bps":238.5,"net":17974.0,"t":"2026-06-06 03:28"},{"p":121.0,"ticks":6.6,"cost_bps":59.7,"gross_bps":332.4,"net":26394.0,"t":"2026-06-10 21:31"},{"p":129.5,"ticks":3.99,"cost_bps":56.0,"gross_bps":210.3,"net":15976.0,"t":"2026-06-12 00:04"},{"p":137.5,"ticks":6.55,"cost_bps":52.7,"gross_bps":290.7,"net":26186.0,"t":"2026-06-16 22:24"},{"p":143.5,"ticks":4.35,"cost_bps":50.8,"gross_bps":202.4,"net":13053.0,"t":"2026-06-17 21:50"},{"p":165.0,"ticks":8.1,"cost_bps":44.1,"gross_bps":289.4,"net":24288.0,"t":"2026-06-26 21:31"},{"p":167.0,"ticks":4.55,"cost_bps":43.7,"gross_bps":180.0,"net":13658.0,"t":"2026-06-29 21:58"},{"p":172.5,"ticks":3.2,"cost_bps":42.2,"gross_bps":135.1,"net":9612.0,"t":"2026-06-30 22:11"},{"p":169.0,"ticks":3.65,"cost_bps":43.1,"gross_bps":151.0,"net":10940.0,"t":"2026-07-01 21:38"},{"p":166.5,"ticks":3.17,"cost_bps":43.8,"gross_bps":139.0,"net":9515.0,"t":"2026-07-02 22:31"},{"p":133.0,"ticks":3.9,"cost_bps":54.6,"gross_bps":201.1,"net":15592.0,"t":"2026-07-17 21:31"},{"p":141.0,"ticks":3.48,"cost_bps":51.6,"gross_bps":175.0,"net":13923.0,"t":"2026-07-22 22:34"},{"p":125.5,"ticks":2.19,"cost_bps":57.8,"gross_bps":145.0,"net":8755.0,"t":"2026-07-25 00:51"},{"p":106.0,"ticks":6.24,"cost_bps":68.1,"gross_bps":362.5,"net":31206.0,"t":"2026-07-28 21:31"},{"p":123.0,"ticks":3.28,"cost_bps":58.9,"gross_bps":192.4,"net":13136.0,"t":"2026-08-01 03:59"},{"p":114.0,"ticks":6.94,"cost_bps":63.5,"gross_bps":367.9,"net":27769.0,"t":"2026-08-03 22:09"},{"p":129.5,"ticks":4.25,"cost_bps":56.0,"gross_bps":220.2,"net":17002.0,"t":"2026-08-04 21:34"},{"p":131.5,"ticks":1.97,"cost_bps":55.1,"gross_bps":130.0,"net":7879.0,"t":"2026-08-05 02:23"},{"p":121.0,"ticks":2.9,"cost_bps":59.8,"gross_bps":179.6,"net":11604.0,"t":"2026-08-06 23:58"},{"p":122.0,"ticks":-2.19,"cost_bps":59.3,"gross_bps":-30.4,"net":-8755.0,"t":"2026-08-10 22:54"},{"p":122.5,"ticks":1.29,"cost_bps":59.0,"gross_bps":111.7,"net":5164.0,"t":"2026-08-17 21:59"},{"p":116.0,"ticks":0.85,"cost_bps":62.5,"gross_bps":99.0,"net":3386.0,"t":"2026-08-19 21:52"},{"p":126.5,"ticks":-0.04,"cost_bps":57.3,"gross_bps":55.8,"net":-156.0,"t":"2026-08-25 23:47"}],"monthly":[{"m":"2026-01","p":62.4,"net":-2935.0,"n":3},{"m":"2026-02","p":63.4,"net":-5149.0,"n":1},{"m":"2026-03","p":59.3,"net":4056.0,"n":3},{"m":"2026-04","p":68.8,"net":37419.0,"n":6},{"m":"2026-05","p":111.4,"net":80267.0,"n":5},{"m":"2026-06","p":148.1,"net":150382.0,"n":10},{"m":"2026-07","p":144.2,"net":89931.0,"n":6},{"m":"2026-08","p":121.5,"net":77029.0,"n":9}],"price_range":[49.25,185.0]};
+const ns = 'http://www.w3.org/2000/svg';
+function el(svg, name, attrs) {
+  const n = document.createElementNS(ns, name);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  svg.appendChild(n); return n;
+}
+function scales(W, H, M, x0, x1, y0, y1) {
+  return {
+    X: v => M.l + (v - x0) / (x1 - x0) * (W - M.l - M.r),
+    Y: v => M.t + (1 - (v - y0) / (y1 - y0)) * (H - M.t - M.b),
+  };
+}
+function axes(svg, W, H, M, x0, x1, y0, y1, S, xt, yt, yFmt, xTitle, yTitle) {
+  for (const v of yt) {
+    const yy = S.Y(v);
+    el(svg, 'line', {x1: M.l, x2: W - M.r, y1: yy, y2: yy,
+                     class: v === 0 ? 'zero' : 'gridline'});
+    const lbl = el(svg, 'text', {x: M.l - 8, y: yy + 4, 'text-anchor': 'end', class: 'axis-label'});
+    lbl.textContent = yFmt(v);
+  }
+  for (const v of xt) {
+    const xx = S.X(v);
+    el(svg, 'line', {x1: xx, x2: xx, y1: H - M.b, y2: H - M.b + 5, class: 'gridline'});
+    el(svg, 'text', {x: xx, y: H - M.b + 18, 'text-anchor': 'middle', class: 'axis-label'})
+      .textContent = v;
+  }
+  el(svg, 'text', {x: W - M.r, y: H - 6, 'text-anchor': 'end', class: 'axis-title'})
+    .textContent = xTitle;
+  el(svg, 'text', {x: M.l, y: M.t - 4, class: 'axis-title'}).textContent = yTitle;
+}
+function hover(svg, plotId, tipId, pts, W, H, render) {
+  const tip = document.getElementById(tipId);
+  svg.addEventListener('mousemove', ev => {
+    const r = svg.getBoundingClientRect();
+    const sx = (ev.clientX - r.left) * (W / r.width);
+    const sy = (ev.clientY - r.top) * (H / r.height);
+    let best = null, bd = 1e9;
+    for (const p of pts) {
+      const d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (!best || bd > 30 ** 2) { tip.style.opacity = 0; return; }
+    tip.innerHTML = render(best.d);
+    const px = best.x * (r.width / W);
+    tip.style.left = (px + (px > r.width * 0.72 ? -12 : 12)) + 'px';
+    tip.style.transform = px > r.width * 0.72 ? 'translateX(-100%)' : 'none';
+    tip.style.top = (best.y * (r.height / H) - 8) + 'px';
+    tip.style.opacity = 1;
+  });
+  svg.addEventListener('mouseleave', () => tip.style.opacity = 0);
+}
+const fmt = new Intl.NumberFormat('en-US', {maximumFractionDigits: 0});
+const M = {l: 56, r: 16, t: 18, b: 34};
+const W = 1000, H = 360;
+const P0 = 52, P1 = 155;
+const xt = [60, 80, 100, 120, 140];
+
+// ---- chart 1: entry price vs ticks -------------------------------------
+{
+  const svg = document.getElementById('c1');
+  const ys = DATA.trades.map(t => t.ticks);
+  const y0 = Math.floor(Math.min(...ys, -1.5)), y1 = Math.ceil(Math.max(...ys) + 1);
+  const S = scales(W, H, M, P0, P1, y0, y1);
+  el(svg, 'rect', {x: M.l, y: S.Y(1), width: W - M.l - M.r, height: S.Y(-1) - S.Y(1),
+                   fill: 'var(--band)'});
+  el(svg, 'text', {x: W - M.r - 6, y: S.Y(1) + 12, 'text-anchor': 'end', class: 'band-label'})
+    .textContent = '±1 tick 雜訊地板（不可驗證區）';
+  const yt = []; for (let v = y0; v <= y1; v += 2) yt.push(v);
+  axes(svg, W, H, M, P0, P1, y0, y1, S, xt, yt, v => v, '進場時 CCF 價位（TWD）', '淨損益（ticks / 口）');
+  const pts = [];
+  for (const t of DATA.trades) {
+    const x = S.X(t.p), y = S.Y(t.ticks);
+    el(svg, 'circle', {cx: x, cy: y, r: 4.5, class: 'dot1'});
+    pts.push({x, y, d: t});
+  }
+  hover(svg, 'plot1', 'tt1', pts, W, H, t =>
+    '<div style="color:var(--muted);font-size:11px">' + t.t + ' · 價位 ' + t.p + '</div>' +
+    '<div><b>' + t.ticks.toFixed(2) + ' ticks</b> · ' + fmt.format(t.net) + ' TWD</div>');
+}
+
+// ---- chart 2: cost structure -------------------------------------------
+{
+  const svg = document.getElementById('c2');
+  const costs = DATA.trades.map(t => t.cost_bps);
+  const y1 = Math.ceil(Math.max(...costs, 130) / 20) * 20;
+  const S = scales(W, H, M, P0, P1, 0, y1);
+  const yt = []; for (let v = 0; v <= y1; v += 20) yt.push(v);
+  axes(svg, W, H, M, P0, P1, 0, y1, S, xt, yt, v => v, '進場時 CCF 價位（TWD）', '每筆成本（bps of 部位名目）');
+  let d = '';
+  for (let p = P0; p <= P1; p += 1) {
+    const bps = 2 * 0.2317 * 121.5 / p * 100;
+    d += (d ? 'L' : 'M') + S.X(p).toFixed(1) + ' ' + S.Y(bps).toFixed(1);
+  }
+  el(svg, 'path', {d, class: 'line1'});
+  el(svg, 'text', {x: S.X(57), y: S.Y(2 * 0.2317 * 121.5 / 57 * 100) - 10, class: 'direct'})
+    .textContent = '過書成本模型 ∝ 1/價位';
+  const pts = [];
+  for (const t of DATA.trades) {
+    const x = S.X(t.p), y = S.Y(t.cost_bps);
+    el(svg, 'circle', {cx: x, cy: y, r: 4, class: 'dot2'});
+    pts.push({x, y, d: t});
+  }
+  hover(svg, 'plot2', 'tt2', pts, W, H, t =>
+    '<div style="color:var(--muted);font-size:11px">' + t.t + ' · 價位 ' + t.p + '</div>' +
+    '<div><b>成本 ' + t.cost_bps.toFixed(0) + ' bps</b> · 毛利 ' + t.gross_bps.toFixed(0) + ' bps</div>');
+}
+
+// ---- chart 3: monthly avg price vs net ---------------------------------
+{
+  const svg = document.getElementById('c3');
+  const nets = DATA.monthly.map(m => m.net);
+  const lo = Math.min(...nets, 0), hi = Math.max(...nets);
+  const pad = (hi - lo) * 0.15;
+  const S = scales(W, H, M, P0, P1, lo - pad, hi + pad);
+  const yt = [0, 50000, 100000, 150000];
+  axes(svg, W, H, M, P0, P1, lo - pad, hi + pad, S, xt, yt,
+       v => (v / 1000) + 'k', '月平均 CCF 價位（TWD）', '月淨損益（TWD）');
+  const pts = [];
+  DATA.monthly.forEach((m, i) => {
+    const x = S.X(m.p), y = S.Y(m.net);
+    el(svg, 'circle', {cx: x, cy: y, r: 5.5, class: 'dot1'});
+    const up = (i % 2 === 0);
+    el(svg, 'text', {x: x, y: y + (up ? -10 : 19), 'text-anchor': 'middle', class: 'direct'})
+      .textContent = parseInt(m.m.slice(5)) + '月';
+    pts.push({x, y, d: m});
+  });
+  hover(svg, 'plot3', 'tt3', pts, W, H, m =>
+    '<div style="color:var(--muted);font-size:11px">' + m.m + ' · 均價 ' + m.p + ' · ' + m.n + ' 筆</div>' +
+    '<div><b>' + fmt.format(m.net) + ' TWD</b></div>');
+}
+</script>
+</body>
+</html>

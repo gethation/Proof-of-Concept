@@ -1,0 +1,61 @@
+{
+  "pair": "qff_tsm",
+  "ladder": {
+    "label": "split_w0.5-0.5_d0.35_n0.35",
+    "mode": "split",
+    "weights": [
+      0.5,
+      0.5
+    ],
+    "day_rungs": [
+      0.35
+    ],
+    "night_rungs": [
+      0.35
+    ],
+    "peak_exposure_multiple": 1.0
+  },
+  "params": {
+    "window": 2340,
+    "entry_z": 1.5,
+    "exit_z": 0.0,
+    "night_entry_z": 3.0,
+    "night_exit_z": 0.0
+  },
+  "capital_twd_for_returns": 2000000.0,
+  "bars": 112265,
+  "n_positions": 61,
+  "n_fills": 99,
+  "sharpe_session": 2.982123339923961,
+  "max_drawdown": -0.024223010090006648,
+  "cancelled_entries_delay": 7,
+  "cancelled_entries_size": 0,
+  "cancelled_exits_window": 0,
+  "cancelled_rungs_delay": 6,
+  "rung_fills_after_exit_signal": 0,
+  "net_pnl_twd": 229451.8824171967,
+  "gross_pnl_twd": 460642.2684171967,
+  "total_costs_twd": 231190.386,
+  "period_return": 0.11472594120859834,
+  "win_rate": 0.8032786885245902,
+  "median_ticks": 3.1170100317239595,
+  "mean_ticks": 5.186042543823745,
+  "pct_positions_under_1_tick": 0.2459016393442623,
+  "positions_with_rung": 38,
+  "rung_fill_share": 0.6229508196721312,
+  "n_rung_fills": 38,
+  "n_time_rung_fills": 0,
+  "deployed_share_mean": 0.8245901639344262,
+  "tranche1_net_twd": 145155.9727074784,
+  "rungs_net_twd": 84295.90970971833,
+  "rungs_net_per_contract_mean": 1057.3837616318506,
+  "tranche1_net_per_contract_mean": 1026.4839704554163,
+  "entries_by_session": {
+    "day": 49,
+    "night": 12
+  },
+  "exit_reasons": {
+    "signal": 58,
+    "halt": 3
+  }
+}
