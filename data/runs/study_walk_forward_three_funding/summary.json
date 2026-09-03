@@ -1,0 +1,12 @@
+{
+  "scheme": "three",
+  "blocks": [
+    "Mar12-May11",
+    "May12-Jul11",
+    "Jul12-Aug31"
+  ],
+  "universe": 360,
+  "min_train_trades": 10,
+  "full_sample_best": "w3120 d1.5/0 n2.5/0.25",
+  "full_sample_best_sharpe": 3.5652237910501747
+}

@@ -1,0 +1,8 @@
+{
+  "pair": "qff_tsm_bnc",
+  "settlements_in_sample": 458,
+  "coverage_share": 1.0456621004566211,
+  "net_funding_frozen_rule_on": -2037.8417764383776,
+  "net_funding_frozen_rule_off": -20710.654491654655,
+  "caveat": "settlements missing from the venue's horizon are charged as zero"
+}
