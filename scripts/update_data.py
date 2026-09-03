@@ -29,6 +29,11 @@ STEPS: list[tuple[str, list[str]]] = [
     ("taifex", [str(SCRIPTS / "ingest" / "taifex_1m.py"), "--product", "QFF"]),
     ("okx", [str(SCRIPTS / "ingest" / "ccxt_ohlcv.py"), "--feed", "okx_tsmusdtp"]),
     ("bitopro", [str(SCRIPTS / "ingest" / "ccxt_ohlcv.py"), "--feed", "bitopro_usdttwd"]),
+    # Funding runs on every scheduled pass, and not because it changes often:
+    # OKX serves only about three months of settlements, so a pass skipped is
+    # history lost for good. Binance reaches back to listing and is cheap.
+    ("funding", [str(SCRIPTS / "ingest" / "funding.py"), "--feed", "okx_tsmusdtp"]),
+    ("funding", [str(SCRIPTS / "ingest" / "funding.py"), "--feed", "binance_tsmusdtp"]),
     ("tv", [str(SCRIPTS / "ingest" / "tv_bars.py")]),
     ("ibkr", [str(SCRIPTS / "ingest" / "ibkr_umc.py")]),
     ("spread", [str(SCRIPTS / "features" / "spread.py"), "--pair", "qff_tsm"]),

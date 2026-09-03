@@ -18,6 +18,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA = REPO_ROOT / "data"
 RAW = DATA / "raw"
 BARS = DATA / "bars"
+# Perpetual funding settlements. Same lifetime as BARS -- source that cannot be
+# re-fetched, append-merged forever -- but not bar series, so its own directory.
+# OKX's endpoint serves only about three months, so every day not captured is a
+# day of history gone for good.
+FUNDING = DATA / "funding"
 FEATURES = DATA / "features"
 RUNS = DATA / "runs"
 
@@ -26,6 +31,7 @@ TAIFEX_RAW = RAW / "taifex_time_sales"
 TAIFEX = BARS / "taifex"
 NYSE = BARS / "nyse"
 OKX = BARS / "okx"
+BINANCE = BARS / "binance"
 BITOPRO = BARS / "bitopro"
 FXIDC = BARS / "fxidc"
 
@@ -33,6 +39,9 @@ CCF1_1M = TAIFEX / "ccf1_1m.csv"
 QFF1_1M = TAIFEX / "qff1_1m.csv"
 UMC_1M = NYSE / "umc_1m.csv"
 OKX_TSMUSDTP_1M = OKX / "tsmusdtp_1m.csv"
+BINANCE_TSMUSDTP_1M = BINANCE / "tsmusdtp_1m.csv"
+OKX_TSMUSDTP_FUNDING = FUNDING / "okx_tsmusdtp.csv"
+BINANCE_TSMUSDTP_FUNDING = FUNDING / "binance_tsmusdtp.csv"
 USDTTWD_1M = BITOPRO / "usdttwd_1m.csv"
 
 # FX_IDC splice inputs, finest interval first (see lib.fx.build_fx_series).
