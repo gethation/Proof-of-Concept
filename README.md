@@ -15,9 +15,39 @@ believe any edge smaller than the cost of crossing two order books.
 | `ccf_umc` | TAIFEX CCF (2,000 sh/contract) | NYSE:UMC ADR (=5 sh) | FX_IDC USDTWD splice | NYSE RTH |
 | `qff_tsm` | TAIFEX QFF (100 sh/contract) | OKX TSM-USDT perp (=5 sh) | BitoPro USDT/TWD 1m | TAIFEX clock |
 
+## Branches
+
+`main` carries the engine and everything every variant needs: the pair
+registry, the ingest and feature pipeline, the engine and its scaled-entry
+sibling, the reports, and the research tools (`walk_forward.py` above all --
+no strategy claim in this repo should be made without it). Every knob added
+here defaults to the previous behaviour and is pinned by a self-test that
+proves the default path is bit-identical, so `main` can absorb capability
+without changing any result. Fixes and core work land here.
+
+A strategy variant gets its own branch off `main`. What makes it an
+experiment is the parameters it runs and the conclusion it reaches, not new
+core code; if it needs an engine capability, that capability belongs on
+`main` behind a default-off switch and the branch merely turns it on.
+
 ## Running
 
-Everything runs in the `ConceptProof` conda env (see `requirements.txt`):
+Everything runs in the `ConceptProof` conda env (see `requirements.txt`).
+`data/bars` is stored in **Git LFS**, so a fresh clone needs it installed
+(`git lfs install`) or those eight files arrive as pointer text. `git lfs
+pull` fetches them if the clone predated the install.
+
+Two directories are deliberately absent from a clone and are rebuilt, not
+recovered — see the comments in `.gitignore`:
+
+```
+conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm   # data/features
+conda run -n ConceptProof python scripts/features/spread.py --pair ccf_umc
+```
+
+Per-run `equity.csv` and the EV study's `bars.csv` come back by re-running
+the run or study that made them; every `summary.json` beside them is
+tracked, so the numbers are checkable without rebuilding anything.
 
 ```
 conda run -n ConceptProof python scripts/backtest/engine.py --self-test
@@ -56,11 +86,22 @@ scripts/
               thresholds: Sharpe, drawdown, monthly record, 70/30 time split)
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
-  raw/        TAIFEX daily time-&-sales zips, byte-for-byte
-  bars/       canonical 1m series per venue, append-merged forever
-  features/   spread files (pure function of bars; safe to regenerate)
-  runs/       backtest outputs
+  raw/        TAIFEX daily time-&-sales zips, byte-for-byte      tracked
+  bars/       canonical 1m series per venue, append-merged        tracked (LFS)
+  features/   spread files (pure function of bars)                rebuilt
+  runs/       trades, fills, summaries, grids, reports            tracked
+              equity.csv and the EV study's bars.csv              rebuilt
 ```
+
+Tracked or not follows one question: can this be got back? `data/raw` and
+`data/bars` cannot — TAIFEX publishes 30 trading days, tvdatafeed's
+anonymous endpoint about 19, OKX not much more — so they are source, and
+history exists only because the updaters run on a schedule and append-merge.
+`data/bars` sits in LFS rather than ordinary Git because an append-merge
+rewrites the whole file, which would otherwise add ~64 MB to the main
+history on every refresh. Everything under `data/features`, plus the two
+per-bar dumps in `data/runs`, is a pure function of the above and of
+parameters that are themselves recorded, so it is rebuilt on demand.
 
 ## The rules that keep the numbers honest
 
