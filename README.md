@@ -32,10 +32,8 @@ core code; if it needs an engine capability, that capability belongs on
 
 ## Running
 
-Everything runs in the `ConceptProof` conda env (see `requirements.txt`).
-`data/bars` is stored in **Git LFS**, so a fresh clone needs it installed
-(`git lfs install`) or those eight files arrive as pointer text. `git lfs
-pull` fetches them if the clone predated the install.
+Everything runs in the `ConceptProof` conda env (see `requirements.txt`). A
+clone is complete and needs no extra tooling.
 
 Two directories are deliberately absent from a clone and are rebuilt, not
 recovered — see the comments in `.gitignore`:
@@ -87,7 +85,7 @@ scripts/
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte      tracked
-  bars/       canonical 1m series per venue, append-merged        tracked (LFS)
+  bars/       canonical 1m series per venue, append-merged        tracked
   features/   spread files (pure function of bars)                rebuilt
   runs/       trades, fills, summaries, grids, reports            tracked
               equity.csv and the EV study's bars.csv              rebuilt
@@ -97,11 +95,20 @@ Tracked or not follows one question: can this be got back? `data/raw` and
 `data/bars` cannot — TAIFEX publishes 30 trading days, tvdatafeed's
 anonymous endpoint about 19, OKX not much more — so they are source, and
 history exists only because the updaters run on a schedule and append-merge.
-`data/bars` sits in LFS rather than ordinary Git because an append-merge
-rewrites the whole file, which would otherwise add ~64 MB to the main
-history on every refresh. Everything under `data/features`, plus the two
-per-bar dumps in `data/runs`, is a pure function of the above and of
-parameters that are themselves recorded, so it is rebuilt on demand.
+Everything under `data/features`, plus the two per-bar dumps in `data/runs`,
+is a pure function of the above and of parameters that are themselves
+recorded, so it is rebuilt on demand.
+
+Ordinary Git holds all of it; Git LFS was tried and reverted. The bar series
+are the case LFS is worst at: an append-merge rewrites the whole file, but
+the new bytes are all at the end, so Git's delta compression stores a day's
+refresh of all eight files in about 11 KiB per file, while LFS keeps a
+complete copy of every version. Measured on `qff1_1m.csv`: 7.6 MB on disk,
+858 KiB packed, 11 KiB per appended version — against 8.4 MB per version in
+LFS, a factor of ~780. Extrapolated over a year of daily refreshes that is
+~32 MB versus ~23 GB, and the free LFS tier stops at 1 GiB. LFS earns its
+keep on large files that do not compress and do not append; a text time
+series is neither.
 
 ## The rules that keep the numbers honest
 
