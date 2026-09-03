@@ -1,0 +1,4 @@
+test_block,selected_variant,cell,train_gap_vs_baseline,test_gap_vs_baseline,test_gap_vs_others_mean,test_rank_in_cell,variants_in_cell,wins_on_test
+Mar12-May11,dev_ewm1170,night 1.5/0.5,0.8987397587313204,0.953016501142036,0.6540238078530995,4,17,True
+May12-Jul11,dev_rms390,single 3/0,2.7667056772623315,-2.7263234716162907,-1.1319702732005108,14,17,False
+Jul12-Aug31,dev_rms1170,night 3/0,1.566814276060343,-0.24550065866453763,-0.5266012056409173,15,17,False

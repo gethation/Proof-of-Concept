@@ -19,3 +19,6 @@ data/runs/**/bars.csv
 
 __pycache__/
 *.pyc
+
+# per-study backtest cache (pure function of code + bars; the study rebuilds it)
+data/runs/**/runs_cache.pkl
