@@ -1,0 +1,86 @@
+{
+  "qff_tsm_bnc": {
+    "funding vs spread z (live)": {
+      "n": 101,
+      "spearman": -0.055915873886538923
+    },
+    "funding vs spread level (live)": {
+      "n": 103,
+      "spearman": -0.16226236753129628
+    },
+    "funding vs spread CHANGE over the window (live)": {
+      "n": 103,
+      "spearman": -0.10058100432314324
+    },
+    "funding vs the PERP part of that change": {
+      "n": 103,
+      "spearman": -0.029663550217824786
+    },
+    "funding vs the QFF part of that change": {
+      "n": 103,
+      "spearman": -0.06868574261209759
+    },
+    "nonzero only: funding vs spread z": {
+      "n": 45,
+      "spearman": -0.0922266139657444
+    },
+    "nonzero only: funding vs perp part": {
+      "n": 45,
+      "spearman": 0.0689064558629776
+    },
+    "halt funding vs the last z before it": {
+      "n": 147,
+      "spearman": -0.15664531299582551
+    },
+    "halt funding vs |last z|": {
+      "n": 147,
+      "spearman": -0.03098173374551582
+    },
+    "weekend NET funding vs the z at close": {
+      "n": 22,
+      "spearman": -0.21471485577657562
+    }
+  },
+  "qff_tsm": {
+    "funding vs spread z (live)": {
+      "n": 56,
+      "spearman": -0.09336466834106648
+    },
+    "funding vs spread level (live)": {
+      "n": 56,
+      "spearman": -0.10682438579613507
+    },
+    "funding vs spread CHANGE over the window (live)": {
+      "n": 56,
+      "spearman": -0.1809110150156768
+    },
+    "funding vs the PERP part of that change": {
+      "n": 56,
+      "spearman": -0.2074813506258266
+    },
+    "funding vs the QFF part of that change": {
+      "n": 56,
+      "spearman": 0.10771652845165833
+    },
+    "nonzero only: funding vs spread z": {
+      "n": 22,
+      "spearman": -0.27385657820440434
+    },
+    "nonzero only: funding vs perp part": {
+      "n": 22,
+      "spearman": -0.1293054771315641
+    },
+    "halt funding vs the last z before it": {
+      "n": 91,
+      "spearman": -0.05627932537664867
+    },
+    "halt funding vs |last z|": {
+      "n": 91,
+      "spearman": 0.38287939564359624
+    },
+    "weekend NET funding vs the z at close": {
+      "n": 14,
+      "spearman": 0.49282038728712213
+    }
+  }
+}
