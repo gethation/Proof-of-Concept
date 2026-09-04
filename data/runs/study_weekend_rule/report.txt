@@ -1,0 +1,99 @@
+qff_tsm: 112,265 bars, 25 halts longer than 24h in the sample; jump_sigma uses REC dev_ewm995 1.5/0.25 n2.5's own sigma
+
+== Rule on vs off ==
+                      config rule  trades        net  sharpe  maxdd   win  med_ticks  halt_exits  held_through  held_net  held_win  new_entries  new_entries_net
+REC dev_ewm995 1.5/0.25 n2.5   on      49 344340.273   3.907 -0.021 0.837      4.283           4             0     0.000       NaN            0            0.000
+REC dev_ewm995 1.5/0.25 n2.5  off      48 356333.365   4.221 -0.019 0.875      4.350           0             5 90081.774     0.800            1        34527.243
+2026-09-02 sma 1.5/0.25 n2.5   on      60 277410.204   2.846 -0.027 0.750      3.013           7             0     0.000       NaN            0            0.000
+2026-09-02 sma 1.5/0.25 n2.5  off      60 317351.674   3.277 -0.026 0.817      3.525           0            11 47288.664     0.636            5        42290.888
+          B0  w2340 1.5/0.25   on      79 295193.574   2.719 -0.030 0.759      3.158           8             0     0.000       NaN            0            0.000
+          B0  w2340 1.5/0.25  off      81 330354.975   2.959 -0.029 0.827      3.199           0            16 44738.692     0.688           10        53669.401
+   B1  w3120 1.5/0 n2.5/0.25   on      53 332890.858   3.578 -0.029 0.830      3.035           6             0     0.000       NaN            0            0.000
+   B1  w3120 1.5/0 n2.5/0.25  off      51 347204.157   3.788 -0.030 0.882      3.479           0             8 33274.101     0.750            3        57975.844
+
+== Where the difference comes from ==
+REC dev_ewm995 1.5/0.25 n2.5: net 344,340 -> 356,333 (+11,993), sharpe 3.91 -> 4.22, dd -0.021 -> -0.019
+    positions carried through a halt: 5 (net +90,082, win 0.80)
+    trades the rule had blocked entirely: 1 (net +34,527)
+2026-09-02 sma 1.5/0.25 n2.5: net 277,410 -> 317,352 (+39,941), sharpe 2.85 -> 3.28, dd -0.027 -> -0.026
+    positions carried through a halt: 11 (net +47,289, win 0.64)
+    trades the rule had blocked entirely: 5 (net +42,291)
+B0  w2340 1.5/0.25: net 295,194 -> 330,355 (+35,161), sharpe 2.72 -> 2.96, dd -0.030 -> -0.029
+    positions carried through a halt: 16 (net +44,739, win 0.69)
+    trades the rule had blocked entirely: 10 (net +53,669)
+B1  w3120 1.5/0 n2.5/0.25: net 332,891 -> 347,204 (+14,313), sharpe 3.58 -> 3.79, dd -0.029 -> -0.030
+    positions carried through a halt: 8 (net +33,274, win 0.75)
+    trades the rule had blocked entirely: 3 (net +57,976)
+
+== Perp funding: hours held, and the 8-hour intervals nobody is charged for ==
+  REC dev_ewm995 1.5/0.25 n2.5   on: 971 position-hours ~ 121 funding intervals  |  off: 1,233 position-hours ~ 154 funding intervals
+  2026-09-02 sma 1.5/0.25 n2.5   on: 1,297 position-hours ~ 162 funding intervals  |  off: 2,094 position-hours ~ 262 funding intervals
+  B0  w2340 1.5/0.25             on: 1,540 position-hours ~ 193 funding intervals  |  off: 2,640 position-hours ~ 330 funding intervals
+  B1  w3120 1.5/0 n2.5/0.25      on: 1,174 position-hours ~ 147 funding intervals  |  off: 1,720 position-hours ~ 215 funding intervals
+  The engine charges crossing, TAIFEX fees, tax and the overseas taker fee -- and no funding at all.
+  Carrying a position through a 52-hour halt adds ~6 unpriced intervals per position; the sign of
+  the rate is not even settled (OKX read as income, Binance as cost, venues correlate 0.38).
+
+== Per block (three): sharpe on / off, and the difference ==
+      block REC dev_ewm995 1.5/0.25 n2.5 2026-09-02 sma 1.5/0.25 n2.5    B0  w2340 1.5/0.25 B1  w3120 1.5/0 n2.5/0.25
+Mar12-May11         3.09 /  3.31 (+0.22)         2.11 /  2.41 (+0.30)  2.11 /  2.18 (+0.07)      3.59 /  3.77 (+0.18)
+May12-Jul11         4.46 /  5.02 (+0.55)         4.06 /  4.88 (+0.83)  3.86 /  4.45 (+0.59)      4.80 /  5.13 (+0.33)
+Jul12-Aug31         4.49 /  4.62 (+0.13)         2.37 /  2.54 (+0.17)  2.21 /  2.35 (+0.14)      1.91 /  2.15 (+0.24)
+
+== Per block (monthly): sharpe on / off, and the difference ==
+  block REC dev_ewm995 1.5/0.25 n2.5 2026-09-02 sma 1.5/0.25 n2.5    B0  w2340 1.5/0.25 B1  w3120 1.5/0 n2.5/0.25
+Mar-Apr         2.80 /  3.04 (+0.25)         2.20 /  2.56 (+0.36)  2.22 /  2.30 (+0.08)      3.15 /  3.38 (+0.23)
+    May         4.69 /  5.52 (+0.83)         3.83 /  4.47 (+0.64)  4.41 /  5.25 (+0.84)      5.84 /  6.63 (+0.79)
+    Jun         4.83 /  5.04 (+0.21)         3.79 /  4.08 (+0.29)  3.03 /  2.87 (-0.17)      4.82 /  4.67 (-0.15)
+    Jul         5.84 /  5.84 (-0.00)         3.30 /  3.91 (+0.61)  2.12 /  2.36 (+0.23)      3.59 /  3.59 (-0.00)
+    Aug         2.67 /  2.94 (+0.28)         1.00 /  1.43 (+0.43)  2.48 /  3.21 (+0.73)     -0.33 /  0.18 (+0.51)
+
+== The unobservable jump: what moved across each halt ==
+  gaps: 25 (1 are data holes, not halts -- 2026-06-30 +172h, 4 business days inside)
+  real halts: 24, gap hours median 51.8, max 99.8
+  |spread jump| in sigma: median 0.65, 90th pct 1.37, max 2.68
+  |perp leg move| in %:   median 0.94, 90th pct 1.92, max 3.08   <- margined alone, on its own account
+  largest five real halts by |spread jump|:
+                 last_bar  gap_hours  spread_before  spread_after   jump  jump_sigma  perp_move_pct
+2026-04-11 05:00:00+08:00      51.75         16.357        15.160 -1.197      -2.676         -1.936
+2026-05-01 05:00:00+08:00      75.75         12.700        14.024  1.324       1.457          1.799
+2026-05-23 05:00:00+08:00      51.75         11.855        12.640  0.785       1.422          1.899
+2026-03-21 05:00:00+08:00      51.75         15.319        15.757  0.438       1.181         -0.942
+2026-07-10 05:00:00+08:00      75.75         14.334        13.422 -0.912      -1.016         -0.670
+
+== Halts the rule-off run actually held through (REC dev_ewm995 1.5/0.25 n2.5) ==
+                 entry_ts  side                   exit_ts  gap_hours  data_hole  jump_sigma  adverse_sigma  perp_move_pct  trade_net
+2026-04-16 18:47:00+08:00  long 2026-04-20 09:00:00+08:00      51.75      False       0.248         -0.248         -0.689  26820.332
+2026-04-24 09:52:00+08:00  long 2026-04-27 09:56:00+08:00      51.75      False      -0.011          0.011          3.083  22543.509
+2026-05-14 22:11:00+08:00 short 2026-05-18 09:19:00+08:00      51.75      False      -0.235         -0.235         -0.668   7860.187
+2026-06-06 04:17:00+08:00 short 2026-06-08 21:11:00+08:00      51.75      False       0.821          0.821          0.709  34527.243
+2026-08-13 10:02:00+08:00 short 2026-08-17 10:19:00+08:00      51.75      False      -0.362         -0.362          0.087  -1669.497
+  real halts crossed: 5 (plus 0 across a data hole, where the market was in fact open and the position was not actually stuck)
+  gap moved AGAINST the position in 2 of 5; worst adverse +0.82 sigma, best favourable -0.36 sigma
+  worst perp-leg move while stuck: 3.08% (median 0.69%)
+  hours held with no bars and no ability to exit: total 259, worst single 52
+
+== The perp leg INSIDE each halt, from the raw perp bars (the spread frame cannot see this) ==
+  24 of 24 real halts have perp coverage (median 100% of the gap's minutes)
+  worst excursion from the last pre-halt price, |%| in USDT: median 2.15, 90th pct 3.47, max 4.92
+  the same halts measured edge to edge only: median 1.17, max 3.07   <- endpoint understates the path by 1.6x at the max
+
+  For the halts this rule-off run actually held through, signed by the position:
+                 entry_ts  side                      halt  gap_h  bars_inside  perp_up_%  perp_down_%  adverse_%  endpoint_%
+2026-04-16 18:47:00+08:00  long 2026-04-18 05:00:00+08:00  51.75         3104      0.070       -2.071      2.071      -1.189
+2026-04-24 09:52:00+08:00  long 2026-04-25 05:00:00+08:00  51.75         3104      4.920       -0.466      0.466       3.073
+2026-05-14 22:11:00+08:00 short 2026-05-16 05:00:00+08:00  51.75         3104      0.153       -1.918      0.153      -1.345
+2026-06-06 04:17:00+08:00 short 2026-06-06 05:00:00+08:00  51.75         3104      2.749       -4.044      2.749       2.005
+2026-08-13 10:02:00+08:00 short 2026-08-15 05:00:00+08:00  51.75         3104      0.274       -0.597      0.274       0.040
+  worst adverse excursion while stuck: 2.75% of the perp leg's notional
+  on a leg funded at 30% of notional (the old two-account policy), that is 9.2% of the margin posted
+
+Wrote C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\qff-signal-variants\data\runs\study_weekend_rule
+C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\qff-signal-variants\scripts\research\weekend_rule.py:294: UserWarning: obj.round has no effect with datetime, timedelta, or period dtypes. Use obj.dt.round(...) instead.
+  [["last_bar", "gap_hours", "spread_before", "spread_after", "jump", "jump_sigma", "perp_move_pct"]].round(3).to_string(index=False))
+C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\qff-signal-variants\scripts\research\weekend_rule.py:313: UserWarning: obj.round has no effect with datetime, timedelta, or period dtypes. Use obj.dt.round(...) instead.
+  print(d.round(3).to_string(index=False))
+C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\qff-signal-variants\scripts\research\weekend_rule.py:362: UserWarning: obj.round has no effect with datetime, timedelta, or period dtypes. Use obj.dt.round(...) instead.
+  print(dd.round(3).to_string(index=False))
+
+

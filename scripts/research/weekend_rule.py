@@ -1,8 +1,6 @@
 """What does the qff_tsm halt/weekend rule cost, and what does dropping it hide?
 
     python scripts/research/weekend_rule.py
-    python scripts/research/weekend_rule.py --window 3120 --entry-z 1.5 --exit-z 0 \
-        --night-entry-z 2.5 --night-exit-z 0.25
 
 The rule -- the last session before any halt longer than halt_gap_hours takes
 no new entries and force-closes on its final bar -- exists because the perp
@@ -24,10 +22,19 @@ This script therefore reports three things side by side:
    one, so the "gain" is stated;
 2. where the difference comes from -- entries the rule blocked, versus exits
    it forced -- so the gain is attributed rather than assumed;
-3. the size of the unobservable jump: the spread move across every halt in
-   units of the rolling sigma in force, and the subset of those the
+3. the size of the jump the spread frame cannot see: the spread move across
+   every halt in units of the sigma in force, and the subset of those the
    rule-off run actually held through. That distribution is the risk being
-   bought, and no backtest number reflects it.
+   bought, and no backtest number reflects it;
+4. what the perp leg did INSIDE each halt. The spread frame stops at the
+   TAIFEX clock, but the perp does not -- ``data/bars/okx`` has every minute
+   of it. Reading those raw bars turns the endpoint move into a path, and
+   the path is what a margin call answers to: the leg is collateralised on
+   its own account in USDT, the futures leg's offsetting gain is in another
+   account, and the old two-account study found a transfer can only be
+   started once a day on a weekday. The maximum adverse excursion inside the
+   gap, not the move from edge to edge, is the number that decides whether
+   riding through is survivable.
 """
 from __future__ import annotations
 
@@ -52,17 +59,20 @@ from backtest.engine import (  # noqa: E402
     run_backtest,
 )
 from lib import paths  # noqa: E402
+from lib.barsio import read_ohlcv  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
 from research.walk_forward import blocks_for, net_on, session_frame, sharpe_on, to_run  # noqa: E402
 
+PRIMARY = "REC dev_ewm995 1.5/0.25 n2.5"
 CONFIGS = {
-    "REC w2340 1.5/0.25 n2.5": Params(2340, 1.5, 0.25, 2.5, 0.25),
+    PRIMARY: Params(2340, 1.5, 0.25, 2.5, 0.25, sigma_kind="dev_ewm", sigma_window=995),
+    "2026-09-02 sma 1.5/0.25 n2.5": Params(2340, 1.5, 0.25, 2.5, 0.25),
     "B0  w2340 1.5/0.25": Params(2340, 1.5, 0.25),
     "B1  w3120 1.5/0 n2.5/0.25": Params(3120, 1.5, 0.0, 2.5, 0.25),
 }
 
 
-def halt_boundaries(spec, frame) -> pd.DataFrame:
+def halt_boundaries(spec, frame, params: Params) -> pd.DataFrame:
     """Every gap longer than halt_gap_hours, with what moved across it.
 
     Two moves matter and they are not the same risk. ``jump_sigma`` is the
@@ -82,9 +92,10 @@ def halt_boundaries(spec, frame) -> pd.DataFrame:
     gap_ns = np.diff(ts_ns)
     limit = int(spec.halt_gap_hours * 3600 * 1e9)
     pos = np.flatnonzero(gap_ns > limit)  # bar pos is the last before the gap
-    sig = compute_signals(frame, spec, Params(2340, 1.5, 0.25))
-    spread = sig["spread"]
-    std = pd.Series(spread).rolling(2340, min_periods=2340).std(ddof=1).to_numpy()
+    # sigma in force is the one the configuration under test actually uses,
+    # so jump_sigma is comparable to that run's own entry thresholds
+    sig = compute_signals(frame, spec, params)
+    spread, std = sig["spread"], sig["std"]
     overseas_twd = (frame["overseas_close"] * frame["fx_close"]).to_numpy()
     business = [
         int(np.busday_count(index[p].date(), index[p + 1].date())) - 1 for p in pos
@@ -103,6 +114,57 @@ def halt_boundaries(spec, frame) -> pd.DataFrame:
             "data_hole": np.asarray(business) >= 3,
         }
     )
+
+
+def perp_path_inside(spec, halts: pd.DataFrame) -> pd.DataFrame:
+    """The perp leg's worst excursion inside each halt, from the raw perp bars.
+
+    The spread frame stops when TAIFEX stops; the perp does not. Reading
+    ``spec.overseas_bars`` between the two edge timestamps gives the path the
+    backtest cannot see. Two numbers per halt, because they answer different
+    questions: the move in USDT is what the perp's own margin account sees
+    (it is collateralised in USDT), and the move in TWD is what the strategy's
+    PnL sees once the FX leg is applied.
+
+    ``up`` / ``down`` are the extreme excursions from the last pre-halt close,
+    using the bars' own highs and lows, so a spike that reverted before the
+    market reopened still counts -- that is exactly what an endpoint number
+    misses and a margin call does not.
+    """
+    perp = read_ohlcv(spec.overseas_bars, "overseas leg")
+    fx = read_ohlcv(spec.fx_bars, "FX leg") if spec.fx_mode == "bars" else None
+    pts = pd.DatetimeIndex(perp["timestamp"])
+    rows = []
+    for _, h in halts.iterrows():
+        inside = perp[(pts > h.last_bar) & (pts < h.next_bar)]
+        if inside.empty:
+            rows.append({"last_bar": h.last_bar, "bars_inside": 0})
+            continue
+        base = float(perp.loc[pts <= h.last_bar, "close"].iloc[-1])
+        up = (float(inside["high"].max()) / base - 1) * 100
+        down = (float(inside["low"].min()) / base - 1) * 100
+        row = {
+            "last_bar": h.last_bar,
+            "bars_inside": int(len(inside)),
+            "coverage": len(inside) / max(1.0, h.gap_hours * 60),
+            "perp_up_pct": up,
+            "perp_down_pct": down,
+            "perp_max_abs_pct": max(abs(up), abs(down)),
+            "perp_endpoint_pct": (float(inside["close"].iloc[-1]) / base - 1) * 100,
+        }
+        if fx is not None:
+            fts = pd.DatetimeIndex(fx["timestamp"])
+            fx_in = fx[(fts > h.last_bar) & (fts < h.next_bar)]
+            prior = fx.loc[fts <= h.last_bar, "close"]
+            if not fx_in.empty and not prior.empty:
+                leg = pd.Series(inside["close"].to_numpy(), index=pd.DatetimeIndex(inside["timestamp"]))
+                rate = pd.Series(fx_in["close"].to_numpy(), index=pd.DatetimeIndex(fx_in["timestamp"]))
+                twd = leg * rate.reindex(leg.index, method="ffill").fillna(float(prior.iloc[-1]))
+                base_twd = base * float(prior.iloc[-1])
+                row["legTWD_up_pct"] = (float(twd.max()) / base_twd - 1) * 100
+                row["legTWD_down_pct"] = (float(twd.min()) / base_twd - 1) * 100
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 def spans_halt(trades: pd.DataFrame, halts: pd.DataFrame) -> pd.Series:
@@ -142,9 +204,9 @@ def main(argv: list[str]) -> int:
     session_id, end_pos, starts = session_frame(spec_on, frame)
     capital = spec_on.capital_twd
 
-    halts = halt_boundaries(spec_on, frame)
+    halts = halt_boundaries(spec_on, frame, CONFIGS[PRIMARY])
     print(f"{spec_on.name}: {len(frame):,} bars, {len(halts)} halts longer than "
-          f"{spec_on.halt_gap_hours:g}h in the sample\n")
+          f"{spec_on.halt_gap_hours:g}h in the sample; jump_sigma uses {PRIMARY}'s own sigma\n")
 
     rows, runs = [], {}
     for label, params in CONFIGS.items():
@@ -187,6 +249,20 @@ def main(argv: list[str]) -> int:
               f"(net {off.held_net:+,.0f}, win {off.held_win:.2f})" if off.held_through else "    none carried through")
         print(f"    trades the rule had blocked entirely: {off.new_entries} (net {off.new_entries_net:+,.0f})")
 
+    # ---- exposure the engine prices at zero ----
+    print("\n== Perp funding: hours held, and the 8-hour intervals nobody is charged for ==")
+    for label in CONFIGS:
+        line = []
+        for rule in ("on", "off"):
+            tr = runs[(label, rule)][1]
+            held_h = (pd.DatetimeIndex(tr["exit_ts"]) - pd.DatetimeIndex(tr["entry_ts"])).to_series()
+            hours = float(held_h.dt.total_seconds().sum() / 3600)
+            line.append(f"{rule}: {hours:,.0f} position-hours ~ {hours/8:.0f} funding intervals")
+        print(f"  {label:30s} {line[0]}  |  {line[1]}")
+    print("  The engine charges crossing, TAIFEX fees, tax and the overseas taker fee -- and no funding at all.")
+    print("  Carrying a position through a 52-hour halt adds ~6 unpriced intervals per position; the sign of")
+    print("  the rate is not even settled (OKX read as income, Binance as cost, venues correlate 0.38).")
+
     for scheme in ("three", "monthly"):
         ids, names = blocks_for(scheme, starts)
         print(f"\n== Per block ({scheme}): sharpe on / off, and the difference ==")
@@ -217,8 +293,8 @@ def main(argv: list[str]) -> int:
     print(real.reindex(real.jump_sigma.abs().sort_values(ascending=False).index).head(5)
           [["last_bar", "gap_hours", "spread_before", "spread_after", "jump", "jump_sigma", "perp_move_pct"]].round(3).to_string(index=False))
 
-    print("\n== Halts the rule-off run actually held through (frozen configuration) ==")
-    _, off_trades = runs[("REC w2340 1.5/0.25 n2.5", "off")]
+    print(f"\n== Halts the rule-off run actually held through ({PRIMARY}) ==")
+    _, off_trades = runs[(PRIMARY, "off")]
     held = spans_halt(off_trades, halts)
     if held.any():
         detail = []
@@ -250,6 +326,46 @@ def main(argv: list[str]) -> int:
                   "-- fictional, subtract it from the rule-off gain")
     else:
         print("  none")
+
+    # ---- what the perp leg did INSIDE the gap, from its own bars ----
+    path = perp_path_inside(spec_on, halts)
+    real_path = path.merge(halts[["last_bar", "gap_hours", "data_hole"]], on="last_bar")
+    real_path = real_path[~real_path.data_hole & (real_path.bars_inside > 0)]
+    print("\n== The perp leg INSIDE each halt, from the raw perp bars (the spread frame cannot see this) ==")
+    print(f"  {len(real_path)} of {int((~halts.data_hole).sum())} real halts have perp coverage "
+          f"(median {real_path.coverage.median()*100:.0f}% of the gap's minutes)")
+    print(f"  worst excursion from the last pre-halt price, |%| in USDT: median {real_path.perp_max_abs_pct.median():.2f}, "
+          f"90th pct {real_path.perp_max_abs_pct.quantile(0.9):.2f}, max {real_path.perp_max_abs_pct.max():.2f}")
+    print(f"  the same halts measured edge to edge only: median {real_path.perp_endpoint_pct.abs().median():.2f}, "
+          f"max {real_path.perp_endpoint_pct.abs().max():.2f}"
+          f"   <- endpoint understates the path by {real_path.perp_max_abs_pct.max() / max(1e-9, real_path.perp_endpoint_pct.abs().max()):.1f}x at the max")
+    if held.any():
+        print("\n  For the halts this rule-off run actually held through, signed by the position:")
+        detail2 = []
+        for _, row in d[~d.data_hole].iterrows():
+            hh = halts[(halts.last_bar >= row["entry_ts"]) & (halts.next_bar <= row["exit_ts"])]
+            for _, one in hh.iterrows():
+                pp = path[path.last_bar == one.last_bar]
+                if pp.empty or not pp.iloc[0]["bars_inside"]:
+                    continue
+                pp = pp.iloc[0]
+                # short spread = SHORT the perp: an adverse perp move is upward
+                adverse = pp["perp_up_pct"] if row["side"] == "short" else -pp["perp_down_pct"]
+                detail2.append({
+                    "entry_ts": row["entry_ts"], "side": row["side"], "halt": one.last_bar,
+                    "gap_h": one.gap_hours, "bars_inside": int(pp["bars_inside"]),
+                    "perp_up_%": pp["perp_up_pct"], "perp_down_%": pp["perp_down_pct"],
+                    "adverse_%": adverse, "endpoint_%": pp["perp_endpoint_pct"],
+                })
+        if detail2:
+            dd = pd.DataFrame(detail2)
+            print(dd.round(3).to_string(index=False))
+            print(f"  worst adverse excursion while stuck: {dd['adverse_%'].max():.2f}% of the perp leg's notional")
+            print(f"  on a leg funded at 30% of notional (the old two-account policy), that is "
+                  f"{dd['adverse_%'].max()/30*100:.1f}% of the margin posted")
+    path_dir = paths.run_dir("study_weekend_rule")
+    path_dir.mkdir(parents=True, exist_ok=True)
+    path.to_csv(path_dir / "perp_path_inside_halts.csv", index=False)
 
     out_dir = paths.run_dir("study_weekend_rule")
     out_dir.mkdir(parents=True, exist_ok=True)
