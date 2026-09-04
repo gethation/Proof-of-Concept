@@ -33,35 +33,35 @@
   ],
   "runs": 357,
   "min_train_trades": 10,
-  "baseline_frozen": 2.8458832619705916,
-  "baseline_single": 2.7189969297690997,
+  "baseline_frozen": 2.615603112736997,
+  "baseline_single": 2.507500223964611,
   "stitched_three": {
-    "pipeline_all": 1.806194542933297,
-    "pipeline_baseline": 2.401081606896468,
-    "frozen": 2.839405337754628,
-    "B0": 2.7128247196902553,
-    "hindsight_all": 4.886360341099239
+    "pipeline_all": 0.42511514389027105,
+    "pipeline_baseline": 2.1694847996367184,
+    "frozen": 2.6099045033990653,
+    "B0": 2.502048886567694,
+    "hindsight_all": 4.783576487604716
   },
-  "knockout_wins_three": "1/3",
+  "knockout_wins_three": "0/3",
   "stitched_monthly": {
-    "pipeline_all": 1.9131794641968805,
-    "pipeline_baseline": 1.5557211238264754,
-    "frozen": 2.839405337754628,
-    "B0": 2.7128247196902553,
-    "hindsight_all": 6.196285386550267
+    "pipeline_all": 1.3874270684786965,
+    "pipeline_baseline": 1.9173826875991966,
+    "frozen": 2.874394573108511,
+    "B0": 2.7298347110421046,
+    "hindsight_all": 6.238229938308851
   },
   "knockout_wins_monthly": "2/5",
   "h3_frozen_cell": {
     "session_rms780": {
-      "diff_full": -1.113561686015502,
+      "diff_full": -0.9881453808165366,
       "blocks_ahead": "1/8"
     },
     "session_rms1170": {
-      "diff_full": -0.540888171270526,
+      "diff_full": -0.5216591182802843,
       "blocks_ahead": "3/8"
     },
     "session_rms2340": {
-      "diff_full": -0.10591175565922306,
+      "diff_full": -0.013128307751882673,
       "blocks_ahead": "5/8"
     }
   }

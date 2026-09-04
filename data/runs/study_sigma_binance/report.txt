@@ -1,0 +1,65 @@
+binance frame: 96,012 bars 2026-04-07 08:45:00+08:00 -> 2026-08-31 13:44:00+08:00
+okx frame, full: 116,950 bars from 2026-03-12 00:00:00+08:00; cut to the Binance window: 100,697 bars
+same session grid on both venues: False
+sessions: 193; blocks: Mar12-May11, May12-Jul11, Jul12-Aug31, Mar-Apr, May, Jun, Jul, Aug
+
+== 1. drop-in at the frozen cell (1.5 / 0.25, night 2.5): each sigma against the rolling std, full sample and per held-out block ==
+          venue        sigma  trades        net  sharpe  maxdd  win_rate  gap_full blocks_ahead  min_gap  mean_gap
+        binance sma (frozen)      52 221022.569   2.578 -0.028     0.769     0.000            -    0.000     0.000
+        binance   dev_ewm650      50 284530.769   3.667 -0.019     0.860     1.089          7/8   -0.167     1.151
+        binance   dev_ewm780      47 293582.995   3.773 -0.019     0.851     1.195          7/8   -0.110     1.262
+        binance   dev_ewm900      45 302511.124   3.910 -0.019     0.844     1.332          8/8    0.110     1.392
+        binance   dev_ewm995      41 282049.106   3.652 -0.021     0.829     1.074          6/8   -0.395     1.124
+        binance  dev_ewm1170      38 284034.927   3.761 -0.022     0.816     1.183          8/8    0.115     1.277
+okx_same_window sma (frozen)      54 213150.909   2.391 -0.028     0.704     0.000            -    0.000     0.000
+okx_same_window   dev_ewm650      55 291061.228   3.617 -0.019     0.818     1.227          8/8    0.166     1.289
+okx_same_window   dev_ewm780      51 292698.684   3.679 -0.019     0.824     1.289          8/8    0.358     1.403
+okx_same_window   dev_ewm900      51 318324.871   4.001 -0.019     0.824     1.610          8/8    0.412     1.796
+okx_same_window   dev_ewm995      46 302595.175   3.823 -0.021     0.804     1.432          8/8    0.408     1.602
+okx_same_window  dev_ewm1170      42 281241.581   3.588 -0.023     0.786     1.197          8/8    0.102     1.333
+  (0.0 min)
+
+== 2. dev_ewm995 minus sma, block by block ==
+          venue       block  sessions  sma_sharpe  dev_ewm995_sharpe    gap    sma_net  dev_ewm995_net  sma_trades  dev_ewm995_trades
+        binance Mar12-May11        48       0.465              2.902  2.437  10695.456       60873.643          13                  9
+        binance May12-Jul11        74       4.294              4.291 -0.002 147864.219      138148.715          20                 16
+        binance Jul12-Aug31        71       2.471              3.550  1.079  62462.894       83026.748          19                 16
+        binance     Mar-Apr        36      -0.117              3.046  3.163  -2691.770       52174.613          10                  8
+        binance         May        40       4.132              3.737 -0.395  66378.054       45471.962          11                  8
+        binance         Jun        41       4.056              4.682  0.626  94873.391      101375.783          12                  9
+        binance         Jul        35       3.719              5.469  1.750  53524.681       70836.656           9                  7
+        binance         Aug        41       0.794              1.129  0.335   8938.213       12190.092          10                  9
+okx_same_window Mar12-May11        48       1.114              3.757  2.643  27080.566       77462.269          13                 10
+okx_same_window May12-Jul11        74       4.057              4.465  0.408 140668.422      143140.241          19                 17
+okx_same_window Jul12-Aug31        80       1.588              3.148  1.561  45401.921       81992.664          22                 19
+okx_same_window     Mar-Apr        36       0.920              3.430  2.510  16556.641       55744.071          10                  8
+okx_same_window         May        40       3.831              4.689  0.858  62472.440       60930.008          11                  9
+okx_same_window         Jun        41       3.789              4.833  1.045  88719.907      103928.432          11                 10
+okx_same_window         Jul        35       3.296              5.840  2.544  49395.858       73714.052           9                  7
+okx_same_window         Aug        42       1.390              2.635  1.245  14707.602       27358.592          11                 10
+
+== 3. paired block bootstrap on Binance (22 calendar-week blocks, 5000 resamples): Sharpe difference ==
+                                   difference  point  P(delta>0)    p05  median   p95
+                          dev_ewm995 - frozen  1.071       0.920 -0.161   1.036 2.464
+                          dev_ewm780 - frozen  1.191       0.943 -0.034   1.168 2.589
+frozen - B0 (the night rule, for calibration)  0.452       0.831 -0.311   0.448 1.208
+
+== 4. forward-only selection on Binance: at each month end choose among {sma, dev_ewm 650/780/900/995/1170} on the data so far, trade the next month ==
+test_month  train_sessions        pick  pick_test_sharpe  sma_test_sharpe  gap_pick_vs_sma best_span_on_train  gap_span_vs_sma  gap_995_vs_sma
+   2026-06              76  dev_ewm650             4.300            4.056            0.244         dev_ewm650            0.244           0.626
+   2026-07             117 dev_ewm1170             5.128            3.719            1.409        dev_ewm1170            1.409           1.750
+   2026-08             152  dev_ewm900             0.975            0.794            0.181         dev_ewm900            0.181           0.335
+
+== 5. the adopted configuration (dev_ewm995) on each venue over the same Apr-Aug window ==
+          venue  n_trades  net_pnl_twd  sharpe_session  max_drawdown  win_rate  median_ticks
+        binance        41   282049.106           3.652        -0.021     0.829         4.416
+okx_same_window        46   302595.175           3.823        -0.021     0.804         4.501
+  entry signals shared by both venues: 28 of 41 (binance) / 46 (okx)
+
+== 6. verdict (handoff G1 / plan D8, adapted to the Binance window) ==
+  PASS gap_full_positive: 1.0743273065150847
+  FAIL blocks_direction: 6/8
+  PASS forward_only_fixed_995: 3/3 (needed 2)
+  G1 FAILS -- stop and report
+
+Wrote C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\qff-signal-variants\data\runs\study_sigma_binance in 0.1 min

@@ -1,0 +1,274 @@
+{
+  "binance_bars": 96012,
+  "okx_same_window_bars": 100697,
+  "window": [
+    "2026-04-07 08:45:00+08:00",
+    "2026-08-31 13:44:00+08:00"
+  ],
+  "sessions": 193,
+  "blocks": [
+    "Mar12-May11",
+    "May12-Jul11",
+    "Jul12-Aug31",
+    "Mar-Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug"
+  ],
+  "dropin": [
+    {
+      "venue": "binance",
+      "sigma": "sma (frozen)",
+      "trades": 52,
+      "net": 221022.56931947463,
+      "sharpe": 2.5780746378723234,
+      "maxdd": -0.028240927286905016,
+      "win_rate": 0.7692307692307693,
+      "gap_full": 0.0,
+      "blocks_ahead": "-",
+      "min_gap": 0.0,
+      "mean_gap": 0.0
+    },
+    {
+      "venue": "binance",
+      "sigma": "dev_ewm650",
+      "trades": 50,
+      "net": 284530.7686824822,
+      "sharpe": 3.6674230853273344,
+      "maxdd": -0.019205279446589202,
+      "win_rate": 0.86,
+      "gap_full": 1.089348447455011,
+      "blocks_ahead": "7/8",
+      "min_gap": -0.16718130834482814,
+      "mean_gap": 1.1511270298447798
+    },
+    {
+      "venue": "binance",
+      "sigma": "dev_ewm780",
+      "trades": 47,
+      "net": 293582.9953001445,
+      "sharpe": 3.772649593599671,
+      "maxdd": -0.019168675708269085,
+      "win_rate": 0.851063829787234,
+      "gap_full": 1.1945749557273477,
+      "blocks_ahead": "7/8",
+      "min_gap": -0.10989459595473683,
+      "mean_gap": 1.2617728108914972
+    },
+    {
+      "venue": "binance",
+      "sigma": "dev_ewm900",
+      "trades": 45,
+      "net": 302511.1243393293,
+      "sharpe": 3.909842961198029,
+      "maxdd": -0.019168675708269085,
+      "win_rate": 0.8444444444444444,
+      "gap_full": 1.3317683233257056,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.10975898440262011,
+      "mean_gap": 1.3917015610373566
+    },
+    {
+      "venue": "binance",
+      "sigma": "dev_ewm995",
+      "trades": 41,
+      "net": 282049.10610939434,
+      "sharpe": 3.652401944387408,
+      "maxdd": -0.020722852292326895,
+      "win_rate": 0.8292682926829268,
+      "gap_full": 1.0743273065150847,
+      "blocks_ahead": "6/8",
+      "min_gap": -0.3953867701530682,
+      "mean_gap": 1.1240440416645139
+    },
+    {
+      "venue": "binance",
+      "sigma": "dev_ewm1170",
+      "trades": 38,
+      "net": 284034.92680841696,
+      "sharpe": 3.76062824998405,
+      "maxdd": -0.021991087910141982,
+      "win_rate": 0.8157894736842105,
+      "gap_full": 1.1825536121117266,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.11517113485804631,
+      "mean_gap": 1.2770375987251685
+    },
+    {
+      "venue": "okx_same_window",
+      "sigma": "sma (frozen)",
+      "trades": 54,
+      "net": 213150.9090542137,
+      "sharpe": 2.3905883488256414,
+      "maxdd": -0.02812016137163635,
+      "win_rate": 0.7037037037037037,
+      "gap_full": 0.0,
+      "blocks_ahead": "-",
+      "min_gap": 0.0,
+      "mean_gap": 0.0
+    },
+    {
+      "venue": "okx_same_window",
+      "sigma": "dev_ewm650",
+      "trades": 55,
+      "net": 291061.22770016413,
+      "sharpe": 3.6172927448887386,
+      "maxdd": -0.018954022616203176,
+      "win_rate": 0.8181818181818182,
+      "gap_full": 1.2267043960630972,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.16560103902252155,
+      "mean_gap": 1.2890956986605473
+    },
+    {
+      "venue": "okx_same_window",
+      "sigma": "dev_ewm780",
+      "trades": 51,
+      "net": 292698.6840957991,
+      "sharpe": 3.6792114231257176,
+      "maxdd": -0.018536141470408125,
+      "win_rate": 0.8235294117647058,
+      "gap_full": 1.2886230743000762,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.35846510785810093,
+      "mean_gap": 1.403350633984533
+    },
+    {
+      "venue": "okx_same_window",
+      "sigma": "dev_ewm900",
+      "trades": 51,
+      "net": 318324.8705477688,
+      "sharpe": 4.000960561560931,
+      "maxdd": -0.018532669936529696,
+      "win_rate": 0.8235294117647058,
+      "gap_full": 1.6103722127352897,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.411809609195271,
+      "mean_gap": 1.7962030897168488
+    },
+    {
+      "venue": "okx_same_window",
+      "sigma": "dev_ewm995",
+      "trades": 46,
+      "net": 302595.174502063,
+      "sharpe": 3.8226409704461894,
+      "maxdd": -0.021448560550549223,
+      "win_rate": 0.8043478260869565,
+      "gap_full": 1.432052621620548,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.4081806977271585,
+      "mean_gap": 1.6017793962472435
+    },
+    {
+      "venue": "okx_same_window",
+      "sigma": "dev_ewm1170",
+      "trades": 42,
+      "net": 281241.58051120694,
+      "sharpe": 3.5878672595475902,
+      "maxdd": -0.022762083281415067,
+      "win_rate": 0.7857142857142857,
+      "gap_full": 1.1972789107219488,
+      "blocks_ahead": "8/8",
+      "min_gap": 0.10156020516489495,
+      "mean_gap": 1.3326111602832724
+    }
+  ],
+  "bootstrap": [
+    {
+      "difference": "dev_ewm995 - frozen",
+      "point": 1.071229482505021,
+      "P(delta>0)": 0.9198,
+      "p05": -0.16116571552301442,
+      "median": 1.0357419148500009,
+      "p95": 2.464038444509993
+    },
+    {
+      "difference": "dev_ewm780 - frozen",
+      "point": 1.1911155951784087,
+      "P(delta>0)": 0.9428,
+      "p05": -0.03351518430658151,
+      "median": 1.1684506162098252,
+      "p95": 2.5892094818207676
+    },
+    {
+      "difference": "frozen - B0 (the night rule, for calibration)",
+      "point": 0.4520303685049756,
+      "P(delta>0)": 0.8312,
+      "p05": -0.31089997397881086,
+      "median": 0.4483863808847709,
+      "p95": 1.2076337246084003
+    }
+  ],
+  "forward_only": [
+    {
+      "test_month": "2026-06",
+      "train_sessions": 76,
+      "pick": "dev_ewm650",
+      "pick_test_sharpe": 4.30045520013196,
+      "sma_test_sharpe": 4.056419165566281,
+      "gap_pick_vs_sma": 0.24403603456567957,
+      "best_span_on_train": "dev_ewm650",
+      "gap_span_vs_sma": 0.24403603456567957,
+      "gap_995_vs_sma": 0.6257647964632032
+    },
+    {
+      "test_month": "2026-07",
+      "train_sessions": 117,
+      "pick": "dev_ewm1170",
+      "pick_test_sharpe": 5.127883095832395,
+      "sma_test_sharpe": 3.7188772135638084,
+      "gap_pick_vs_sma": 1.4090058822685867,
+      "best_span_on_train": "dev_ewm1170",
+      "gap_span_vs_sma": 1.4090058822685867,
+      "gap_995_vs_sma": 1.7502367909150873
+    },
+    {
+      "test_month": "2026-08",
+      "train_sessions": 152,
+      "pick": "dev_ewm900",
+      "pick_test_sharpe": 0.9749351940632212,
+      "sma_test_sharpe": 0.7943751399754683,
+      "gap_pick_vs_sma": 0.18056005408775289,
+      "best_span_on_train": "dev_ewm900",
+      "gap_span_vs_sma": 0.18056005408775289,
+      "gap_995_vs_sma": 0.3350407906097882
+    }
+  ],
+  "venue": [
+    {
+      "venue": "binance",
+      "n_trades": 41,
+      "net_pnl_twd": 282049.10610939434,
+      "sharpe_session": 3.652401944387408,
+      "max_drawdown": -0.020722852292326895,
+      "win_rate": 0.8292682926829268,
+      "median_ticks": 4.415682466662432
+    },
+    {
+      "venue": "okx_same_window",
+      "n_trades": 46,
+      "net_pnl_twd": 302595.174502063,
+      "sharpe_session": 3.8226409704461894,
+      "max_drawdown": -0.021448560550549223,
+      "win_rate": 0.8043478260869565,
+      "median_ticks": 4.501187025589042
+    }
+  ],
+  "criteria": {
+    "gap_full_positive": {
+      "value": 1.0743273065150847,
+      "pass": true
+    },
+    "blocks_direction": {
+      "value": "6/8",
+      "pass": false
+    },
+    "forward_only_fixed_995": {
+      "value": "3/3",
+      "needed": 2,
+      "pass": true
+    }
+  },
+  "g1_pass": false
+}
