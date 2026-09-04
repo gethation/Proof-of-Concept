@@ -230,11 +230,38 @@ weekday transfer -- moved up to 3.1% across the halts in this sample with
 only 24 of them observed. Buy that trade only after modelling the margin
 path, not on the backtest number.
 
+### The same sigma on Binance's bars (G1 of Project-Lux's signal-variant handoff, 2026-09-04)
+
+Project-Lux trades the TSM leg on Binance USD-M; the study above ran on OKX.
+`scripts/research/sigma_binance.py` asks the same questions on a Binance
+frame (`--pair qff_tsm_binance`, the qff_tsm spec with Binance's bars) and on
+OKX cut to the same dates -- Binance's TSM perpetual only begins 2026-04-06,
+so the comparable window is Apr 7 -> Aug 31, 96,012 bars, 193 sessions. The
+two venues' closes correlate 0.99994 minute to minute (basis −0.17 ± 0.28
+USDT); the spreads differ by 0.07 units of std.
+
+At the frozen cell, dev_ewm995 against the rolling std: Binance 2.58 → 3.65
+Sharpe (+1.07), 52 → 41 trades, net 221k → 282k, drawdown −2.8% → −2.1%,
+ahead in **6 of 8** held-out blocks (one a −0.002 tie, one −0.40), paired
+weekly bootstrap P(gain > 0) = 0.92, forward-only selection ahead 3 of 3
+months. OKX on the same window: +1.59 and 8 of 8. The span plateau holds on
+Binance -- 650 +1.09 (7/8), 780 +1.20 (7/8), 900 +1.33 (8/8), 995 +1.07 (6/8),
+1170 +1.18 (8/8) -- but 995 is its weakest point there, where on OKX it was
+near the top. The two venues share 28 entry signals out of 41 / 44: the sigma
+is sensitive to a single day's deviations, and a 0.28 USDT basis is enough to
+move the marginal ones.
+
+So the gain is not an OKX artifact. Whether 6 of 8 blocks on the live venue
+meets the bar the handoff set (its criterion was 7 of 8) is the operator's
+call, recorded in Project-Lux's plan; 995 is not re-tuned on this evidence.
+Results in `data/runs/study_sigma_binance/`.
+
 ## Known caveats
 
 - **qff_tsm displacement is inherited, not observed**: measured on Binance's
   book, applied to OKX data (thinner). Costs are probably understated until
-  re-measured; every report carries this note.
+  re-measured; every report carries this note. (On the `qff_tsm_binance`
+  spec it IS observed: that leg is the book it was measured on.)
 - The spread files' credibility rests on `validate.py`'s raw-bar re-derivation,
   not on agreement with the old repo. (For the record, a one-off diff at
   rebuild time found qff_tsm identical and ccf_umc differing only where
