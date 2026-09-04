@@ -1,0 +1,54 @@
+{
+  "qff_tsm_bnc": {
+    "funding vs TSM return, prior 8h": {
+      "n": 457,
+      "spearman": 0.052829310725021617
+    },
+    "funding vs |TSM return|, prior 8h": {
+      "n": 457,
+      "spearman": 0.12186955827081469
+    },
+    "funding vs TSM return, NEXT 8h": {
+      "n": 457,
+      "spearman": -0.04358645962505668
+    },
+    "funding vs the pair's spread level": {
+      "n": 103,
+      "spearman": -0.16226236753129628
+    },
+    "nonzero only: funding vs return": {
+      "n": 174,
+      "spearman": 0.0905255628592294
+    },
+    "nonzero only: funding vs |return|": {
+      "n": 174,
+      "spearman": -0.09427966463685644
+    }
+  },
+  "qff_tsm": {
+    "funding vs TSM return, prior 8h": {
+      "n": 277,
+      "spearman": 0.035724566283939975
+    },
+    "funding vs |TSM return|, prior 8h": {
+      "n": 277,
+      "spearman": 0.14738722104632762
+    },
+    "funding vs TSM return, NEXT 8h": {
+      "n": 277,
+      "spearman": -0.05698358138557478
+    },
+    "funding vs the pair's spread level": {
+      "n": 56,
+      "spearman": -0.10682438579613507
+    },
+    "nonzero only: funding vs return": {
+      "n": 99,
+      "spearman": 0.29356833642547925
+    },
+    "nonzero only: funding vs |return|": {
+      "n": 99,
+      "spearman": 0.017823129251700678
+    }
+  }
+}
