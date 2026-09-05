@@ -9,15 +9,15 @@
   "venue_rate_correlation_common_span": 0.381790011900949,
   "decisive_event_in_okx_blind_spot": true,
   "fictional_funding_qff_tsm": -1308.5573262436449,
-  "fictional_funding_qff_tsm_bnc": -686.8372850359293,
+  "fictional_funding_qff_tsm_binance": -686.8372850359293,
   "escalation_rises_share_qff_tsm": 0.45454545454545453,
   "escalation_rank_corr_qff_tsm": -0.01953532670206741,
   "peak_bps_early_half_qff_tsm": 4.1771823828235,
   "peak_bps_late_half_qff_tsm": 0.7035812358621429,
   "halt_peak_above_reopen_qff_tsm": "10/11",
-  "escalation_rises_share_qff_tsm_bnc": 0.2857142857142857,
-  "escalation_rank_corr_qff_tsm_bnc": -0.07521179264511925,
-  "peak_bps_early_half_qff_tsm_bnc": 12.306754545454544,
-  "peak_bps_late_half_qff_tsm_bnc": 0.6976272727272727,
-  "halt_peak_above_reopen_qff_tsm_bnc": "12/14"
+  "escalation_rises_share_qff_tsm_binance": 0.2857142857142857,
+  "escalation_rank_corr_qff_tsm_binance": -0.07521179264511925,
+  "peak_bps_early_half_qff_tsm_binance": 12.306754545454544,
+  "peak_bps_late_half_qff_tsm_binance": 0.6976272727272727,
+  "halt_peak_above_reopen_qff_tsm_binance": "12/14"
 }
