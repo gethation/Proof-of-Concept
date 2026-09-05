@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-05T09:28:29.014930+00:00",
+  "generated_at": "2026-09-05T19:01:28.431151+00:00",
   "base_commit": "1ff9087",
   "plan_commit": "e1027ce",
   "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Jul  9 2026, 14:26:47) [MSC v.1942 64 bit (AMD64)]",
@@ -35,7 +35,9 @@
       "night_exit_z": null,
       "mean_kind": "sma",
       "sigma_kind": "sma",
-      "sigma_window": null
+      "sigma_window": null,
+      "displacement_scale": 1.0,
+      "funding": false
     },
     "qff_tsm": {
       "window": 2340,
@@ -45,7 +47,9 @@
       "night_exit_z": 0.25,
       "mean_kind": "sma",
       "sigma_kind": "sma",
-      "sigma_window": null
+      "sigma_window": null,
+      "displacement_scale": 1.0,
+      "funding": false
     }
   },
   "treatment_spans": {
@@ -70,16 +74,16 @@
   ],
   "audited_runs": 38,
   "source_hashes": {
-    "scripts\\backtest\\engine.py": "df764bb979f065e8efd1abbb7f6244af53ce5dc2587798f2b7178da797cb6850",
-    "scripts\\research\\ccf_sigma_diagnostics.py": "10037f0eac78337312bc48b16e9326387ba295ccdf6de2410f13a9636f605872",
-    "scripts\\lib\\pairs.py": "020c5c4c8fb8520f16d0d581f736fdf9dbbf8cf9482577247713c998fcca33dd",
+    "scripts\\backtest\\engine.py": "e2e5d2d1b9275d3ac585aedd36b9d44e7d289c91d69beb03bf080638ca72ed20",
+    "scripts\\research\\ccf_sigma_diagnostics.py": "e92d697b313f430ca64d728d4d77340c41b3dce2340047661d2d4295cd14e763",
+    "scripts\\lib\\pairs.py": "85582533e180fc8c46180537dd4c8f1e528f4391712e1819e9095822f6b043ee",
     "scripts\\features\\spread.py": "67c2c64b38b050ad1c7a2db6d1af681b8c8d2372cff8591a87e70fe0b94f8958",
     "data\\bars\\binance\\tsmusdtp_1m.csv": "2d33fa86d321d46b6b9c922d0f572105c155a58d9ab5700dc6c1d3482dd05f91",
     "data\\bars\\bitopro\\usdttwd_1m.csv": "423253caf776cb4c91ec2191069e939d28f0513794ede947efe7570efaf40ade",
     "data\\bars\\fxidc\\usdtwd_15m.csv": "eb164f44c18d634177b4aa7f343b6a7f356089f9309afbc68de8d02229631670",
     "data\\bars\\fxidc\\usdtwd_1h.csv": "95fc2011a3146a7af401220cd305ea5f62168c534daa7736987f7a906825b015",
     "data\\bars\\fxidc\\usdtwd_5m.csv": "70db876e171b9bd8476ccf1a76d60a58759d8ede5d943d913bcc39d19fbe9777",
-    "data\\bars\\nyse\\umc_1m.csv": "b5094d72f509a020c66556c18c8d99ad8c4e4ac5673f7a8e3c92a3a9054c6097",
+    "data\\bars\\nyse\\umc_1m.csv": "a770dfee29620b8df01489bd31db24df971b242b76b3c16a4b737ccf231c782f",
     "data\\bars\\okx\\tsmusdtp_1m.csv": "25fa93a396ab6983a0dd0c367416df555066782ad6a4dcb112d14526201bf189",
     "data\\bars\\taifex\\ccf1_1m.csv": "fd035c8484d7a83aec826e3e7a161cb907f600f8db14423726b5dbccede9822a",
     "data\\bars\\taifex\\qff1_1m.csv": "a21be19181ab07b32ab2d652524e9cc8de3716438dd7c07e9dd235bd3a0db3c4"

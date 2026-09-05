@@ -37,6 +37,13 @@ def run_mixed(frame: pd.DataFrame, spec: PairSpec, params: Params, entry_signals
     if params.night_entry_z is not None:
         entry_thr[is_night] = float(params.night_entry_z)
 
+    if params.funding and spec.funding_bars is None:
+        raise RuntimeError(
+            f"--funding was asked for but {spec.name} declares no funding series. "
+            "Its overseas leg is not a perpetual, or the registry is incomplete."
+        )
+    funding = load_funding(spec, index) if params.funding else None
+
     trades: list[dict] = []
     equity = np.empty(n, dtype=float)
     realized = 0.0
@@ -89,6 +96,8 @@ def run_mixed(frame: pd.DataFrame, spec: PairSpec, params: Params, entry_signals
             "entry_notional": notional,
             "entry_costs": costs,
             "tick_value": float(tick_size[i]) * spec.multiplier,
+            "funding_twd": 0.0,
+            "funding_settlements": 0,
         }
 
     def close_position(
@@ -129,7 +138,9 @@ def run_mixed(frame: pd.DataFrame, spec: PairSpec, params: Params, entry_signals
         gross = tw_pnl + os_pnl
         entry_costs = sum(pos["entry_costs"].values())
         exit_costs = sum(costs.values())
-        net = gross - entry_costs - exit_costs
+        # Funding was already taken out of `realized` at each settlement, so
+        # it is subtracted here only to make the trade's own net honest.
+        net = gross - entry_costs - exit_costs - pos["funding_twd"]
         realized += gross - exit_costs  # entry costs were charged at entry
 
         trades.append(
@@ -168,6 +179,8 @@ def run_mixed(frame: pd.DataFrame, spec: PairSpec, params: Params, entry_signals
                 "exit_cost_taifex_fee": costs["taifex_fee"],
                 "exit_cost_taifex_tax": costs["taifex_tax"],
                 "exit_cost_overseas": costs["overseas_fee"],
+                "funding_twd": pos["funding_twd"],
+                "funding_settlements": pos["funding_settlements"],
                 "net_pnl": net,
                 "tick_value_twd": pos["tick_value"],
                 "ticks": net / pos["contracts"] / pos["tick_value"],
@@ -178,6 +191,30 @@ def run_mixed(frame: pd.DataFrame, spec: PairSpec, params: Params, entry_signals
         )
 
     for i in range(n):
+        # 0. funding settled since the previous bar, on a position that was
+        # already open across it. Strictly after the entry FILL bar (a
+        # settlement at or before the fill belongs to whoever held the perp
+        # then, not to us) and up to and including the exit fill bar, which
+        # is why this runs before the exit fills below. Charged on the
+        # position's perp notional marked at this bar -- the settlement's own
+        # instant usually has no bar, since two of the three daily stamps
+        # fall in TAIFEX's gaps.
+        if (
+            funding is not None
+            and position is not None
+            and i > position["entry_i"]
+            and funding["count"][i]
+        ):
+            rate = float(funding["rate"][i])
+            perp_notional = (
+                position["qty"] * arrays["overseas_close"][i] * arrays["fx_close"][i]
+            )
+            # Positive rate: longs pay shorts. os_dir is +1 long, -1 short.
+            paid = position["os_dir"] * rate * perp_notional
+            realized -= paid
+            position["funding_twd"] += paid
+            position["funding_settlements"] += int(funding["count"][i])
+
         # 1. fill a pending exit at this bar's open, where exits are allowed.
         # A pending exit that cannot fill within the delay budget is dropped
         # rather than filled stale hours later: exit signals are re-evaluated

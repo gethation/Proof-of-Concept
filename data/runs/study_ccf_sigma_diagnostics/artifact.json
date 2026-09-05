@@ -4,7 +4,7 @@
     "version": 1,
     "surface": "report",
     "title": "CCF/UMC 新 sigma 退步的原因",
-    "generatedAt": "2026-09-05T09:55:15.693769+00:00",
+    "generatedAt": "2026-09-05T19:01:36.090181+00:00",
     "blocks": [
       {
         "id": "title",
@@ -361,7 +361,7 @@
         "query": {
           "engine": "Python",
           "language": "python",
-          "executed_at": "2026-09-05T09:28:29.014930+00:00",
+          "executed_at": "2026-09-05T19:01:28.431151+00:00",
           "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
           "tables_used": [
             "data/runs/study_ccf_sigma_diagnostics/runs.csv",
@@ -452,7 +452,7 @@
         "query": {
           "engine": "Python",
           "language": "python",
-          "executed_at": "2026-09-05T09:28:29.014930+00:00",
+          "executed_at": "2026-09-05T19:01:28.431151+00:00",
           "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
           "tables_used": [
             "data/runs/study_ccf_sigma_diagnostics/uncertainty.csv",
@@ -476,7 +476,7 @@
         "query": {
           "engine": "Python",
           "language": "python",
-          "executed_at": "2026-09-05T09:28:29.014930+00:00",
+          "executed_at": "2026-09-05T19:01:28.431151+00:00",
           "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
           "tables_used": [
             "data/runs/study_ccf_sigma_diagnostics/summary.json",
@@ -503,7 +503,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_interventions\" ORDER BY \"order\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_interventions"
           ],
@@ -523,7 +523,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_native\" ORDER BY \"order\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_native"
           ],
@@ -543,7 +543,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_variance\" ORDER BY \"month\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_variance"
           ],
@@ -563,7 +563,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_january\" ORDER BY \"timestamp\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_january"
           ],
@@ -583,7 +583,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_costs\" ORDER BY \"book_scale\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_costs"
           ],
@@ -603,7 +603,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_hypotheses\" ORDER BY \"order\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_hypotheses"
           ],
@@ -623,7 +623,7 @@
           "engine": "SQLite",
           "language": "sql",
           "sql": "SELECT * FROM \"report_uncertainty\" ORDER BY \"pair\" ASC",
-          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "executed_at": "2026-09-05T19:01:36.090181+00:00",
           "tables_used": [
             "report_uncertainty"
           ],
@@ -639,7 +639,7 @@
   },
   "snapshot": {
     "version": 1,
-    "generatedAt": "2026-09-05T09:55:15.693769+00:00",
+    "generatedAt": "2026-09-05T19:01:36.090181+00:00",
     "status": "ready",
     "datasets": {
       "interventions": [
@@ -1768,7 +1768,7 @@
       "query": {
         "engine": "Python",
         "language": "python",
-        "executed_at": "2026-09-05T09:28:29.014930+00:00",
+        "executed_at": "2026-09-05T19:01:28.431151+00:00",
         "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
         "tables_used": [
           "data/runs/study_ccf_sigma_diagnostics/runs.csv",
@@ -1859,7 +1859,7 @@
       "query": {
         "engine": "Python",
         "language": "python",
-        "executed_at": "2026-09-05T09:28:29.014930+00:00",
+        "executed_at": "2026-09-05T19:01:28.431151+00:00",
         "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
         "tables_used": [
           "data/runs/study_ccf_sigma_diagnostics/uncertainty.csv",
@@ -1883,7 +1883,7 @@
       "query": {
         "engine": "Python",
         "language": "python",
-        "executed_at": "2026-09-05T09:28:29.014930+00:00",
+        "executed_at": "2026-09-05T19:01:28.431151+00:00",
         "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
         "tables_used": [
           "data/runs/study_ccf_sigma_diagnostics/summary.json",
@@ -1910,7 +1910,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_interventions\" ORDER BY \"order\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_interventions"
         ],
@@ -1930,7 +1930,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_native\" ORDER BY \"order\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_native"
         ],
@@ -1950,7 +1950,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_variance\" ORDER BY \"month\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_variance"
         ],
@@ -1970,7 +1970,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_january\" ORDER BY \"timestamp\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_january"
         ],
@@ -1990,7 +1990,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_costs\" ORDER BY \"book_scale\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_costs"
         ],
@@ -2010,7 +2010,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_hypotheses\" ORDER BY \"order\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_hypotheses"
         ],
@@ -2030,7 +2030,7 @@
         "engine": "SQLite",
         "language": "sql",
         "sql": "SELECT * FROM \"report_uncertainty\" ORDER BY \"pair\" ASC",
-        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "executed_at": "2026-09-05T19:01:36.090181+00:00",
         "tables_used": [
           "report_uncertainty"
         ],
