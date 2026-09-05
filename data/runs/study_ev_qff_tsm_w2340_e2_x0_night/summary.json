@@ -3,7 +3,9 @@
   "params": {
     "window": 2340,
     "entry_z": 2.0,
-    "exit_z": 0.0
+    "exit_z": 0.0,
+    "night_entry_z": null,
+    "night_exit_z": null
   },
   "entry_sessions": "night",
   "exit_sessions": "night",

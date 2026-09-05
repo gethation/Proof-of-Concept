@@ -6,7 +6,9 @@
   "params": {
     "window": 2340,
     "entry_z": 2.0,
-    "exit_z": 0.0
+    "exit_z": 0.0,
+    "night_entry_z": null,
+    "night_exit_z": null
   },
   "bars": 112265,
   "sessions": 226,
@@ -34,6 +36,9 @@
   "exit_reasons": {
     "signal": 42,
     "halt": 3
+  },
+  "entries_by_session": {
+    "night": 45
   },
   "median_entry_delay_minutes": 1.0
 }

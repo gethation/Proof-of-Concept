@@ -47,6 +47,7 @@
   "positions_with_rung": 31,
   "rung_fill_share": 0.5849056603773585,
   "n_rung_fills": 49,
+  "n_time_rung_fills": 0,
   "deployed_share_mean": 0.7078616352201258,
   "tranche1_net_twd": 151060.41523800752,
   "rungs_net_twd": 87940.01466174374,

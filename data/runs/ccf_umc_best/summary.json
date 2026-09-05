@@ -1,9 +1,14 @@
 {
   "pair": "ccf_umc",
+  "entry_sessions": "all",
+  "exit_sessions": "all",
+  "overseas_fee_model": "ibkr_adr",
   "params": {
     "window": 1560,
     "entry_z": 1.5,
-    "exit_z": 0.5
+    "exit_z": 0.5,
+    "night_entry_z": null,
+    "night_exit_z": null
   },
   "bars": 57718,
   "sessions": 148,
@@ -13,6 +18,7 @@
   "n_trades": 43,
   "cancelled_entries_delay": 1,
   "cancelled_entries_size": 0,
+  "cancelled_exits_window": 0,
   "displacement_provenance": "measured from 2,618 live CCF quote bars at ref price 121.50; validated three independent ways against live fills to ~1%",
   "net_pnl_twd": 430999.4963793641,
   "gross_pnl_twd": 741693.1253377139,
@@ -30,6 +36,9 @@
   "exit_reasons": {
     "signal": 42,
     "end_of_data": 1
+  },
+  "entries_by_session": {
+    "rth": 43
   },
   "median_entry_delay_minutes": 1.0
 }

@@ -1,10 +1,14 @@
 {
   "pair": "qff_tsm",
   "entry_sessions": "day",
+  "exit_sessions": "all",
+  "overseas_fee_model": "bps",
   "params": {
     "window": 2340,
     "entry_z": 1.5,
-    "exit_z": 0.25
+    "exit_z": 0.25,
+    "night_entry_z": null,
+    "night_exit_z": null
   },
   "bars": 112265,
   "sessions": 226,
@@ -14,6 +18,7 @@
   "n_trades": 55,
   "cancelled_entries_delay": 701,
   "cancelled_entries_size": 0,
+  "cancelled_exits_window": 0,
   "displacement_provenance": "INHERITED, NOT OBSERVED: measured on Binance's TSM-USDT book, but the data leg is now OKX, which is thinner -- costs are probably understated until re-measured on OKX",
   "net_pnl_twd": 253226.85599844286,
   "gross_pnl_twd": 508771.3839984429,
@@ -31,6 +36,9 @@
   "exit_reasons": {
     "signal": 48,
     "halt": 7
+  },
+  "entries_by_session": {
+    "day": 55
   },
   "median_entry_delay_minutes": 1.0
 }
