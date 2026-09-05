@@ -11,7 +11,8 @@
     "night_exit_z": 0.25,
     "mean_kind": "sma",
     "sigma_kind": "sma",
-    "sigma_window": 2340
+    "sigma_window": 2340,
+    "funding": false
   },
   "bars": 112265,
   "sessions": 226,
@@ -26,6 +27,12 @@
   "net_pnl_twd": 277410.2035247099,
   "gross_pnl_twd": 555431.02952471,
   "total_costs_twd": 278020.826,
+  "fill_costs_twd": 278020.826,
+  "funding_twd": 0.0,
+  "funding_settlements": 0,
+  "funding_trades": 0,
+  "funding_paid_twd": 0.0,
+  "funding_received_twd": -0.0,
   "crossing_cost_share": 0.6135598848986947,
   "period_return": 0.13870510176235495,
   "win_rate": 0.75,
