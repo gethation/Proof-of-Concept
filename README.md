@@ -164,30 +164,61 @@ series is neither.
   qff_tsm); if it does not, suspect the displacement is not reaching the
   fills.
 
-## Current qff_tsm configuration (frozen 2026-09-02, awaiting out-of-sample months)
+## Current qff_tsm configuration (adopted 2026-09-03; the 2026-09-02 configuration is the reference)
 
 ```
 conda run -n ConceptProof python scripts/backtest/engine.py --pair qff_tsm \
     --window 2340 --entry-z 1.5 --exit-z 0.25 --night-entry-z 2.5 --night-exit-z 0.25 \
-    --tag qff_tsm_recommended
+    --sigma-kind dev_ewm --sigma-window 995 --tag qff_tsm_recommended
 ```
 
-The original single-threshold configuration (w2340, 1.5 / 0.25) plus exactly
-one learned rule: a night-session signal needs 2.5 sigma. That rule is the
-only part of the day x night study that held its direction on held-out
-blocks (`scripts/research/walk_forward.py`); the window choice, a
-session-specific exit, the time-fallback rung, and the deeper ladders did
-not, and the selection pipeline as a whole scored below the fixed original
-out of sample. The night-only two-tranche split (`backtest/scaled.py`) is a
-candidate, not part of the configuration: its gain sits in May-July and
-reverses in August. In-sample: Sharpe 2.85, 60 trades, 28% of them under one
-tick -- expect about 2 to 2.5 forward, and re-measure OKX's book before
+The original single-threshold configuration (w2340, 1.5 / 0.25) plus two
+learned changes. First, a night-session signal needs 2.5 sigma: the only
+part of the day x night study that held its direction on held-out blocks
+(`scripts/research/walk_forward.py`); the window choice, a session-specific
+exit, the time-fallback rung and the deeper ladders did not, and the
+selection pipeline as a whole scored below the fixed original out of
+sample. Second, the z-score's sigma is an EWMA RMS of the deviation from
+the rolling mean, span one TAIFEX trading day (995 bars), instead of the
+sample std of the spread over the window. The search that found it and the
+second round that tried to break it are an experiment and live on the
+`qff-signal-variants` branch (`sigma_estimators.py`, `sigma_validation.py`,
+and the `study_sigma_*` runs); what belongs here is the conclusion and the
+configuration it changed. Against the 2026-09-02 configuration at the same
+thresholds
+(`data/runs/qff_tsm_recommended_2026-09-02`): Sharpe 3.91 vs 2.85, net 344k
+vs 277k, drawdown -2.1% vs -2.7%, 49 trades vs 60 (11 night vs 19), 20% under
+one tick vs 28%; ahead in all 8 held-out blocks (three two-month, five
+monthly; minimum +0.41); ahead 4 of 4 months when the span is chosen
+forward-only on the data seen so far; ahead across spans 650-1170, mean
+windows 1950-3120, exits 0-0.5 and entries 1.5-2.0 with the night rule on,
+and at 1.5x-2x displacement; a weekly-block bootstrap puts P(gain > 0) at
+0.92 (the night rule scored 0.67 when it was adopted). The mechanism: the
+scale widens after a persistent dislocation, so the entry stops chasing a
+drift, and narrows when the spread has hugged its mean, so a fresh
+departure is caught early; night entries halve and earn twice as much each.
+
+What it is not. It does not transfer to ccf_umc (worse at that pair's best
+cell at every span -- that pair's reversion happens across the overnight
+gap, outside the frame's bars). It loses at entry 3.0: the deviation sigma
+runs ~1.2x the level std, so deep nominal thresholds under-trade. It adds
+nothing without the night rule. The night-only two-tranche split
+(`backtest/scaled.py`) must NOT be stacked on it (-0.13, 3 of 8 blocks); it
+stays a rejected candidate. And it is 49 trades on the same six months the
+thresholds were chosen on, with the net gain concentrated in one April
+episode (the Sharpe gain is not). Expect about 2.5 to 3 forward, judge it
+against the 2026-09-02 configuration on the September-October sessions --
+which no part of this search has seen -- and re-measure OKX's book before
 trading it.
 
 The halt/weekend rule stays on. `scripts/research/weekend_rule.py` measures
-what it costs: turning it off is worth about +32k net and +0.4 Sharpe here,
-consistently across every block, which makes it the largest and steadiest
-improvement anyone has found in this repo. It is still not taken, because
+what it costs: turning it off is worth about +32k net and +0.4 Sharpe on the
+2026-09-02 configuration, consistently across every block. Re-measured on the
+adopted sigma it is smaller -- about +12k and +0.31 -- because the deviation
+scale already declines most of the trades the rule would have blocked; that
+re-measurement is on the `qff-signal-variants` branch. Either way it is among
+the steadiest improvements anyone has found here. It is still not taken,
+because
 the frame has **no bars inside a halt**: the run holding through gaps of up
 to 100 hours cannot see what happened in them, so its drawdown is
 understated by construction, and the perp leg -- margined on its own

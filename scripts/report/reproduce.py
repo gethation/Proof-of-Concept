@@ -88,6 +88,18 @@ def threshold_args(params: dict) -> list[str]:
     for key, flag in (("night_entry_z", "--night-entry-z"), ("night_exit_z", "--night-exit-z")):
         if params.get(key) is not None:
             out += [flag, fmt(params[key])]
+    # Estimator and book-width knobs, emitted only when they are not the
+    # default -- passing a default changes nothing but makes every command in
+    # --list longer than the one a person would have typed. sigma_window
+    # follows sigma_kind: it is meaningless while the sigma is the level std.
+    if params.get("mean_kind", "sma") != "sma":
+        out += ["--mean-kind", params["mean_kind"]]
+    if params.get("sigma_kind", "sma") != "sma":
+        out += ["--sigma-kind", params["sigma_kind"]]
+        if params.get("sigma_window") is not None:
+            out += ["--sigma-window", str(int(params["sigma_window"]))]
+    if params.get("displacement_scale", 1.0) != 1.0:
+        out += ["--displacement-scale", fmt(params["displacement_scale"])]
     return out
 
 
