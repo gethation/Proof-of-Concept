@@ -1,0 +1,214 @@
+== 1. the two frames, the deviation's persistence, and whether sigma_fast tracks |dev| (H1) ==
+                                                                                                                  ccf_umc                                                                             qff_tsm
+bars                                                                                                                57718                                                                              112265
+sessions                                                                                                              148                                                                                 226
+bars_per_session_med                                                                                                390.0                                                                               301.0
+gap_hours_med                                                                                                       17.52                                                                                3.75
+gap_hours_p90                                                                                                       65.52                                                                               51.75
+dev_acf                             {'30': 0.906, '60': 0.842, '195': 0.595, '390': 0.282, '780': -0.085, '1560': -0.029}  {'30': 0.943, '60': 0.901, '195': 0.749, '390': 0.567, '780': 0.3, '1560': -0.035}
+dev_acf_at_span                                                                                                     0.282                                                                               0.169
+dev_half_life_bars_in_session                                                                                        68.1                                                                               107.4
+dev_corr_across_hole                                                                                                0.465                                                                               0.859
+corr_absdev_sigma_fast                                                                                              0.732                                                                               0.627
+corr_absdev_sigma_slow                                                                                              0.394                                                                               0.483
+r_fast_over_slow_p10_p50_p90                                                                         [0.694, 1.091, 1.61]                                                               [0.883, 1.223, 1.523]
+z_std_slow_vs_fast                                                                                         [1.278, 0.998]                                                                      [1.274, 0.996]
+pct_bars_abs_z_gt_1.5_slow_vs_fast                                                                       [0.2328, 0.0905]                                                                    [0.2522, 0.1225]
+
+== 2. the session open as a step in the deviation (H4) ==
+                             ccf_umc  qff_tsm
+k_bars                       30.0000  30.0000
+share_of_bars_in_first_k      0.0769   0.0600
+share_of_dev2_in_first_k      0.0887   0.0564
+mean_abs_step_at_open         0.9562   0.3766
+mean_abs_step_intra           0.0958   0.0717
+step_ratio_open_over_intra    9.9800   5.2600
+mean_dev2_first_k_over_rest   1.1680   0.9360
+
+== 3. where the Sharpe goes: trades both take, trades only sma takes, trades only dev_ewm takes (H2) ==
+
+-- ccf_umc: Params(window=1560, entry_z=1.5, exit_z=0.5, night_entry_z=None, night_exit_z=None, mean_kind='sma', sigma_kind='sma', sigma_window=None)  vs  dev_ewm390
+   base  {'n': 43, 'net': 430999, 'mean_net': 10023, 'win': 0.81, 'med_hold_h': 48.9}
+   cand  {'n': 44, 'net': 412626, 'mean_net': 9378, 'win': 0.8, 'med_hold_h': 47.3}
+   shared entries 11 (same exit bar: 6); d_net on shared +5,152 (of which where the exit differs +5,152)
+   base-only  {'n': 32, 'net': 326603, 'mean_net': 10206, 'win': 0.84, 'med_hold_h': 57.3}
+   cand-only  {'n': 33, 'net': 303078, 'mean_net': 9184, 'win': 0.82, 'med_hold_h': 41.7}
+   d_net total -18,373 = shared +5,152 + cand-only +303,078 - base-only +326,603   (check +0.000)
+   crossing cost base 242,103 -> cand 243,229; same-session exits 16% -> 32%; median |dev| at exit / sigma_slow 1.08 -> 1.03
+   shared trades: median sigma_fast(exit)/sigma_fast(entry) 1.455; median hold base 47.6h -> cand 47.6h
+
+-- qff_tsm: Params(window=2340, entry_z=1.5, exit_z=0.25, night_entry_z=2.5, night_exit_z=0.25, mean_kind='sma', sigma_kind='sma', sigma_window=None)  vs  dev_ewm995
+   base  {'n': 60, 'net': 277410, 'mean_net': 4624, 'win': 0.75, 'med_hold_h': 15.6}
+   cand  {'n': 49, 'net': 344340, 'mean_net': 7027, 'win': 0.84, 'med_hold_h': 14.2}
+   shared entries 19 (same exit bar: 17); d_net on shared -927 (of which where the exit differs -927)
+   base-only  {'n': 41, 'net': 136473, 'mean_net': 3329, 'win': 0.73, 'med_hold_h': 13.9}
+   cand-only  {'n': 30, 'net': 204330, 'mean_net': 6811, 'win': 0.87, 'med_hold_h': 13.9}
+   d_net total +66,930 = shared -927 + cand-only +204,330 - base-only +136,473   (check +0.000)
+   crossing cost base 170,582 -> cand 135,035; same-session exits 8% -> 8%; median |dev| at exit / sigma_slow 0.60 -> 0.57
+   shared trades: median sigma_fast(exit)/sigma_fast(entry) 1.276; median hold base 21.4h -> cand 21.4h
+
+== 4. the regime signal at entry, on the sma trades: r = sigma_fast / sigma_slow at the signal bar (H3) ==
+   ccf_umc: Spearman(r_entry, net) = -0.251, (r_entry, ticks) = -0.207; dislocation age at entry median 16 bars, Spearman(age, net) = -0.198  (n=43)
+   qff_tsm: Spearman(r_entry, net) = -0.028, (r_entry, ticks) = -0.111; dislocation age at entry median 52 bars, Spearman(age, net) = -0.031  (n=60)
+   pair trades            bucket  n  mean_net  sum_net  win  med_ticks  med_hold_h
+ccf_umc    sma       r<0.85 calm  7     11262    78832 0.71       3.90        95.6
+ccf_umc    sma         0.85-1.00 15     11913   178696 0.93       3.48        23.9
+ccf_umc    sma         1.00-1.15  6     10490    62942 0.83       2.29        59.8
+ccf_umc    sma r>1.15 dislocated 15      7369   110529 0.73       0.85        44.8
+qff_tsm    sma       r<0.85 calm  1     -4686    -4686 0.00     -11.72        43.0
+qff_tsm    sma         0.85-1.00  8      3723    29782 0.75       2.78        15.7
+qff_tsm    sma         1.00-1.15 22      5520   121442 0.86       3.96        12.7
+qff_tsm    sma r>1.15 dislocated 28      4429   124019 0.68       3.18        19.2
+
+   ... and the dev_ewm runs' own trades, same buckets:
+   pair     trades            bucket  n  mean_net  sum_net  win  med_ticks  med_hold_h
+ccf_umc dev_ewm390       r<0.85 calm 21      6758   141928 0.76       1.98        24.0
+ccf_umc dev_ewm390         0.85-1.00 13     12423   161505 0.92       3.17        23.5
+ccf_umc dev_ewm390         1.00-1.15  5     17795    88974 0.80       4.07        52.6
+ccf_umc dev_ewm390 r>1.15 dislocated  5      4044    20220 0.60       0.34       121.5
+qff_tsm dev_ewm995       r<0.85 calm  5      4350    21748 0.80       4.67         8.4
+qff_tsm dev_ewm995         0.85-1.00 10      4238    42382 0.80       3.07        17.9
+qff_tsm dev_ewm995         1.00-1.15 18      5689   102410 0.83       3.78        13.4
+qff_tsm dev_ewm995 r>1.15 dislocated 16     11113   177801 0.88       6.11        19.5
+
+== 5. ccf_umc span sweep to the mean window and beyond (H0), dev_rms for reference, and the open-skipping EWMA (H4) ==
+                   sigma  trades    net  sharpe   maxdd  gap_full blocks_ahead  min_gap  mean_gap
+          sma (baseline)      43 430999   4.483 -0.0224     0.000            -    0.000     0.000
+   dev_ewm98 (0.251282d)      57 320457   2.750 -0.0420    -1.734         1/12   -2.251    -0.994
+       dev_ewm195 (0.5d)      50 336609   2.999 -0.0338    -1.484         2/12   -2.022    -0.770
+  dev_ewm324 (0.830769d)      45 396142   3.649 -0.0333    -0.834         4/12   -2.708    -0.178
+         dev_ewm390 (1d)      44 412626   3.753 -0.0333    -0.730         5/12   -2.645    -0.013
+       dev_ewm585 (1.5d)      32 296774   3.008 -0.0333    -1.475         2/12   -2.406    -0.747
+         dev_ewm780 (2d)      31 318597   3.297 -0.0333    -1.187         2/12   -2.178    -0.314
+        dev_ewm1170 (3d)      25 311428   4.126 -0.0214    -0.358         5/12   -4.528    -0.322
+        dev_ewm1560 (4d)      20 286853   4.538 -0.0198     0.055          3/9   -3.063    -0.889
+        dev_ewm2340 (6d)      15 216387   3.728 -0.0203    -0.755          2/9   -6.158    -1.828
+        dev_ewm3120 (8d)      10 130678   3.004 -0.0131    -1.479          2/8   -5.627    -1.969
+       dev_ewm4680 (12d)       4  37117   1.468 -0.0126    -3.015          0/7   -6.457    -3.553
+              dev_rms390      49 387989   3.387 -0.0348    -1.096         3/12   -2.959    -0.378
+             dev_rms1560      21 241565   3.746 -0.0204    -0.737         2/11   -3.694    -0.996
+dev_ewm390 skip first 15      43 416993   3.793 -0.0333    -0.690         5/12   -2.646     0.089
+dev_ewm390 skip first 60      38 351298   3.387 -0.0333    -1.096         5/12   -2.545    -0.385
+dev_ewm780 skip first 60      29 336576   4.056 -0.0214    -0.427         2/12   -2.136    -0.484
+
+== 6. per block: is the ccf loss structural or a few sessions? (sma vs dev_ewm390 vs dev_ewm1560) ==
+  block  sessions  sma sharpe  sma net  sma n  ewm390 sharpe  ewm390 net  ewm390 n  ewm1560 sharpe  ewm1560 net  ewm1560 n
+Jan-Feb        30       -0.37    -8084      4          -0.86      -26614         4             NaN            0          0
+Mar-Apr        40        1.88    38371      9           2.01       37450         7            2.45        41775          5
+May-Jun        40        8.39   218658     14           6.40      194664        16            7.64       166817          8
+Jul-Aug        38        7.31   182054     16           9.55      207127        17            4.94        78261          7
+    Jan        18       -0.62    -7490      2          -1.04      -22240         2             NaN            0          0
+    Feb        12       -0.03     -595      2          -0.46       -4374         2             NaN            0          0
+    Mar        21       -1.70   -13253      2          -3.67      -25735         1           -1.90       -11679          1
+    Apr        19        4.32    51624      7           6.04       63185         6            5.35        53454          4
+    May        19        7.58    83371      5           7.25       69222         7            5.75        64516          4
+    Jun        21        8.93   135287      9           6.28      125441         9            9.63       102301          4
+    Jul        21        8.09   102995      7          11.33      146753         9            5.99        64057          3
+    Aug        17        6.32    79059      9           7.10       60373         8            3.26        14204          4
+
+== 7. H5: is sigma_fast / sigma_slow seasonal within the session? (median r by position-in-session quintile) ==
+            q1     q2     q3     q4     q5  q5/q1
+ccf_umc  1.092  1.138  1.103  1.059  1.043  0.955
+qff_tsm  1.215  1.195  1.233  1.242  1.230  1.012
+
+   where the entries fall in the session, and how deep they are in the SLOW sigma's units:
+   -- ccf_umc
+                                          sma  dev_ewm390   base_only   cand_only
+n                                      43.000      44.000      32.000      33.000
+entries_first_third                     0.700       0.840       0.590       0.790
+entries_last_third                      0.120       0.070       0.160       0.090
+med_r_entry                             0.997       0.867       1.083       0.773
+med_abs_dev_entry_over_sigma_slow       2.010       1.780       1.970       1.630
+n_below_slow_threshold                  0.000      12.000       0.000      12.000
+net_below                               0.000  120696.000       0.000  120696.000
+med_ticks_below                           NaN       2.460         NaN       2.460
+win_below                                 NaN       1.000         NaN       1.000
+net_above                          430999.000  291930.000  326603.000  182382.000
+med_ticks_above                         2.900       2.580       3.050       2.680
+   -- qff_tsm
+                                          sma  dev_ewm995   base_only   cand_only
+n                                      60.000      49.000      41.000      30.000
+entries_first_third                     0.470       0.510       0.370       0.400
+entries_last_third                      0.220       0.180       0.270       0.230
+med_r_entry                             1.138       1.068       1.179       1.122
+med_abs_dev_entry_over_sigma_slow       2.090       2.070       2.060       2.070
+n_below_slow_threshold                  0.000       2.000       0.000       2.000
+net_below                               0.000   11821.000       0.000   11821.000
+med_ticks_below                           NaN       5.430         NaN       5.430
+win_below                                 NaN       1.000         NaN       1.000
+net_above                          277410.000  332519.000  136473.000  192509.000
+med_ticks_above                         3.010       4.150       2.870       4.770
+
+== 8. how much of a trade's reversion happens across the session hole (sma trades) ==
+                                ccf_umc  qff_tsm
+trades                            43.00    60.00
+pct_spanning_a_hole                0.84     0.92
+med_holes_spanned                  1.00     1.00
+med_share_of_move_across_holes     0.34     0.10
+sum_across_over_sum_total          0.80     1.10
+
+== 9. which phase of the fast sigma's swing carries the effect: sigma = max(fast, slow) [floor] vs min(fast, slow) [cap], both pairs ==
+   pair                        sigma  trades    net  sharpe   maxdd  gap_vs_sma blocks_ahead  min_gap
+ccf_umc               sma (baseline)      43 430999   4.483 -0.0224       0.000            -    0.000
+ccf_umc                   dev_ewm390      44 412626   3.753 -0.0333      -0.730         5/12   -2.645
+ccf_umc floor: max(dev_ewm390, slow)      31 342408   4.090 -0.0229      -0.393         4/12   -2.526
+ccf_umc   cap: min(dev_ewm390, slow)      52 470173   3.995 -0.0333      -0.488         5/12   -2.419
+qff_tsm               sma (baseline)      60 277410   2.846 -0.0274       0.000            -    0.000
+qff_tsm                   dev_ewm995      49 344340   3.907 -0.0212       1.061          8/8    0.409
+qff_tsm floor: max(dev_ewm995, slow)      44 310197   3.618 -0.0212       0.772          8/8    0.002
+qff_tsm   cap: min(dev_ewm995, slow)      62 291736   2.949 -0.0276       0.103          4/8   -0.386
+
+== 10. from each sma signal bar: does the deviation extend before the session ends (what a raised bar waits for), and where does it revert? ==
+                                     ccf_umc  qff_tsm
+signals                               43.000   60.000
+med_bars_left_in_session             361.000  277.000
+p_extends_10pct_in_session             0.600    0.630
+p_extends_20pct_in_session             0.350    0.470
+med_max_extension                      1.147    1.176
+med_share_reverted_by_close            0.600    0.260
+med_share_reverted_across_next_hole    0.280    0.050
+p_hole_reverts_more_than_session       0.430    0.290
+
+== 11. trades below -5,000 TWD, both configurations (where the drawdown lives) ==
+   -- ccf_umc: sma 5 losers below -5k (sum -33,461); dev_ewm 6 (sum -56,886)
+    config       entry  side  tw_px  hold_h  z_slow_entry  r_entry   exit  ticks    net
+       sma 01-29 22:31 short   66.1   144.0          4.92     0.83 signal  -0.80  -6405
+       sma 02-06 22:33  long   63.0   456.2          2.56     0.75 signal  -0.64  -5149
+       sma 03-20 21:31 short   57.4   121.5          3.71     1.19 signal  -0.59  -5293
+       sma 06-02 21:32 short  143.5    73.4          2.10     1.16 signal  -2.62  -7859
+       sma 08-10 22:54  long  122.0    97.1          2.01     0.89 signal  -2.19  -8755
+dev_ewm390 01-17 04:50  long   59.1   138.1          1.97     0.67 signal  -0.89  -7126
+dev_ewm390 01-29 22:31 short   66.1   144.0          4.92     0.83 signal  -0.80  -6405
+dev_ewm390 02-06 22:32  long   63.0   459.8          2.29     0.73 signal  -1.12  -8929
+dev_ewm390 03-20 21:31 short   57.4   121.5          3.71     1.19 signal  -0.59  -5293
+dev_ewm390 06-02 21:31 short  143.5   168.0          2.22     1.16 signal  -6.44 -19326
+dev_ewm390 08-10 22:18  long  122.5    97.7          1.76     0.79 signal  -2.45  -9807
+   -- qff_tsm: sma 8 losers below -5k (sum -87,887); dev_ewm 4 (sum -34,966)
+    config       entry  side  tw_px  hold_h  z_slow_entry  r_entry   exit  ticks    net
+       sma 03-24 10:07 short 1810.0    59.4          2.72     1.06 signal  -2.88  -8627
+       sma 04-15 18:21  long 2110.0    58.6          2.86     1.45   halt -10.47 -26172
+       sma 04-22 08:51 short 2060.0    48.7          2.34     1.06 signal  -4.19 -10481
+       sma 06-05 12:33 short 2365.0    16.4          1.76     1.17   halt  -7.15 -14305
+       sma 06-24 13:12 short 2440.0    38.8          1.73     1.00 signal  -3.02  -6034
+       sma 07-22 01:14 short 2443.0    49.7          2.66     1.18 signal -13.31  -5324
+       sma 07-27 10:04  long 2364.0    41.8          1.72     1.59 signal -18.40  -7360
+       sma 08-18 21:52  long 2348.0    59.1          2.74     1.04 signal -23.96  -9584
+dev_ewm995 03-24 10:07 short 1810.0    59.4          2.72     1.06 signal  -2.75  -8236
+dev_ewm995 04-22 08:51 short 2060.0    48.7          2.34     1.06 signal  -4.19 -10481
+dev_ewm995 06-24 13:12 short 2440.0    38.8          1.73     1.00 signal  -3.68  -7352
+dev_ewm995 08-18 21:58  long 2349.0    59.0          2.90     1.07 signal -22.24  -8897
+
+== 12. sma trades entered at r >= 1.15 (where the fast sigma raises the bar): does dev_ewm re-enter the same episode later and deeper, and what does each earn? ==
+                                      ccf_umc          qff_tsm
+sma_trades_r_ge                            15               28
+followed_by_dev_ewm_entry                   4               17
+not_followed                               11               11
+not_followed_net_given_up              100686            34335
+not_followed_win                         0.82             0.64
+followed_same_bar                           1                3
+followed_later_med_bars                 241.0            160.0
+followed_depth_base_to_cand      [2.34, 3.27]     [2.66, 2.31]
+followed_net_base_vs_cand       [9843, 39546]  [89684, 185430]
+followed_mean_net_base_vs_cand   [2461, 9886]    [5276, 10908]
+
+wrote C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\ccf-sigma-transfer\data\runs\study_sigma_transfer_ccf

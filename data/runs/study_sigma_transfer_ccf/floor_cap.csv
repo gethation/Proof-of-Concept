@@ -1,0 +1,9 @@
+pair,sigma,trades,net,sharpe,maxdd,gap_vs_sma,blocks_ahead,min_gap
+ccf_umc,sma (baseline),43,430999,4.483,-0.0224,0.0,-,0.0
+ccf_umc,dev_ewm390,44,412626,3.753,-0.0333,-0.73,5/12,-2.645
+ccf_umc,"floor: max(dev_ewm390, slow)",31,342408,4.09,-0.0229,-0.393,4/12,-2.526
+ccf_umc,"cap: min(dev_ewm390, slow)",52,470173,3.995,-0.0333,-0.488,5/12,-2.419
+qff_tsm,sma (baseline),60,277410,2.846,-0.0274,0.0,-,0.0
+qff_tsm,dev_ewm995,49,344340,3.907,-0.0212,1.061,8/8,0.409
+qff_tsm,"floor: max(dev_ewm995, slow)",44,310197,3.618,-0.0212,0.772,8/8,0.002
+qff_tsm,"cap: min(dev_ewm995, slow)",62,291736,2.949,-0.0276,0.103,4/8,-0.386

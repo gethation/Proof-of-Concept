@@ -1,0 +1,9 @@
+pair,trades,bucket,n,mean_net,sum_net,win,med_ticks,med_hold_h
+ccf_umc,dev_ewm390,r<0.85 calm,21,6758,141928,0.76,1.98,24.0
+ccf_umc,dev_ewm390,0.85-1.00,13,12423,161505,0.92,3.17,23.5
+ccf_umc,dev_ewm390,1.00-1.15,5,17795,88974,0.8,4.07,52.6
+ccf_umc,dev_ewm390,r>1.15 dislocated,5,4044,20220,0.6,0.34,121.5
+qff_tsm,dev_ewm995,r<0.85 calm,5,4350,21748,0.8,4.67,8.4
+qff_tsm,dev_ewm995,0.85-1.00,10,4238,42382,0.8,3.07,17.9
+qff_tsm,dev_ewm995,1.00-1.15,18,5689,102410,0.83,3.78,13.4
+qff_tsm,dev_ewm995,r>1.15 dislocated,16,11113,177801,0.88,6.11,19.5
