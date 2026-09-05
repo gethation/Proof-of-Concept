@@ -59,6 +59,7 @@ from backtest.engine import (  # noqa: E402
     compute_signals,
     fill_prices,
     leg_costs,
+    load_funding,
     load_spread_frame,
     run_backtest,
     taifex_night_bars,
@@ -187,6 +188,12 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     if params.night_entry_z is not None:
         entry_thr[is_night] = float(params.night_entry_z)
 
+    if params.funding and spec.funding_bars is None:
+        raise RuntimeError(
+            f"--funding was asked for but {spec.name} declares no funding series."
+        )
+    funding = load_funding(spec, index) if params.funding else None
+
     positions: list[dict] = []
     fills: list[dict] = []
     equity = np.empty(n, dtype=float)
@@ -305,7 +312,9 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
             )
         first = p["tranches"][0]
         contracts_filled = sum(t["contracts"] for t in p["tranches"])
-        net_total = gross_total - entry_cost_total - exit_cost_total
+        # Funding already left `realized` at each settlement; it is taken out
+        # here only so the position's own net is honest.
+        net_total = gross_total - entry_cost_total - exit_cost_total - p["funding_twd"]
         positions.append(
             {
                 "side": "short" if p["side"] < 0 else "long",
@@ -338,6 +347,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
                 "gross_pnl": gross_total,
                 "entry_costs": entry_cost_total,
                 "exit_costs": exit_cost_total,
+                "funding_twd": p["funding_twd"],
+                "funding_settlements": p["funding_settlements"],
                 "net_pnl": net_total,
                 "tranche1_net": tranche_nets[0],
                 "rungs_net": sum(tranche_nets[1:]),
@@ -355,6 +366,25 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         )
 
     for i in range(n):
+        # 0. funding settled since the previous bar. Charged on the tranches
+        # actually open across it -- a rung filled at this bar was not yet on
+        # the book when the settlement happened, so it is excluded by the
+        # same "strictly after the fill" rule the single-tranche engine uses.
+        if funding is not None and pos is not None and funding["count"][i]:
+            open_qty = sum(t["qty"] for t in pos["tranches"] if t["fill_i"] < i)
+            if open_qty:
+                rate = float(funding["rate"][i])
+                paid = (
+                    pos["os_dir"]
+                    * rate
+                    * open_qty
+                    * arrays["overseas_close"][i]
+                    * arrays["fx_close"][i]
+                )
+                realized -= paid
+                pos["funding_twd"] += paid
+                pos["funding_settlements"] += int(funding["count"][i])
+
         # 1. pending exit fills first (an exit always beats an add)
         if pos is not None and pending_exit is not None:
             if close_allowed[i]:
@@ -403,6 +433,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
                         "alloc": alloc,
                         "tranches": [],
                         "max_delta": 0.0,
+                        "funding_twd": 0.0,
+                        "funding_settlements": 0,
                     }
                     pos["tranches"].append(open_tranche(i, pos, 1, alloc[0], signal_i))
                 pending_entry = None
@@ -712,6 +744,50 @@ def self_test() -> None:
         assert p["n_tranches"] == 1, "no add where the engine refuses entries"
         assert out["summary"]["cancelled_rungs_delay"] >= 1
 
+    def test_funding_across_tranches():
+        # A rung filled at the settlement bar was not on the book when the
+        # settlement happened, so only the earlier tranche pays.
+        import tempfile
+
+        from backtest.engine import _synthetic_funding
+
+        spec_plain = _synthetic_spec(session_model="taifex_grid")
+        s, stamps = day_tape()
+        frame = _synthetic_frame(s, stamps)
+        tmp = Path(tempfile.mkdtemp())
+        # the rung signals at bar 34 and fills at 35; settle at 35 and at 38
+        path = _synthetic_funding(pd.DatetimeIndex([stamps[35], stamps[38]]), [0.001, 0.001], tmp)
+        spec = _synthetic_spec(session_model="taifex_grid", funding_bars=path)
+        ladder = Ladder((0.5, 0.5), (0.5,), (0.5,))
+        off = run_scaled(frame, spec, Params(10, 2.0, 0.0), ladder)
+        on = run_scaled(frame, spec, Params(10, 2.0, 0.0, funding=True), ladder)
+        p_off, p_on = off["positions"].iloc[0], on["positions"].iloc[0]
+        assert p_off["funding_twd"] == 0.0, "funding off must charge nothing"
+        assert p_on["n_tranches"] == 2 and p_on["funding_settlements"] == 2
+        # This tape shorts the spread, so the perp leg is short and RECEIVES
+        # a positive rate: the charge is negative.
+        assert p_on["funding_twd"] < 0, p_on["funding_twd"]
+        # Exactly: the bar-35 settlement sees only tranche 1 (tranche 2 fills
+        # at bar 35 itself), the bar-38 one sees both.
+        f1, f2 = off["fills"].iloc[0], off["fills"].iloc[1]
+        os_close = frame["overseas_close"].to_numpy()
+        fx_close = frame["fx_close"].to_numpy()
+        expected = -0.001 * (
+            f1["qty"] * os_close[35] * fx_close[35]
+            + (f1["qty"] + f2["qty"]) * os_close[38] * fx_close[38]
+        )
+        assert abs(p_on["funding_twd"] - expected) < 1e-6, (
+            f"funding must scale with the qty open at each settlement: "
+            f"got {p_on['funding_twd']}, expected {expected}"
+        )
+        assert abs(p_on["net_pnl"] - (p_off["net_pnl"] - p_on["funding_twd"])) < 1e-6
+        # ledger identity with funding on
+        eq = on["equity"]["equity"]
+        assert abs(eq.iloc[-1] - eq.iloc[0] - on["positions"]["net_pnl"].sum()) < 1e-6
+        # and the no-rung run still matches engine.py with funding on
+        gate_on = gate_against_engine(frame, spec, Params(10, 2.0, 0.0, funding=True))
+        assert gate_on["passed"], gate_on["problems"]
+
     def test_addon_sizing():
         spec = _synthetic_spec(session_model="taifex_grid")
         s, stamps = day_tape()
@@ -748,6 +824,7 @@ def self_test() -> None:
     check("no rung in the close-only session before a halt", test_no_rung_in_close_only_session)
     check("addon sizing and capital scaling", test_addon_sizing)
     check("time fallback fires the next rung after T minutes", test_time_fallback)
+    check("funding charges only the tranches open at each settlement", test_funding_across_tranches)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")

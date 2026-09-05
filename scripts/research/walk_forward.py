@@ -35,7 +35,7 @@ import argparse
 import itertools
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -154,6 +154,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--pair", default="qff_tsm")
     ap.add_argument("--scheme", choices=["three", "monthly"], default="three")
+    ap.add_argument(
+        "--funding",
+        action="store_true",
+        help="Charge the perpetual's funding in every arm, the fixed baselines included, "
+        "so the comparison is not half-costed.",
+    )
     args = ap.parse_args(argv)
 
     spec = get_pair(args.pair)
@@ -172,6 +178,11 @@ def main(argv: list[str]) -> int:
     by_label: dict[str, Run] = {}
 
     def add(params: Params, kind: str) -> None:
+        # Applied here rather than at every construction site, so no arm can
+        # be left uncosted by an oversight. The label is unchanged, since
+        # funding is a cost setting and not part of the configuration being
+        # selected.
+        params = replace(params, funding=args.funding)
         out = run_backtest(frame, spec, params)
         r = to_run(params, kind, out["equity"]["equity"].to_numpy(), out["trades"]["exit_ts"] if len(out["trades"]) else [], index, session_id, end_pos, capital)
         runs.append(r)
@@ -192,7 +203,7 @@ def main(argv: list[str]) -> int:
     def ladder_runs(params: Params) -> dict[str, Run]:
         out = {}
         for name, ladder in LADDERS.items():
-            res = run_scaled(frame, spec, params, ladder)
+            res = run_scaled(frame, spec, replace(params, funding=args.funding), ladder)
             eq = res["equity"]["equity"].to_numpy() - (res["equity"]["equity"].iloc[0] - capital)
             out[name] = to_run(params, name, eq, res["positions"]["exit_ts"] if len(res["positions"]) else [], index, session_id, end_pos, capital)
         return out
@@ -377,7 +388,9 @@ def main(argv: list[str]) -> int:
         print(f"-- thresholds {lab} --")
         print(pd.DataFrame(tab).round(3).to_string(index=False))
 
-    out_dir = paths.run_dir(f"study_walk_forward_{args.scheme}")
+    out_dir = paths.run_dir(
+        f"study_walk_forward_{args.scheme}" + ("_funding" if args.funding else "")
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     folds.to_csv(out_dir / "folds.csv", index=False)
     knocks.to_csv(out_dir / "knockouts.csv", index=False)
