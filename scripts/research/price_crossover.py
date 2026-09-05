@@ -77,6 +77,9 @@ CCF_PARAMS = dict(window=1560, entry_z=1.5, exit_z=0.5)
 QFF_PARAMS = dict(
     window=2340, entry_z=1.5, exit_z=0.25, night_entry_z=2.5, night_exit_z=0.25
 )
+# The sigma README declares in force for qff_tsm, adopted 2026-09-03.
+ADOPTED_SIGMA_KIND = "dev_ewm"
+ADOPTED_SIGMA_WINDOW = 995
 
 _PARAM_FIELDS = {f.name for f in fields(Params)}
 HAS_SCALE = "displacement_scale" in _PARAM_FIELDS
@@ -216,10 +219,31 @@ def main(argv: list[str]) -> int:
         out["baselines"][label] = row
         show(label, row)
 
+    # The adopted configuration's baseline. This used to be computed on
+    # qff-signal-variants and imported through --qff-extra, because the sigma
+    # estimators lived there and this branch's engine had none; both knobs are
+    # on main now, so it is computed here with everything else and the import
+    # is only a fallback for an older checkout.
+    if HAS_SIGMA:
+        label = f"qff_tsm adopted {ADOPTED_SIGMA_KIND}{ADOPTED_SIGMA_WINDOW}"
+        row = windowed(
+            "qff_tsm",
+            make_params(**QFF_PARAMS, sigma_kind=ADOPTED_SIGMA_KIND,
+                        sigma_window=ADOPTED_SIGMA_WINDOW),
+            qframe,
+            qspec,
+        )
+        row["provenance"] = (
+            "the configuration README declares in force: same thresholds as "
+            "the frozen run, EWMA RMS of the deviation over one trading day"
+        )
+        out["baselines"][label] = row
+        show(label, row)
+
     if args.qff_extra:
         extra = json.loads(args.qff_extra.read_text(encoding="utf-8"))
         for label, row in extra.get("baselines", {}).items():
-            out["baselines"][label] = row
+            out["baselines"].setdefault(label, row)
             show(label, row, "   [imported]")
 
     # ---- the ccf_umc price sweep -------------------------------------------

@@ -46,7 +46,7 @@
       "pct_under_1_tick": 0.2127659574468085,
       "window_days": 166.72569444444446,
       "sessions": 219,
-      "provenance": "computed on the estimator branch; qff_tsm adopted dev_ewm995"
+      "provenance": "the configuration README declares in force: same thresholds as the frozen run, EWMA RMS of the deviation over one trading day"
     }
   },
   "sweep": [
