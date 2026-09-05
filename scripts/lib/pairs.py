@@ -73,6 +73,12 @@ class PairSpec:
     overseas_bars: Path
     fx_mode: str  # "bars" (one 1m file) | "splice" (FX_IDC multi-interval)
     fx_bars: Path | None
+    # Perpetual funding settlements for the overseas leg, or None where the
+    # leg is not a perpetual and pays none (an ADR). Deliberately has no
+    # default: every pair must say which it is. Must come from the same venue
+    # as ``overseas_bars`` -- a rate from one book against fills from another
+    # is not a cost model, it is two half-models.
+    funding_bars: Path | None
 
     # costs
     overseas_fee_model: str  # "ibkr_adr" | "bps"
@@ -138,6 +144,7 @@ PAIRS: dict[str, PairSpec] = {
         overseas_bars=paths.UMC_1M,
         fx_mode="splice",
         fx_bars=None,
+        funding_bars=None,  # an NYSE ADR pays no funding
         overseas_fee_model="ibkr_adr",
         displacement_provenance=(
             "measured from 2,618 live CCF quote bars at ref price 121.50; "
@@ -174,11 +181,65 @@ PAIRS: dict[str, PairSpec] = {
         overseas_bars=paths.OKX_TSMUSDTP_1M,
         fx_mode="bars",
         fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.OKX_TSMUSDTP_FUNDING,
         overseas_fee_model="bps",
         displacement_provenance=(
             "INHERITED, NOT OBSERVED: measured on Binance's TSM-USDT book, but "
             "the data leg is now OKX, which is thinner -- costs are probably "
             "understated until re-measured on OKX"
+        ),
+        weekend_force_close=True,
+    ),
+    # qff_tsm against Binance's TSM-USDT perpetual instead of OKX's. Everything
+    # but the overseas leg is qff_tsm's, so a difference between the two runs is
+    # a venue difference and nothing else. Two independent studies reached for
+    # this same pair for two different reasons, which is why it lives here once
+    # rather than twice on two branches:
+    #
+    #   * the sigma study needed it to rule out a venue artifact -- does the
+    #     deviation estimator's gain survive on another exchange's bars?
+    #   * the funding study needed it because OKX's endpoint serves only about
+    #     three months of settlements while Binance reaches back to listing, so
+    #     only Binance can supply a leg whose bars and whose funding are the
+    #     same book.
+    #
+    # Two things to know before comparing its numbers with qff_tsm's. The sample
+    # is shorter: Binance listed TSM on 2026-04-03 against OKX's 2026-03-11, so
+    # roughly a month of the QFF history has no Binance leg. And its
+    # displacement is the OBSERVED one -- the schedule below was measured on
+    # Binance's own book, which is where qff_tsm inherited it from, so the
+    # crossing cost is right here and understated there. A gap between the two
+    # pairs is therefore never purely a venue or funding difference, and a
+    # report comparing them has to say so.
+    "qff_tsm_binance": PairSpec(
+        name="qff_tsm_binance",
+        session_model="taifex_grid",
+        share_ratio=ADR_SHARE_RATIO,
+        multiplier=100,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=5.0,
+                displacement=0.1589,
+                displacement_ref_price=2390.0,
+            ),
+            Regime(
+                effective="2026-07-05",
+                tick_size_twd=1.0,
+                displacement=0.0755,
+                displacement_ref_price=2390.0,
+            ),
+        ),
+        tw_bars=paths.QFF1_1M,
+        overseas_bars=paths.BINANCE_TSMUSDTP_1M,
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.BINANCE_TSMUSDTP_FUNDING,
+        overseas_fee_model="bps",
+        displacement_provenance=(
+            "OBSERVED on this venue: the schedule was measured on Binance's "
+            "TSM-USDT book, which is the leg traded here. qff_tsm carries the "
+            "same numbers against OKX, where they are inherited and thin"
         ),
         weekend_force_close=True,
     ),

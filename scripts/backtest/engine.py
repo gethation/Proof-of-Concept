@@ -1049,6 +1049,7 @@ def _synthetic_spec(**overrides) -> PairSpec:
         overseas_bars=Path("synthetic"),
         fx_mode="bars",
         fx_bars=None,
+        funding_bars=None,
         overseas_fee_model="bps",
         displacement_provenance="synthetic",
         weekend_force_close=False,

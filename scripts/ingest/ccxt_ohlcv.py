@@ -57,6 +57,21 @@ FEEDS: dict[str, Feed] = {
         limit=100,
         similar=["TSM"],
     ),
+    # The same instrument on Binance's USD-M book, for the qff_tsm_binance pair.
+    # Two studies want it: the sigma work re-runs on this series to rule out an
+    # OKX artifact, and the funding work needs a leg whose bars and whose
+    # settlements come from one venue, since OKX serves only ~3 months of
+    # funding while Binance reaches back to listing. Listed 2026-04-03, later
+    # than the QFF range starts, so the fetch simply returns nothing before
+    # that. Exchange id matches ingest/funding.py's, so the venue is one name
+    # in both ingests.
+    "binance_tsmusdtp": Feed(
+        exchange="binance",
+        symbol="TSM/USDT:USDT",
+        out=paths.BINANCE_TSMUSDTP_1M,
+        limit=1000,
+        similar=["TSM"],
+    ),
     "bitopro_usdttwd": Feed(
         exchange="bitopro",
         symbol="USDT/TWD",
