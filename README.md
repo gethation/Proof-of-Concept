@@ -193,7 +193,10 @@ monthly; minimum +0.41); ahead 4 of 4 months when the span is chosen
 forward-only on the data seen so far; ahead across spans 650-1170, mean
 windows 1950-3120, exits 0-0.5 and entries 1.5-2.0 with the night rule on,
 and at 1.5x-2x displacement; a weekly-block bootstrap puts P(gain > 0) at
-0.92 (the night rule scored 0.67 when it was adopted). The mechanism: the
+0.91, against the 0.65 the night rule scored when it was adopted. (Those two
+figures are from the 2026-09-06 data; on the sample the adoption was made on
+they were 0.92 and 0.67, and the point gap has eased from 1.06 to 0.95 as
+nine more sessions came in.) The mechanism: the
 scale widens after a persistent dislocation, so the entry stops chasing a
 drift, and narrows when the spread has hugged its mean, so a fresh
 departure is caught early; night entries halve and earn twice as much each.
