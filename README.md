@@ -85,9 +85,6 @@ scripts/
               session want its own entry / exit z? diagonal = ordinary grid)
               scaled_sweep.py (ladders vs the plain engine on the same
               thresholds: Sharpe, drawdown, monthly record, 70/30 time split)
-              sigma_estimators.py (which mean / sigma should the z-score use:
-              17 estimator variants x threshold grid x session mode, judged
-              by block walk-forward and the fixed-cell drop-in view)
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte      tracked

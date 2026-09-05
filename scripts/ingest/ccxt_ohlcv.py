@@ -79,17 +79,6 @@ FEEDS: dict[str, Feed] = {
         limit=1000,
         similar=["USDT", "TWD"],
     ),
-    # Binance USD-M is where Project-Lux trades the TSM leg; the OKX feed above
-    # is the study's data leg. G1 (signal-variant handoff) re-runs the sigma
-    # study on this series to rule out a venue artifact. Binance serves 1,000
-    # candles a request and keeps the perpetual's full history.
-    "binance_tsmusdtp": Feed(
-        exchange="binanceusdm",
-        symbol="TSM/USDT:USDT",
-        out=paths.BINANCE_TSMUSDTP_1M,
-        limit=1000,
-        similar=["TSM"],
-    ),
 }
 
 

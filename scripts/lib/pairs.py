@@ -25,7 +25,7 @@ Two structural decisions worth restating:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -244,22 +244,6 @@ PAIRS: dict[str, PairSpec] = {
         weekend_force_close=True,
     ),
 }
-
-# The same pair on the venue Project-Lux actually trades the TSM leg on.
-# Everything but the overseas bar file is qff_tsm's, so a run on this spec
-# differs from the OKX run by the data leg alone -- which is the question G1
-# of the signal-variant handoff asks: does the deviation sigma's gain survive
-# on Binance's bars, or was it an OKX artifact? Not a trading configuration
-# in its own right; it exists to be compared with qff_tsm.
-PAIRS["qff_tsm_binance"] = replace(
-    PAIRS["qff_tsm"],
-    name="qff_tsm_binance",
-    overseas_bars=paths.BINANCE_TSMUSDTP_1M,
-    displacement_provenance=(
-        "OBSERVED on this leg's own venue: the 0.1589 / 0.0755 displacement "
-        "was measured on Binance's TSM-USDT book, and this data leg IS Binance"
-    ),
-)
 
 
 def get_pair(name: str) -> PairSpec:
