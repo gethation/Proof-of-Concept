@@ -1,0 +1,87 @@
+{
+  "generated_at": "2026-09-05T09:28:29.014930+00:00",
+  "base_commit": "1ff9087",
+  "plan_commit": "e1027ce",
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Jul  9 2026, 14:26:47) [MSC v.1942 64 bit (AMD64)]",
+  "numpy": "2.4.6",
+  "pandas": "3.0.3",
+  "command": "python scripts/research/ccf_sigma_diagnostics.py",
+  "quality": {
+    "ccf_umc": {
+      "rows": 57718,
+      "start": "2026-01-06 22:30:00+08:00",
+      "end": "2026-08-26 03:59:00+08:00",
+      "native_tw_open_share": 0.4893620707578225,
+      "gaps_above_3_3_days": 9,
+      "largest_gap_hours": 281.51666666666665,
+      "sha256": "2068c913bfce24215d2fe3805b88b61520714286105e02dc2802ca2049c85317"
+    },
+    "qff_tsm": {
+      "rows": 112265,
+      "start": "2026-03-12 00:00:00+08:00",
+      "end": "2026-08-31 13:44:00+08:00",
+      "native_tw_open_share": 0.8036164432369839,
+      "gaps_above_3_3_days": 2,
+      "largest_gap_hours": 171.66666666666666,
+      "sha256": "b882430ade6fe84dac5c1f9107063850d1ce2247becdb4ded677d2bd29209aee"
+    }
+  },
+  "base_params": {
+    "ccf_umc": {
+      "window": 1560,
+      "entry_z": 1.5,
+      "exit_z": 0.5,
+      "night_entry_z": null,
+      "night_exit_z": null,
+      "mean_kind": "sma",
+      "sigma_kind": "sma",
+      "sigma_window": null
+    },
+    "qff_tsm": {
+      "window": 2340,
+      "entry_z": 1.5,
+      "exit_z": 0.25,
+      "night_entry_z": 2.5,
+      "night_exit_z": 0.25,
+      "mean_kind": "sma",
+      "sigma_kind": "sma",
+      "sigma_window": null
+    }
+  },
+  "treatment_spans": {
+    "ccf_umc": 390,
+    "qff_tsm": 995
+  },
+  "normalization": {
+    "train": "Jan-Apr 2026",
+    "test": "May-Aug 2026, flat start",
+    "median_new_old_ratio": 1.0923396904617144,
+    "training_bars": 17706
+  },
+  "gates": [
+    "ccf_umc SS: mixed runner equals engine trades and minute equity",
+    "ccf_umc DD: mixed runner equals engine trades and minute equity",
+    "ccf_umc: reproduced recorded control",
+    "ccf_umc: recomputed signal prefix and completed mixed trades invariant",
+    "qff_tsm SS: mixed runner equals engine trades and minute equity",
+    "qff_tsm DD: mixed runner equals engine trades and minute equity",
+    "qff_tsm: reproduced recorded control",
+    "qff_tsm: recomputed signal prefix and completed mixed trades invariant"
+  ],
+  "audited_runs": 38,
+  "source_hashes": {
+    "scripts\\backtest\\engine.py": "df764bb979f065e8efd1abbb7f6244af53ce5dc2587798f2b7178da797cb6850",
+    "scripts\\research\\ccf_sigma_diagnostics.py": "10037f0eac78337312bc48b16e9326387ba295ccdf6de2410f13a9636f605872",
+    "scripts\\lib\\pairs.py": "020c5c4c8fb8520f16d0d581f736fdf9dbbf8cf9482577247713c998fcca33dd",
+    "scripts\\features\\spread.py": "67c2c64b38b050ad1c7a2db6d1af681b8c8d2372cff8591a87e70fe0b94f8958",
+    "data\\bars\\binance\\tsmusdtp_1m.csv": "2d33fa86d321d46b6b9c922d0f572105c155a58d9ab5700dc6c1d3482dd05f91",
+    "data\\bars\\bitopro\\usdttwd_1m.csv": "423253caf776cb4c91ec2191069e939d28f0513794ede947efe7570efaf40ade",
+    "data\\bars\\fxidc\\usdtwd_15m.csv": "eb164f44c18d634177b4aa7f343b6a7f356089f9309afbc68de8d02229631670",
+    "data\\bars\\fxidc\\usdtwd_1h.csv": "95fc2011a3146a7af401220cd305ea5f62168c534daa7736987f7a906825b015",
+    "data\\bars\\fxidc\\usdtwd_5m.csv": "70db876e171b9bd8476ccf1a76d60a58759d8ede5d943d913bcc39d19fbe9777",
+    "data\\bars\\nyse\\umc_1m.csv": "b5094d72f509a020c66556c18c8d99ad8c4e4ac5673f7a8e3c92a3a9054c6097",
+    "data\\bars\\okx\\tsmusdtp_1m.csv": "25fa93a396ab6983a0dd0c367416df555066782ad6a4dcb112d14526201bf189",
+    "data\\bars\\taifex\\ccf1_1m.csv": "fd035c8484d7a83aec826e3e7a161cb907f600f8db14423726b5dbccede9822a",
+    "data\\bars\\taifex\\qff1_1m.csv": "a21be19181ab07b32ab2d652524e9cc8de3716438dd7c07e9dd235bd3a0db3c4"
+  }
+}

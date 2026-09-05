@@ -1,0 +1,41 @@
+[1] spread file vs raw bars (ccf_umc, 57,718 rows)
+  PASS tw_was_filled flags exactly the minutes with no native TW bar
+  PASS tw_close equals the raw TW bar close on native minutes, NaN elsewhere
+  PASS tw_open equals the raw TW bar open on native minutes, NaN elsewhere
+  PASS tw_close_filled is the most recent raw TW close at or before each row
+  PASS overseas open/close equal the raw bars on every row
+  PASS fair and spread recompute from the row's own legs on every row
+  PASS every row is an actual overseas RTH bar (the binding session)
+  PASS sampled 800 rows: every fx_close was already known at the row's close (0 not found among known closes, 0 explainable only by a future bar)
+[2] walk-forward invariance (window=1560, entry=1.5, exit=0.5)
+  PASS walk-forward invariance: 25 trades completed inside the 70% prefix are identical with and without the future 30% of data
+[3] trade invariants and the ledger
+  PASS every entry fills strictly after its signal bar
+  PASS every entry fills within 15 minutes of its signal
+  PASS every signal exit fills strictly after its signal bar
+  PASS net = gross - itemised costs on every trade
+  PASS ticks = net / contracts / entry-time tick value on every trade
+  PASS final equity minus capital equals the sum of trade PnL
+
+all first-principles checks passed
+[1] spread file vs raw bars (qff_tsm, 112,265 rows)
+  PASS tw_was_filled flags exactly the minutes with no native TW bar
+  PASS tw_close equals the raw TW bar close on native minutes, NaN elsewhere
+  PASS tw_open equals the raw TW bar open on native minutes, NaN elsewhere
+  PASS tw_close_filled is the most recent raw TW close at or before each row
+  PASS overseas open/close equal the raw bars on every row
+  PASS fair and spread recompute from the row's own legs on every row
+  PASS every row sits inside the TAIFEX session clock
+  PASS fx_close equals the same-minute FX bar close (known at the row's close)
+[2] walk-forward invariance (window=2340, entry=1.5, exit=0.25)
+  PASS walk-forward invariance: 54 trades completed inside the 70% prefix are identical with and without the future 30% of data
+[3] trade invariants and the ledger
+  PASS every entry fills strictly after its signal bar
+  PASS every entry fills within 15 minutes of its signal
+  PASS every signal exit fills strictly after its signal bar
+  PASS no position is ever held across a halt longer than 24h (the hedge-integrity rule)
+  PASS net = gross - itemised costs on every trade
+  PASS ticks = net / contracts / entry-time tick value on every trade
+  PASS final equity minus capital equals the sum of trade PnL
+
+all first-principles checks passed

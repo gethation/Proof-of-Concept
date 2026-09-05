@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "surface": "report",
+  "manifest_title": "CCF/UMC 新 sigma 退步的原因",
+  "dataset_count": 7,
+  "source_count": 13,
+  "snapshot_status": "ready",
+  "message": "Artifact payload is valid. Follow the selected delivery surface for rendering or export.",
+  "render_ok": true
+}

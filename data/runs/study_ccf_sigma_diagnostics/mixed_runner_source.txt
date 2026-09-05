@@ -1,0 +1,273 @@
+def run_mixed(frame: pd.DataFrame, spec: PairSpec, params: Params, entry_signals: dict, exit_signals: dict) -> dict:
+    sig = entry_signals
+    index = sig["index"]
+    n = len(frame)
+    session_id, entry_allowed, close_allowed, force_close, force_is_halt = build_masks(
+        spec, index
+    )
+
+    arrays = {
+        "tw_open": frame["tw_open"].to_numpy(dtype=float),
+        "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
+        "overseas_open": frame["overseas_open"].to_numpy(dtype=float),
+        "overseas_close": frame["overseas_close"].to_numpy(dtype=float),
+        "fx_open": frame["fx_open"].to_numpy(dtype=float),
+        "fx_close": frame["fx_close"].to_numpy(dtype=float),
+    }
+    ts_ns = asi8_ns(index)
+    max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
+    z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
+    disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
+
+    # Session-specific thresholds: the entry threshold is per bar; the exit
+    # threshold is resolved once, at open, from the SIGNAL bar's session.
+    if params.session_specific and spec.session_model != "taifex_grid":
+        raise RuntimeError(
+            "night_entry_z / night_exit_z refer to the TAIFEX clock, which has "
+            f"no overlap with the {spec.session_model} trading window"
+        )
+    # The night mask is always real on the TAIFEX clock (it labels every
+    # trade's entry_session); only the thresholds depend on the params.
+    is_night = (
+        taifex_night_bars(index)
+        if spec.session_model == "taifex_grid"
+        else np.zeros(n, dtype=bool)
+    )
+    entry_thr = np.full(n, float(params.entry_z))
+    if params.night_entry_z is not None:
+        entry_thr[is_night] = float(params.night_entry_z)
+
+    trades: list[dict] = []
+    equity = np.empty(n, dtype=float)
+    realized = 0.0
+    position: dict | None = None
+    pending_entry: dict | None = None
+    pending_exit: dict | None = None
+    cancelled_delay = 0
+    cancelled_size = 0
+    cancelled_exits = 0
+
+    def open_position(i: int, side: int, signal_i: int) -> dict | None:
+        tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_price)))
+        if contracts < 1:
+            return None
+        notional = contracts * spec.multiplier * tw_price
+        qty = notional / (os_price * fx_rate)
+        # short the spread = spread too high = overseas leg rich: short
+        # overseas, long TW futures. Long spread is the mirror.
+        tw_dir, os_dir = (1, -1) if side < 0 else (-1, 1)
+        costs = leg_costs(
+            spec,
+            tw_price=tw_price,
+            overseas_price=os_price,
+            fx=fx_rate,
+            contracts=contracts,
+            qty=qty,
+            disp_base=float(disp_base[i]),
+            disp_ref=float(disp_ref[i]),
+            overseas_is_sell=os_dir < 0,
+        )
+        return {
+            "side": side,
+            "signal_i": signal_i,
+            "entry_i": i,
+            "entry_night": bool(is_night[signal_i]),
+            "exit_z": (
+                float(params.night_exit_z)
+                if is_night[signal_i] and params.night_exit_z is not None
+                else float(params.exit_z)
+            ),
+            "tw_dir": tw_dir,
+            "os_dir": os_dir,
+            "contracts": contracts,
+            "qty": qty,
+            "tw_entry": tw_price,
+            "tw_entry_basis": tw_basis,
+            "os_entry": os_price,
+            "fx_entry": fx_rate,
+            "entry_notional": notional,
+            "entry_costs": costs,
+            "tick_value": float(tick_size[i]) * spec.multiplier,
+        }
+
+    def close_position(
+        pos: dict,
+        i: int,
+        *,
+        at_close: bool,
+        reason: str,
+        exit_signal_i: int | None,
+    ) -> None:
+        nonlocal realized
+        if at_close:
+            tw_price, tw_basis = float(arrays["tw_close_filled"][i]), "close"
+            os_price = float(arrays["overseas_close"][i])
+            fx_rate = float(arrays["fx_close"][i])
+        else:
+            tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        costs = leg_costs(
+            spec,
+            tw_price=tw_price,
+            overseas_price=os_price,
+            fx=fx_rate,
+            contracts=pos["contracts"],
+            qty=pos["qty"],
+            disp_base=float(disp_base[i]),
+            disp_ref=float(disp_ref[i]),
+            overseas_is_sell=pos["os_dir"] > 0,  # closing flips the side
+        )
+        tw_pnl = (
+            (tw_price - pos["tw_entry"])
+            * spec.multiplier
+            * pos["contracts"]
+            * pos["tw_dir"]
+        )
+        os_pnl = pos["os_dir"] * pos["qty"] * (
+            os_price * fx_rate - pos["os_entry"] * pos["fx_entry"]
+        )
+        gross = tw_pnl + os_pnl
+        entry_costs = sum(pos["entry_costs"].values())
+        exit_costs = sum(costs.values())
+        net = gross - entry_costs - exit_costs
+        realized += gross - exit_costs  # entry costs were charged at entry
+
+        trades.append(
+            {
+                "side": "short" if pos["side"] < 0 else "long",
+                "entry_signal_ts": index[pos["signal_i"]],
+                "entry_ts": index[pos["entry_i"]],
+                "exit_signal_ts": (
+                    index[exit_signal_i] if exit_signal_i is not None else pd.NaT
+                ),
+                "exit_ts": index[i],
+                "exit_reason": reason,
+                "entry_session": (
+                    ("night" if pos["entry_night"] else "day")
+                    if spec.session_model == "taifex_grid"
+                    else "rth"
+                ),
+                "exit_z_used": pos["exit_z"],
+                "contracts": pos["contracts"],
+                "qty": pos["qty"],
+                "tw_entry": pos["tw_entry"],
+                "tw_exit": tw_price,
+                "tw_entry_basis": pos["tw_entry_basis"],
+                "tw_exit_basis": tw_basis,
+                "os_entry": pos["os_entry"],
+                "os_exit": os_price,
+                "fx_entry": pos["fx_entry"],
+                "fx_exit": fx_rate,
+                "entry_notional": pos["entry_notional"],
+                "gross_pnl": gross,
+                "entry_cost_crossing": pos["entry_costs"]["crossing"],
+                "entry_cost_taifex_fee": pos["entry_costs"]["taifex_fee"],
+                "entry_cost_taifex_tax": pos["entry_costs"]["taifex_tax"],
+                "entry_cost_overseas": pos["entry_costs"]["overseas_fee"],
+                "exit_cost_crossing": costs["crossing"],
+                "exit_cost_taifex_fee": costs["taifex_fee"],
+                "exit_cost_taifex_tax": costs["taifex_tax"],
+                "exit_cost_overseas": costs["overseas_fee"],
+                "net_pnl": net,
+                "tick_value_twd": pos["tick_value"],
+                "ticks": net / pos["contracts"] / pos["tick_value"],
+                "entry_delay_minutes": (
+                    (ts_ns[pos["entry_i"]] - ts_ns[pos["signal_i"]]) / 60e9
+                ),
+            }
+        )
+
+    for i in range(n):
+        # 1. fill a pending exit at this bar's open, where exits are allowed.
+        # A pending exit that cannot fill within the delay budget is dropped
+        # rather than filled stale hours later: exit signals are re-evaluated
+        # on every actionable bar, so a still-true condition re-fires.
+        if position is not None and pending_exit is not None:
+            if close_allowed[i]:
+                close_position(
+                    position,
+                    i,
+                    at_close=False,
+                    reason="signal",
+                    exit_signal_i=pending_exit["signal_i"],
+                )
+                position = None
+                pending_exit = None
+            elif (ts_ns[i] - ts_ns[pending_exit["signal_i"]]) > max_delay_ns:
+                pending_exit = None
+                cancelled_exits += 1
+
+        # 2. fill or cancel a pending entry at this bar's open
+        if pending_entry is not None:
+            delay_ok = (ts_ns[i] - ts_ns[pending_entry["signal_i"]]) <= max_delay_ns
+            if not delay_ok:
+                pending_entry = None
+                cancelled_delay += 1
+            elif entry_allowed[i]:
+                position = open_position(i, pending_entry["side"], pending_entry["signal_i"])
+                if position is None:
+                    cancelled_size += 1
+                else:
+                    # entry costs hit the ledger at the entry fill
+                    realized -= sum(position["entry_costs"].values())
+                pending_entry = None
+
+        # 3. signals at this bar's close
+        if position is None and pending_entry is None and valid[i]:
+            if z_short[i] > entry_thr[i]:
+                pending_entry = {"side": -1, "signal_i": i}  # short the spread
+            elif z_long[i] < -entry_thr[i]:
+                pending_entry = {"side": 1, "signal_i": i}
+        elif (
+            position is not None
+            and pending_exit is None
+            and not force_close[i]
+            and close_allowed[i]  # only watch where the next bar can act
+        ):
+            zs, zl = exit_signals["z_short"][i], exit_signals["z_long"][i]
+            exit_thr = position["exit_z"]
+            if position["side"] < 0 and np.isfinite(zl) and zl < -exit_thr:
+                pending_exit = {"signal_i": i}
+            elif position["side"] > 0 and np.isfinite(zs) and zs > exit_thr:
+                pending_exit = {"signal_i": i}
+
+        # 4. forced close at this bar's end
+        if position is not None and force_close[i]:
+            close_position(
+                position,
+                i,
+                at_close=True,
+                reason="halt" if force_is_halt[i] else "end_of_data",
+                exit_signal_i=None,
+            )
+            position = None
+            pending_exit = None
+
+        # 5. mark to market (entry costs are already in `realized`)
+        eq = spec.capital_twd + realized
+        if position is not None:
+            eq += (
+                (arrays["tw_close_filled"][i] - position["tw_entry"])
+                * spec.multiplier
+                * position["contracts"]
+                * position["tw_dir"]
+            ) + position["os_dir"] * position["qty"] * (
+                arrays["overseas_close"][i] * arrays["fx_close"][i]
+                - position["os_entry"] * position["fx_entry"]
+            )
+        equity[i] = eq
+
+    trades_df = pd.DataFrame(trades)
+    equity_df = pd.DataFrame({"timestamp": index, "equity": equity})
+    summary = summarise(
+        trades_df,
+        equity,
+        index,
+        session_id,
+        spec,
+        params,
+        cancelled_delay,
+        cancelled_size,
+        cancelled_exits,
+    )
+    return {"trades": trades_df, "equity": equity_df, "summary": summary}

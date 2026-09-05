@@ -1,0 +1,3036 @@
+{
+  "runs": [
+    {
+      "run": "ccf_umc_native_SS",
+      "pair": "ccf_umc",
+      "n_trades": 43,
+      "net_twd": 430999.4963793641,
+      "gross_twd": 741693.1253377139,
+      "costs_twd": 310693.62895834993,
+      "sharpe": 4.4669854149070085,
+      "engine_sharpe": 4.4832656260267605,
+      "max_drawdown": -0.022388494899830715,
+      "win_rate": 0.813953488372093,
+      "valid_bars": 42128,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_native_DD",
+      "pair": "ccf_umc",
+      "n_trades": 44,
+      "net_twd": 412626.04235031403,
+      "gross_twd": 724897.6457121532,
+      "costs_twd": 312271.6033618391,
+      "sharpe": 3.7396731104251164,
+      "engine_sharpe": 3.752998020727178,
+      "max_drawdown": -0.03328450941659919,
+      "win_rate": 0.7954545454545454,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_primary_SS",
+      "pair": "ccf_umc",
+      "n_trades": 40,
+      "net_twd": 408819.3778362846,
+      "gross_twd": 699268.303793588,
+      "costs_twd": 290448.9259573035,
+      "sharpe": 4.2748202607345895,
+      "engine_sharpe": 4.2903021217442925,
+      "max_drawdown": -0.025279968337155845,
+      "win_rate": 0.8,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_primary_DS",
+      "pair": "ccf_umc",
+      "n_trades": 44,
+      "net_twd": 441177.43979199737,
+      "gross_twd": 753436.4852931091,
+      "costs_twd": 312259.0455011119,
+      "sharpe": 3.8906669967633616,
+      "engine_sharpe": 3.9045910733243536,
+      "max_drawdown": -0.033283381099406435,
+      "win_rate": 0.8181818181818182,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_primary_SD",
+      "pair": "ccf_umc",
+      "n_trades": 39,
+      "net_twd": 391637.9229045678,
+      "gross_twd": 676302.0591986717,
+      "costs_twd": 284664.13629410404,
+      "sharpe": 4.14430454428994,
+      "engine_sharpe": 4.159251586803648,
+      "max_drawdown": -0.02606717851634923,
+      "win_rate": 0.7692307692307693,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_primary_DD",
+      "pair": "ccf_umc",
+      "n_trades": 44,
+      "net_twd": 412626.04235031403,
+      "gross_twd": 724897.6457121532,
+      "costs_twd": 312271.6033618391,
+      "sharpe": 3.7396731104251164,
+      "engine_sharpe": 3.752998020727178,
+      "max_drawdown": -0.03328450941659919,
+      "win_rate": 0.7954545454545454,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "qff_tsm_native_SS",
+      "pair": "qff_tsm",
+      "n_trades": 60,
+      "net_twd": 277410.2035247099,
+      "gross_twd": 555431.02952471,
+      "costs_twd": 278020.826,
+      "sharpe": 2.839405337754628,
+      "engine_sharpe": 2.8458832619705916,
+      "max_drawdown": -0.027441888321062122,
+      "win_rate": 0.75,
+      "valid_bars": 105248,
+      "sessions": 226,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-31 08:45:00+08:00"
+    },
+    {
+      "run": "qff_tsm_native_DD",
+      "pair": "qff_tsm",
+      "n_trades": 49,
+      "net_twd": 344340.2732468402,
+      "gross_twd": 566962.7732468402,
+      "costs_twd": 222622.5,
+      "sharpe": 3.898081545898593,
+      "engine_sharpe": 3.9072216712250047,
+      "max_drawdown": -0.021213723685728648,
+      "win_rate": 0.8367346938775511,
+      "valid_bars": 102266,
+      "sessions": 226,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-31 08:45:00+08:00"
+    },
+    {
+      "run": "qff_tsm_primary_SS",
+      "pair": "qff_tsm",
+      "n_trades": 58,
+      "net_twd": 265455.80151504534,
+      "gross_twd": 532107.4575150453,
+      "costs_twd": 266651.656,
+      "sharpe": 2.7141008524767822,
+      "engine_sharpe": 2.720276132899574,
+      "max_drawdown": -0.02760098568638524,
+      "win_rate": 0.7413793103448276,
+      "valid_bars": 102266,
+      "sessions": 226,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-31 08:45:00+08:00"
+    },
+    {
+      "run": "qff_tsm_primary_DS",
+      "pair": "qff_tsm",
+      "n_trades": 49,
+      "net_twd": 349420.9987612287,
+      "gross_twd": 572024.7987612287,
+      "costs_twd": 222603.80000000002,
+      "sharpe": 3.926785884254173,
+      "engine_sharpe": 3.9360011474765844,
+      "max_drawdown": -0.02121772855734852,
+      "win_rate": 0.8163265306122449,
+      "valid_bars": 102266,
+      "sessions": 226,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-31 08:45:00+08:00"
+    },
+    {
+      "run": "qff_tsm_primary_SD",
+      "pair": "qff_tsm",
+      "n_trades": 58,
+      "net_twd": 270448.40219068987,
+      "gross_twd": 537108.30819069,
+      "costs_twd": 266659.90599999996,
+      "sharpe": 2.7714522624386153,
+      "engine_sharpe": 2.777765773723766,
+      "max_drawdown": -0.02751094167303014,
+      "win_rate": 0.7241379310344828,
+      "valid_bars": 102266,
+      "sessions": 226,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-31 08:45:00+08:00"
+    },
+    {
+      "run": "qff_tsm_primary_DD",
+      "pair": "qff_tsm",
+      "n_trades": 49,
+      "net_twd": 344340.2732468402,
+      "gross_twd": 566962.7732468402,
+      "costs_twd": 222622.5,
+      "sharpe": 3.898081545898593,
+      "engine_sharpe": 3.9072216712250047,
+      "max_drawdown": -0.021213723685728648,
+      "win_rate": 0.8367346938775511,
+      "valid_bars": 102266,
+      "sessions": 226,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-31 08:45:00+08:00"
+    },
+    {
+      "run": "ccf_test_old",
+      "pair": "ccf_umc",
+      "n_trades": 28,
+      "net_twd": 381738.17929623724,
+      "gross_twd": 542613.4290322566,
+      "costs_twd": 160875.2497360194,
+      "sharpe": 7.530097011968421,
+      "engine_sharpe": 5.2659376969311325,
+      "max_drawdown": -0.02288104952044577,
+      "win_rate": 0.8928571428571429,
+      "valid_bars": 21308,
+      "sessions": 79,
+      "evaluation_start": "2026-04-30 21:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_test_raw_new",
+      "pair": "ccf_umc",
+      "n_trades": 33,
+      "net_twd": 401790.40129740955,
+      "gross_twd": 591721.3815958522,
+      "costs_twd": 189930.9802984427,
+      "sharpe": 7.499209157977036,
+      "engine_sharpe": 5.246385751197343,
+      "max_drawdown": -0.023002792506046484,
+      "win_rate": 0.9393939393939394,
+      "valid_bars": 21308,
+      "sessions": 79,
+      "evaluation_start": "2026-04-30 21:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_test_normalized_new",
+      "pair": "ccf_umc",
+      "n_trades": 35,
+      "net_twd": 401419.7784984145,
+      "gross_twd": 602946.5929042583,
+      "costs_twd": 201526.8144058439,
+      "sharpe": 7.167871302439759,
+      "engine_sharpe": 5.035220664635264,
+      "max_drawdown": -0.02308585278796758,
+      "win_rate": 0.9428571428571428,
+      "valid_bars": 21308,
+      "sessions": 79,
+      "evaluation_start": "2026-04-30 21:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_test_scaled_old",
+      "pair": "ccf_umc",
+      "n_trades": 20,
+      "net_twd": 298201.3263981082,
+      "gross_twd": 414105.180547693,
+      "costs_twd": 115903.85414958477,
+      "sharpe": 6.638253471750608,
+      "engine_sharpe": 4.692384356679018,
+      "max_drawdown": -0.022994779584643726,
+      "win_rate": 0.9,
+      "valid_bars": 21308,
+      "sessions": 79,
+      "evaluation_start": "2026-04-30 21:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_old",
+      "pair": "ccf_umc",
+      "n_trades": 23,
+      "net_twd": 210857.66554873655,
+      "gross_twd": 385613.5257730134,
+      "costs_twd": 174755.86022427672,
+      "sharpe": 3.3081239848274286,
+      "engine_sharpe": 3.3197739728380027,
+      "max_drawdown": -0.018758321195510054,
+      "win_rate": 0.8260869565217391,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_195",
+      "pair": "ccf_umc",
+      "n_trades": 25,
+      "net_twd": 200657.6600743301,
+      "gross_twd": 382734.9411225187,
+      "costs_twd": 182077.28104818857,
+      "sharpe": 3.3856532393714818,
+      "engine_sharpe": 3.39760022496795,
+      "max_drawdown": -0.021779888237271883,
+      "win_rate": 0.8,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_390",
+      "pair": "ccf_umc",
+      "n_trades": 23,
+      "net_twd": 228834.73822524285,
+      "gross_twd": 399290.76310868096,
+      "costs_twd": 170456.02488343808,
+      "sharpe": 3.624672278376786,
+      "engine_sharpe": 3.637545547106481,
+      "max_drawdown": -0.021038755233054533,
+      "win_rate": 0.8260869565217391,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_780",
+      "pair": "ccf_umc",
+      "n_trades": 18,
+      "net_twd": 206607.04662460982,
+      "gross_twd": 339526.131717107,
+      "costs_twd": 132919.08509249723,
+      "sharpe": 3.520742328978225,
+      "engine_sharpe": 3.5332108147769574,
+      "max_drawdown": -0.018758321195510054,
+      "win_rate": 0.8333333333333334,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_995",
+      "pair": "ccf_umc",
+      "n_trades": 18,
+      "net_twd": 197093.6826071226,
+      "gross_twd": 332861.50056946976,
+      "costs_twd": 135767.81796234712,
+      "sharpe": 3.488879904026426,
+      "engine_sharpe": 3.5012249210087076,
+      "max_drawdown": -0.01642843088325642,
+      "win_rate": 0.7777777777777778,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_1560",
+      "pair": "ccf_umc",
+      "n_trades": 15,
+      "net_twd": 184217.29363094727,
+      "gross_twd": 296886.62715131266,
+      "costs_twd": 112669.33352036538,
+      "sharpe": 3.798020374914077,
+      "engine_sharpe": 3.811575972681544,
+      "max_drawdown": -0.012168180030055355,
+      "win_rate": 0.8,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_span_3120",
+      "pair": "ccf_umc",
+      "n_trades": 10,
+      "net_twd": 130677.93252296117,
+      "gross_twd": 207246.7580459894,
+      "costs_twd": 76568.82552302821,
+      "sharpe": 2.993667116502927,
+      "engine_sharpe": 3.0041287824163554,
+      "max_drawdown": -0.013129061834668302,
+      "win_rate": 0.9,
+      "valid_bars": 19510,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_literal995_old",
+      "pair": "ccf_umc",
+      "n_trades": 36,
+      "net_twd": 394783.63065764465,
+      "gross_twd": 660602.6019330496,
+      "costs_twd": 265818.97127540497,
+      "sharpe": 4.353524459741732,
+      "engine_sharpe": 4.369331700788771,
+      "max_drawdown": -0.022533322608772482,
+      "win_rate": 0.8611111111111112,
+      "valid_bars": 34174,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_literal995_new",
+      "pair": "ccf_umc",
+      "n_trades": 27,
+      "net_twd": 313554.0817418412,
+      "gross_twd": 511521.5515522678,
+      "costs_twd": 197967.46981042653,
+      "sharpe": 4.0428798797894245,
+      "engine_sharpe": 4.057415313147007,
+      "max_drawdown": -0.021399345559835047,
+      "win_rate": 0.8148148148148148,
+      "valid_bars": 34174,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_skipopen_old",
+      "pair": "ccf_umc",
+      "n_trades": 40,
+      "net_twd": 408819.3778362846,
+      "gross_twd": 699268.303793588,
+      "costs_twd": 290448.9259573035,
+      "sharpe": 4.2748202607345895,
+      "engine_sharpe": 4.2903021217442925,
+      "max_drawdown": -0.025279968337155845,
+      "win_rate": 0.8,
+      "valid_bars": 38984,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_skipopen_raw_new",
+      "pair": "ccf_umc",
+      "n_trades": 44,
+      "net_twd": 412626.04235031403,
+      "gross_twd": 724897.6457121532,
+      "costs_twd": 312271.6033618391,
+      "sharpe": 3.7396731104251164,
+      "engine_sharpe": 3.752998020727178,
+      "max_drawdown": -0.03328450941659919,
+      "win_rate": 0.7954545454545454,
+      "valid_bars": 38984,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_skipopen_new",
+      "pair": "ccf_umc",
+      "n_trades": 43,
+      "net_twd": 416992.9967360989,
+      "gross_twd": 722043.1420882744,
+      "costs_twd": 305050.1453521754,
+      "sharpe": 3.779788859278159,
+      "engine_sharpe": 3.793272262167142,
+      "max_drawdown": -0.03328450941659919,
+      "win_rate": 0.7906976744186046,
+      "valid_bars": 38984,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_cost0.5_old",
+      "pair": "ccf_umc",
+      "n_trades": 47,
+      "net_twd": 437272.4344101046,
+      "gross_twd": 654922.7804267075,
+      "costs_twd": 217650.34601660306,
+      "sharpe": 3.492591348928496,
+      "engine_sharpe": 3.504950733009397,
+      "max_drawdown": -0.034503430530462585,
+      "win_rate": 0.7659574468085106,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_cost0.5_new",
+      "pair": "ccf_umc",
+      "n_trades": 55,
+      "net_twd": 465541.6542238745,
+      "gross_twd": 718553.0867368083,
+      "costs_twd": 253011.43251293377,
+      "sharpe": 3.8707051630399185,
+      "engine_sharpe": 3.8845496174782754,
+      "max_drawdown": -0.030717065672296248,
+      "win_rate": 0.8,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_cost1_old",
+      "pair": "ccf_umc",
+      "n_trades": 40,
+      "net_twd": 408819.3778362846,
+      "gross_twd": 699268.303793588,
+      "costs_twd": 290448.9259573035,
+      "sharpe": 4.2748202607345895,
+      "engine_sharpe": 4.2903021217442925,
+      "max_drawdown": -0.025279968337155845,
+      "win_rate": 0.8,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_cost1_new",
+      "pair": "ccf_umc",
+      "n_trades": 44,
+      "net_twd": 412626.04235031403,
+      "gross_twd": 724897.6457121532,
+      "costs_twd": 312271.6033618391,
+      "sharpe": 3.7396731104251164,
+      "engine_sharpe": 3.752998020727178,
+      "max_drawdown": -0.03328450941659919,
+      "win_rate": 0.7954545454545454,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_cost1.5_old",
+      "pair": "ccf_umc",
+      "n_trades": 31,
+      "net_twd": 316900.5332267464,
+      "gross_twd": 636101.8112644652,
+      "costs_twd": 319201.27803771873,
+      "sharpe": 3.7108700640193306,
+      "engine_sharpe": 3.724081481143324,
+      "max_drawdown": -0.026181433785906604,
+      "win_rate": 0.7741935483870968,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_cost1.5_new",
+      "pair": "ccf_umc",
+      "n_trades": 31,
+      "net_twd": 292817.6163335213,
+      "gross_twd": 598126.7896634786,
+      "costs_twd": 305309.1733299573,
+      "sharpe": 3.07985807677015,
+      "engine_sharpe": 3.090642937041102,
+      "max_drawdown": -0.03584667391682115,
+      "win_rate": 0.7741935483870968,
+      "valid_bars": 39014,
+      "sessions": 148,
+      "evaluation_start": "2026-01-06 22:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_overlap_old",
+      "pair": "ccf_umc",
+      "n_trades": 36,
+      "net_twd": 416903.72497565334,
+      "gross_twd": 661347.155073191,
+      "costs_twd": 244443.43009753776,
+      "sharpe": 5.8592090454834835,
+      "engine_sharpe": 5.038039687259163,
+      "max_drawdown": -0.02250188248385182,
+      "win_rate": 0.8611111111111112,
+      "valid_bars": 32230,
+      "sessions": 112,
+      "evaluation_start": "2026-03-11 21:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "ccf_umc_overlap_new",
+      "pair": "ccf_umc",
+      "n_trades": 40,
+      "net_twd": 439240.11978430126,
+      "gross_twd": 704060.7872861752,
+      "costs_twd": 264820.6675018739,
+      "sharpe": 6.042047038710511,
+      "engine_sharpe": 5.1900428537668795,
+      "max_drawdown": -0.022595165392082492,
+      "win_rate": 0.875,
+      "valid_bars": 32230,
+      "sessions": 112,
+      "evaluation_start": "2026-03-11 21:30:00+08:00",
+      "evaluation_end": "2026-08-25 21:30:00+08:00"
+    },
+    {
+      "run": "qff_tsm_overlap_old",
+      "pair": "qff_tsm",
+      "n_trades": 55,
+      "net_twd": 255477.70533035242,
+      "gross_twd": 512666.4813303523,
+      "costs_twd": 257188.776,
+      "sharpe": 2.6709284846582335,
+      "engine_sharpe": 2.6771939230153876,
+      "max_drawdown": -0.02760098568638524,
+      "win_rate": 0.7272727272727273,
+      "valid_bars": 98914,
+      "sessions": 219,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-25 17:25:00+08:00"
+    },
+    {
+      "run": "qff_tsm_overlap_new",
+      "pair": "qff_tsm",
+      "n_trades": 47,
+      "net_twd": 338960.507499238,
+      "gross_twd": 555267.6874992382,
+      "costs_twd": 216307.17999999996,
+      "sharpe": 3.909306838900383,
+      "engine_sharpe": 3.918769276862088,
+      "max_drawdown": -0.021213723685728648,
+      "win_rate": 0.8297872340425532,
+      "valid_bars": 98914,
+      "sessions": 219,
+      "evaluation_start": "2026-03-12 00:00:00+08:00",
+      "evaluation_end": "2026-08-25 17:25:00+08:00"
+    }
+  ],
+  "monthly": [
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-01",
+      "net_twd": 7327.346213580109,
+      "sessions": 18,
+      "sharpe": 0.42828461807290774
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-02",
+      "net_twd": -8778.949956464581,
+      "sessions": 12,
+      "sharpe": -0.8942487725104039
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-03",
+      "net_twd": -16005.142295591068,
+      "sessions": 21,
+      "sharpe": -2.1326060423877893
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-04",
+      "net_twd": 63615.689681469,
+      "sessions": 19,
+      "sharpe": 4.689793222280284
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-05",
+      "net_twd": 75597.21434097225,
+      "sessions": 19,
+      "sharpe": 6.987678145094344
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-06",
+      "net_twd": 136712.8309696624,
+      "sessions": 21,
+      "sharpe": 6.268540796649152
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-07",
+      "net_twd": 113751.319931278,
+      "sessions": 21,
+      "sharpe": 8.071378903491352
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_new",
+      "month": "2026-08",
+      "net_twd": 93321.34533896856,
+      "sessions": 17,
+      "sharpe": 7.223299065907584
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-01",
+      "net_twd": -17826.577367951395,
+      "sessions": 18,
+      "sharpe": -0.599686591619157
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-02",
+      "net_twd": 1158.2713562047575,
+      "sessions": 12,
+      "sharpe": 0.16451390641752578
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-03",
+      "net_twd": -14976.214998105075,
+      "sessions": 21,
+      "sharpe": -1.8516866563428942
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-04",
+      "net_twd": 56231.36944660684,
+      "sessions": 19,
+      "sharpe": 4.348750809839213
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-05",
+      "net_twd": 86378.13210745947,
+      "sessions": 19,
+      "sharpe": 7.517612431242972
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-06",
+      "net_twd": 121490.29033008264,
+      "sessions": 21,
+      "sharpe": 7.539820748698755
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-07",
+      "net_twd": 130944.4331049486,
+      "sessions": 21,
+      "sharpe": 9.498469993945976
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost0.5_old",
+      "month": "2026-08",
+      "net_twd": 73872.73043085868,
+      "sessions": 17,
+      "sharpe": 5.509471299586317
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-01",
+      "net_twd": -24878.41900012456,
+      "sessions": 18,
+      "sharpe": -1.1716935344684676
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-02",
+      "net_twd": -6941.448109645862,
+      "sessions": 12,
+      "sharpe": -0.771878582516393
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-03",
+      "net_twd": -2405.4755217006896,
+      "sessions": 21,
+      "sharpe": -0.40242492676639374
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-04",
+      "net_twd": 37740.41638583783,
+      "sessions": 19,
+      "sharpe": 4.457997538957977
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-05",
+      "net_twd": 62899.27670379006,
+      "sessions": 19,
+      "sharpe": 7.2070154551654575
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-06",
+      "net_twd": 94361.75421058852,
+      "sessions": 21,
+      "sharpe": 7.117107723323377
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-07",
+      "net_twd": 92661.94272891711,
+      "sessions": 21,
+      "sharpe": 7.5832320682596555
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_new",
+      "month": "2026-08",
+      "net_twd": 39379.56893585902,
+      "sessions": 17,
+      "sharpe": 4.766587606682593
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-01",
+      "net_twd": -11583.176126637263,
+      "sessions": 18,
+      "sharpe": -0.9902020088889686
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-02",
+      "net_twd": -4243.898231595056,
+      "sessions": 12,
+      "sharpe": -0.46392789246929805
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-03",
+      "net_twd": -17547.3791628303,
+      "sessions": 21,
+      "sharpe": -2.5308582044464423
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-04",
+      "net_twd": 55974.01673134882,
+      "sessions": 19,
+      "sharpe": 5.829844568634347
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-05",
+      "net_twd": 81157.9653605069,
+      "sessions": 19,
+      "sharpe": 6.680025330342867
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-06",
+      "net_twd": 48791.23797860416,
+      "sessions": 21,
+      "sharpe": 4.153918359722828
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-07",
+      "net_twd": 111894.05929980334,
+      "sessions": 21,
+      "sharpe": 9.11146956239177
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1.5_old",
+      "month": "2026-08",
+      "net_twd": 52457.707377546,
+      "sessions": 17,
+      "sharpe": 6.163516558654999
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-01",
+      "net_twd": -22239.63603601698,
+      "sessions": 18,
+      "sharpe": -1.0386372482930042
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-02",
+      "net_twd": -4374.4413979703095,
+      "sessions": 12,
+      "sharpe": -0.45844105134972524
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.6688187080468704
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-04",
+      "net_twd": 63185.05205949326,
+      "sessions": 19,
+      "sharpe": 6.039711346558103
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-05",
+      "net_twd": 69222.21799132437,
+      "sessions": 19,
+      "sharpe": 7.24509185439278
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-06",
+      "net_twd": 125441.39626256214,
+      "sessions": 21,
+      "sharpe": 6.281668575206635
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.334488833109711
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_new",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.096029812932661
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-01",
+      "net_twd": -7489.671904701972,
+      "sessions": 18,
+      "sharpe": -0.6215776677213862
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-02",
+      "net_twd": -594.6752346667927,
+      "sessions": 12,
+      "sharpe": -0.026714541866747345
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 21,
+      "sharpe": -1.6999649135563049
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-04",
+      "net_twd": 45315.02076592413,
+      "sessions": 19,
+      "sharpe": 3.8101718897670014
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-05",
+      "net_twd": 83370.76543400041,
+      "sessions": 19,
+      "sharpe": 7.575860389732695
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-06",
+      "net_twd": 100622.03658093093,
+      "sessions": 21,
+      "sharpe": 6.764079072702439
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-07",
+      "net_twd": 121789.5475000646,
+      "sessions": 21,
+      "sharpe": 9.757436440061637
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_cost1_old",
+      "month": "2026-08",
+      "net_twd": 79059.29317528801,
+      "sessions": 17,
+      "sharpe": 6.3190888336067825
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-01",
+      "net_twd": -10959.801937913988,
+      "sessions": 18,
+      "sharpe": -1.22296157655883
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-02",
+      "net_twd": -610.9510361202992,
+      "sessions": 12,
+      "sharpe": -0.03022901368692938
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-03",
+      "net_twd": -11679.33506298787,
+      "sessions": 21,
+      "sharpe": -1.8994466471533606
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-04",
+      "net_twd": 72742.2497611593,
+      "sessions": 19,
+      "sharpe": 6.727581371446922
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-05",
+      "net_twd": 70587.50761024375,
+      "sessions": 19,
+      "sharpe": 7.585984964508536
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-06",
+      "net_twd": 98403.12567209965,
+      "sessions": 21,
+      "sharpe": 8.339899398476025
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-07",
+      "net_twd": 73393.36212635227,
+      "sessions": 21,
+      "sharpe": 6.108149043116309
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_new",
+      "month": "2026-08",
+      "net_twd": 21677.924609008245,
+      "sessions": 17,
+      "sharpe": 3.9358411734455387
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-01",
+      "net_twd": -3075.5310676272493,
+      "sessions": 18,
+      "sharpe": -0.2734565647478643
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-02",
+      "net_twd": -594.6752346667927,
+      "sessions": 12,
+      "sharpe": -0.02680815814326295
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 21,
+      "sharpe": -1.700011640477397
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-04",
+      "net_twd": 57403.74430911755,
+      "sessions": 19,
+      "sharpe": 5.4124739259923995
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-05",
+      "net_twd": 83370.76543400064,
+      "sessions": 19,
+      "sharpe": 7.575760178002554
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-06",
+      "net_twd": 119564.79781289678,
+      "sessions": 21,
+      "sharpe": 8.193220047112543
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-07",
+      "net_twd": 72308.17470919015,
+      "sessions": 21,
+      "sharpe": 6.36361292504192
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_literal995_old",
+      "month": "2026-08",
+      "net_twd": 79059.29317528848,
+      "sessions": 17,
+      "sharpe": 6.319079505277425
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-01",
+      "net_twd": -21855.533279219875,
+      "sessions": 18,
+      "sharpe": -1.0174268177573016
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-02",
+      "net_twd": -4374.4413979703095,
+      "sessions": 12,
+      "sharpe": -0.4584497709753743
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.668820852206523
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-04",
+      "net_twd": 63185.05205949326,
+      "sessions": 19,
+      "sharpe": 6.0397054809172985
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-05",
+      "net_twd": 66351.30028589815,
+      "sessions": 19,
+      "sharpe": 7.0536560368750205
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-06",
+      "net_twd": 125441.39626256214,
+      "sessions": 21,
+      "sharpe": 6.281531605753383
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.334581728485505
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_new",
+      "month": "2026-08",
+      "net_twd": 67227.1386521426,
+      "sessions": 17,
+      "sharpe": 8.124656463054022
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-01",
+      "net_twd": -7489.671904701972,
+      "sessions": 18,
+      "sharpe": -0.6215776677213862
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-02",
+      "net_twd": -594.6752346667927,
+      "sessions": 12,
+      "sharpe": -0.026714541866747345
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 21,
+      "sharpe": -1.6999649135563049
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-04",
+      "net_twd": 45315.02076592413,
+      "sessions": 19,
+      "sharpe": 3.8101718897670014
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-05",
+      "net_twd": 83370.76543400041,
+      "sessions": 19,
+      "sharpe": 7.575860389732695
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-06",
+      "net_twd": 100622.03658093093,
+      "sessions": 21,
+      "sharpe": 6.764079072702439
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-07",
+      "net_twd": 121789.5475000646,
+      "sessions": 21,
+      "sharpe": 9.757436440061637
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_old",
+      "month": "2026-08",
+      "net_twd": 79059.29317528801,
+      "sessions": 17,
+      "sharpe": 6.3190888336067825
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-01",
+      "net_twd": -22239.63603601698,
+      "sessions": 18,
+      "sharpe": -1.0386372482930042
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-02",
+      "net_twd": -4374.4413979703095,
+      "sessions": 12,
+      "sharpe": -0.45844105134972524
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.6688187080468704
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-04",
+      "net_twd": 63185.05205949326,
+      "sessions": 19,
+      "sharpe": 6.039711346558103
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-05",
+      "net_twd": 69222.21799132437,
+      "sessions": 19,
+      "sharpe": 7.24509185439278
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-06",
+      "net_twd": 125441.39626256214,
+      "sessions": 21,
+      "sharpe": 6.281668575206635
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.334488833109711
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_skipopen_raw_new",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.096029812932661
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-02",
+      "net_twd": 0.0,
+      "sessions": 12,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-03",
+      "net_twd": -11679.33506298787,
+      "sessions": 21,
+      "sharpe": -1.89953774547095
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-04",
+      "net_twd": 53453.99341742834,
+      "sessions": 19,
+      "sharpe": 5.353096610290482
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-05",
+      "net_twd": 26943.265440396266,
+      "sessions": 19,
+      "sharpe": 5.279826583634674
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-06",
+      "net_twd": 74829.26669395948,
+      "sessions": 21,
+      "sharpe": 7.541247573135921
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-07",
+      "net_twd": 26466.105672165286,
+      "sessions": 21,
+      "sharpe": 6.203842188784498
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_1560",
+      "month": "2026-08",
+      "net_twd": 14203.997469985858,
+      "sessions": 17,
+      "sharpe": 3.257433177640631
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-02",
+      "net_twd": -10416.764300297946,
+      "sessions": 12,
+      "sharpe": -1.3983430515625956
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.668908401837347
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-04",
+      "net_twd": 43309.381975206314,
+      "sessions": 19,
+      "sharpe": 5.297382920439064
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-05",
+      "net_twd": 17905.277518846327,
+      "sessions": 19,
+      "sharpe": 3.4649154134181988
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-06",
+      "net_twd": 67994.3858677072,
+      "sessions": 21,
+      "sharpe": 7.254002122493258
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-07",
+      "net_twd": 41850.46373753459,
+      "sessions": 21,
+      "sharpe": 6.006699383046991
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_195",
+      "month": "2026-08",
+      "net_twd": 65750.24884793488,
+      "sessions": 17,
+      "sharpe": 7.932506580267189
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-02",
+      "net_twd": 0.0,
+      "sessions": 12,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-03",
+      "net_twd": -11180.023470245302,
+      "sessions": 21,
+      "sharpe": -1.8101206820269808
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-04",
+      "net_twd": 46609.51152150566,
+      "sessions": 19,
+      "sharpe": 4.923294731614979
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-05",
+      "net_twd": 0.0,
+      "sessions": 19,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-06",
+      "net_twd": 71774.35191132408,
+      "sessions": 21,
+      "sharpe": 7.976053407404261
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-07",
+      "net_twd": 20563.39553675847,
+      "sessions": 21,
+      "sharpe": 5.417161336310992
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_3120",
+      "month": "2026-08",
+      "net_twd": 2910.6970236185007,
+      "sessions": 17,
+      "sharpe": 0.6919217822653007
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-02",
+      "net_twd": -8929.052554875845,
+      "sessions": 12,
+      "sharpe": -1.153994876768379
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.6689165664547265
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-04",
+      "net_twd": 50524.52956860815,
+      "sessions": 19,
+      "sharpe": 6.138154783400924
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-05",
+      "net_twd": 29389.394416346448,
+      "sessions": 19,
+      "sharpe": 4.417249392924603
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-06",
+      "net_twd": 70724.64382945956,
+      "sessions": 21,
+      "sharpe": 7.01091801495389
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-07",
+      "net_twd": 52487.187220577616,
+      "sessions": 21,
+      "sharpe": 6.197837844811227
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_390",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.096526744907803
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-02",
+      "net_twd": -7863.313684609486,
+      "sessions": 12,
+      "sharpe": -1.0294152074246115
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-03",
+      "net_twd": -11679.33506298787,
+      "sessions": 21,
+      "sharpe": -1.8994759521217297
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-04",
+      "net_twd": 54480.83631800488,
+      "sessions": 19,
+      "sharpe": 5.861290813608804
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-05",
+      "net_twd": 23522.824160335353,
+      "sessions": 19,
+      "sharpe": 4.3290346202777625
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-06",
+      "net_twd": 70724.64382945956,
+      "sessions": 21,
+      "sharpe": 7.011030118051281
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-07",
+      "net_twd": 32153.90718802903,
+      "sessions": 21,
+      "sharpe": 6.310056822284635
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_780",
+      "month": "2026-08",
+      "net_twd": 45267.483876378275,
+      "sessions": 17,
+      "sharpe": 5.527924682788587
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-02",
+      "net_twd": -5165.562193025835,
+      "sessions": 12,
+      "sharpe": -0.674088345697451
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-03",
+      "net_twd": -11679.33506298787,
+      "sessions": 21,
+      "sharpe": -1.8994972073712433
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-04",
+      "net_twd": 55835.57291795453,
+      "sessions": 19,
+      "sharpe": 5.615139546749947
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-05",
+      "net_twd": 32402.161725754617,
+      "sessions": 19,
+      "sharpe": 6.027589918421024
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-06",
+      "net_twd": 71869.01342238951,
+      "sessions": 21,
+      "sharpe": 7.154991751976099
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-07",
+      "net_twd": 32153.90718802903,
+      "sessions": 21,
+      "sharpe": 6.3100642262470785
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_995",
+      "month": "2026-08",
+      "net_twd": 21677.92460900871,
+      "sessions": 17,
+      "sharpe": 3.9371580350490962
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-01",
+      "net_twd": 0.0,
+      "sessions": 18,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-02",
+      "net_twd": -5149.286391572561,
+      "sessions": 12,
+      "sharpe": -0.6565278239451044
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-03",
+      "net_twd": -13252.938480554381,
+      "sessions": 21,
+      "sharpe": -1.6999960064796398
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-04",
+      "net_twd": 50164.43982652109,
+      "sessions": 19,
+      "sharpe": 6.002816672955616
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-05",
+      "net_twd": 28123.343669319293,
+      "sessions": 19,
+      "sharpe": 6.305061002919048
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-06",
+      "net_twd": 55214.947369859554,
+      "sessions": 21,
+      "sharpe": 5.895287459606732
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-07",
+      "net_twd": 16697.86637987569,
+      "sessions": 21,
+      "sharpe": 3.320403515416271
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_span_old",
+      "month": "2026-08",
+      "net_twd": 79059.29317528801,
+      "sessions": 17,
+      "sharpe": 6.318945292781077
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_normalized_new",
+      "month": "2026-04",
+      "net_twd": 0.0,
+      "sessions": 1,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_normalized_new",
+      "month": "2026-05",
+      "net_twd": 61753.45811615791,
+      "sessions": 19,
+      "sharpe": 6.733672143357823
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_normalized_new",
+      "month": "2026-06",
+      "net_twd": 121645.75731246173,
+      "sessions": 21,
+      "sharpe": 6.1125776234266525
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_normalized_new",
+      "month": "2026-07",
+      "net_twd": 143858.1382644279,
+      "sessions": 21,
+      "sharpe": 10.915694329770588
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_normalized_new",
+      "month": "2026-08",
+      "net_twd": 74162.4248053669,
+      "sessions": 17,
+      "sharpe": 6.164265402846743
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_old",
+      "month": "2026-04",
+      "net_twd": -3103.4633940465283,
+      "sessions": 1,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_old",
+      "month": "2026-05",
+      "net_twd": 83370.76543400041,
+      "sessions": 19,
+      "sharpe": 7.576028444240229
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_old",
+      "month": "2026-06",
+      "net_twd": 100622.03658093093,
+      "sessions": 21,
+      "sharpe": 6.763215947062109
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_old",
+      "month": "2026-07",
+      "net_twd": 121789.54750006413,
+      "sessions": 21,
+      "sharpe": 9.758503443948582
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_old",
+      "month": "2026-08",
+      "net_twd": 79059.29317528848,
+      "sessions": 17,
+      "sharpe": 6.319070727932067
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_raw_new",
+      "month": "2026-04",
+      "net_twd": 0.0,
+      "sessions": 1,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_raw_new",
+      "month": "2026-05",
+      "net_twd": 69222.21799132437,
+      "sessions": 19,
+      "sharpe": 7.245215839506585
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_raw_new",
+      "month": "2026-06",
+      "net_twd": 125441.39626256214,
+      "sessions": 21,
+      "sharpe": 6.281069395256445
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_raw_new",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.33489505878044
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_raw_new",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.096057075249528
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_scaled_old",
+      "month": "2026-04",
+      "net_twd": -3177.244348444743,
+      "sessions": 1,
+      "sharpe": null
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_scaled_old",
+      "month": "2026-05",
+      "net_twd": 73122.83593133953,
+      "sessions": 19,
+      "sharpe": 6.295025999087873
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_scaled_old",
+      "month": "2026-06",
+      "net_twd": 60957.37041407358,
+      "sessions": 21,
+      "sharpe": 4.910322127115076
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_scaled_old",
+      "month": "2026-07",
+      "net_twd": 123205.4353106711,
+      "sessions": 21,
+      "sharpe": 9.53384965197108
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_test_scaled_old",
+      "month": "2026-08",
+      "net_twd": 44092.92909046868,
+      "sessions": 17,
+      "sharpe": 6.2402667660774185
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-01",
+      "net_twd": -22239.63603601698,
+      "sessions": 18,
+      "sharpe": -1.0386372482930042
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-02",
+      "net_twd": -4374.4413979703095,
+      "sessions": 12,
+      "sharpe": -0.45844105134972524
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.6688187080468704
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-04",
+      "net_twd": 63185.05205949326,
+      "sessions": 19,
+      "sharpe": 6.039711346558103
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-05",
+      "net_twd": 69222.21799132437,
+      "sessions": 19,
+      "sharpe": 7.24509185439278
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-06",
+      "net_twd": 125441.39626256214,
+      "sessions": 21,
+      "sharpe": 6.281668575206635
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.334488833109711
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_DD",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.096029812932661
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-01",
+      "net_twd": -7489.671904701972,
+      "sessions": 18,
+      "sharpe": -0.6215776677213862
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-02",
+      "net_twd": -594.6752346667927,
+      "sessions": 12,
+      "sharpe": -0.026714541866747345
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 21,
+      "sharpe": -1.6999649135563049
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-04",
+      "net_twd": 51624.20483564725,
+      "sessions": 19,
+      "sharpe": 4.319981776380759
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-05",
+      "net_twd": 83370.76543400064,
+      "sessions": 19,
+      "sharpe": 7.57582188464594
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-06",
+      "net_twd": 135287.46995873982,
+      "sessions": 21,
+      "sharpe": 8.927147811399163
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-07",
+      "net_twd": 102995.04859561147,
+      "sessions": 21,
+      "sharpe": 8.091243535364683
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_native_SS",
+      "month": "2026-08",
+      "net_twd": 79059.29317528848,
+      "sessions": 17,
+      "sharpe": 6.319103336415195
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_new",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 15,
+      "sharpe": -4.34658275830611
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_new",
+      "month": "2026-04",
+      "net_twd": 63185.05205949326,
+      "sessions": 19,
+      "sharpe": 6.03931022880088
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_new",
+      "month": "2026-05",
+      "net_twd": 69222.21799132437,
+      "sessions": 19,
+      "sharpe": 7.24479280925715
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_new",
+      "month": "2026-06",
+      "net_twd": 125441.3962625619,
+      "sessions": 21,
+      "sharpe": 6.283114483641572
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_new",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.33350694844672
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_new",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.095963844621763
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_old",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 15,
+      "sharpe": -1.9961232394550519
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_old",
+      "month": "2026-04",
+      "net_twd": 45315.02076592413,
+      "sessions": 19,
+      "sharpe": 3.810106535528669
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_old",
+      "month": "2026-05",
+      "net_twd": 83370.76543400041,
+      "sessions": 19,
+      "sharpe": 7.575811094099551
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_old",
+      "month": "2026-06",
+      "net_twd": 100622.03658093093,
+      "sessions": 21,
+      "sharpe": 6.764332399743851
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_old",
+      "month": "2026-07",
+      "net_twd": 121789.54750006413,
+      "sessions": 21,
+      "sharpe": 9.757122738702003
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_overlap_old",
+      "month": "2026-08",
+      "net_twd": 79059.29317528848,
+      "sessions": 17,
+      "sharpe": 6.319094153162498
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-01",
+      "net_twd": -22239.63603601698,
+      "sessions": 18,
+      "sharpe": -1.0386372482930042
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-02",
+      "net_twd": -4374.4413979703095,
+      "sessions": 12,
+      "sharpe": -0.45844105134972524
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.6688187080468704
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-04",
+      "net_twd": 63185.05205949326,
+      "sessions": 19,
+      "sharpe": 6.039711346558103
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-05",
+      "net_twd": 69222.21799132437,
+      "sessions": 19,
+      "sharpe": 7.24509185439278
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-06",
+      "net_twd": 125441.39626256214,
+      "sessions": 21,
+      "sharpe": 6.281668575206635
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-07",
+      "net_twd": 146753.41772579448,
+      "sessions": 21,
+      "sharpe": 11.334488833109711
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DD",
+      "month": "2026-08",
+      "net_twd": 60373.36931772856,
+      "sessions": 17,
+      "sharpe": 7.096029812932661
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-01",
+      "net_twd": -22172.79924481362,
+      "sessions": 18,
+      "sharpe": -1.035397459606119
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-02",
+      "net_twd": -3746.883716840064,
+      "sessions": 12,
+      "sharpe": -0.3819822763443652
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-03",
+      "net_twd": -25735.333572601434,
+      "sessions": 21,
+      "sharpe": -3.6688225837204174
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-04",
+      "net_twd": 66401.49005860928,
+      "sessions": 19,
+      "sharpe": 6.392483657334424
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-05",
+      "net_twd": 62252.56169433636,
+      "sessions": 19,
+      "sharpe": 7.030188324051105
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-06",
+      "net_twd": 156852.4989051069,
+      "sessions": 21,
+      "sharpe": 7.106232488019198
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-07",
+      "net_twd": 147638.56868528528,
+      "sessions": 21,
+      "sharpe": 11.76294853170651
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_DS",
+      "month": "2026-08",
+      "net_twd": 59687.33698291471,
+      "sessions": 17,
+      "sharpe": 6.974072450665512
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-01",
+      "net_twd": -7216.985144446138,
+      "sessions": 18,
+      "sharpe": -0.5965156820637729
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-02",
+      "net_twd": -1243.263013595948,
+      "sessions": 12,
+      "sharpe": -0.10343402866177351
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 21,
+      "sharpe": -1.6999609247498677
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-04",
+      "net_twd": 42968.3480155142,
+      "sessions": 19,
+      "sharpe": 3.5969575506225975
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-05",
+      "net_twd": 86736.65894568828,
+      "sessions": 19,
+      "sharpe": 7.718748687700692
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-06",
+      "net_twd": 70176.0452252361,
+      "sessions": 21,
+      "sharpe": 5.438866307457255
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-07",
+      "net_twd": 127449.76429375634,
+      "sessions": 21,
+      "sharpe": 9.632449334288658
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SD",
+      "month": "2026-08",
+      "net_twd": 86020.29306296958,
+      "sessions": 17,
+      "sharpe": 6.840625401732914
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-01",
+      "net_twd": -7489.671904701972,
+      "sessions": 18,
+      "sharpe": -0.6215776677213862
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-02",
+      "net_twd": -594.6752346667927,
+      "sessions": 12,
+      "sharpe": -0.026714541866747345
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-03",
+      "net_twd": -13252.938480554614,
+      "sessions": 21,
+      "sharpe": -1.6999649135563049
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-04",
+      "net_twd": 45315.02076592413,
+      "sessions": 19,
+      "sharpe": 3.8101718897670014
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-05",
+      "net_twd": 83370.76543400041,
+      "sessions": 19,
+      "sharpe": 7.575860389732695
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-06",
+      "net_twd": 100622.03658093093,
+      "sessions": 21,
+      "sharpe": 6.764079072702439
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-07",
+      "net_twd": 121789.5475000646,
+      "sessions": 21,
+      "sharpe": 9.757436440061637
+    },
+    {
+      "pair": "ccf_umc",
+      "run": "ccf_umc_primary_SS",
+      "month": "2026-08",
+      "net_twd": 79059.29317528801,
+      "sessions": 17,
+      "sharpe": 6.3190888336067825
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_DD",
+      "month": "2026-03",
+      "net_twd": 15691.426313276868,
+      "sessions": 29,
+      "sharpe": 1.4548578191526231
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_DD",
+      "month": "2026-04",
+      "net_twd": 62717.7630695852,
+      "sessions": 40,
+      "sharpe": 3.649956937898593
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_DD",
+      "month": "2026-05",
+      "net_twd": 60930.00800935435,
+      "sessions": 40,
+      "sharpe": 4.689193009068237
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_DD",
+      "month": "2026-06",
+      "net_twd": 103928.43157445826,
+      "sessions": 41,
+      "sharpe": 4.833192896787421
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_DD",
+      "month": "2026-07",
+      "net_twd": 73714.05238318536,
+      "sessions": 35,
+      "sharpe": 5.840280781282232
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_DD",
+      "month": "2026-08",
+      "net_twd": 27358.59189698007,
+      "sessions": 41,
+      "sharpe": 2.6665647652564055
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_SS",
+      "month": "2026-03",
+      "net_twd": 43050.05398112442,
+      "sessions": 29,
+      "sharpe": 3.90210078308645
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_SS",
+      "month": "2026-04",
+      "net_twd": 23530.333719910355,
+      "sessions": 40,
+      "sharpe": 1.2251144411526609
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_SS",
+      "month": "2026-05",
+      "net_twd": 62472.439616800984,
+      "sessions": 40,
+      "sharpe": 3.831079951845254
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_SS",
+      "month": "2026-06",
+      "net_twd": 88719.90734340902,
+      "sessions": 41,
+      "sharpe": 3.7884736769585783
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_SS",
+      "month": "2026-07",
+      "net_twd": 49395.85830640234,
+      "sessions": 35,
+      "sharpe": 3.2957772965004
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_native_SS",
+      "month": "2026-08",
+      "net_twd": 10241.610557062551,
+      "sessions": 41,
+      "sharpe": 0.9966762842567527
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_new",
+      "month": "2026-03",
+      "net_twd": 15691.426313276868,
+      "sessions": 29,
+      "sharpe": 1.4548578191526231
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_new",
+      "month": "2026-04",
+      "net_twd": 62717.7630695852,
+      "sessions": 40,
+      "sharpe": 3.649956937898593
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_new",
+      "month": "2026-05",
+      "net_twd": 60930.00800935435,
+      "sessions": 40,
+      "sharpe": 4.689193009068237
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_new",
+      "month": "2026-06",
+      "net_twd": 103928.43157445826,
+      "sessions": 41,
+      "sharpe": 4.833192896787421
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_new",
+      "month": "2026-07",
+      "net_twd": 73714.05238318536,
+      "sessions": 35,
+      "sharpe": 5.840280781282232
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_new",
+      "month": "2026-08",
+      "net_twd": 21978.826149377972,
+      "sessions": 34,
+      "sharpe": 2.4067857308939424
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_old",
+      "month": "2026-03",
+      "net_twd": 36196.44918590668,
+      "sessions": 29,
+      "sharpe": 3.2874442179693353
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_old",
+      "month": "2026-04",
+      "net_twd": 18429.536505463533,
+      "sessions": 40,
+      "sharpe": 0.9688547615736383
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_old",
+      "month": "2026-05",
+      "net_twd": 62472.439616800984,
+      "sessions": 40,
+      "sharpe": 3.831097352943746
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_old",
+      "month": "2026-06",
+      "net_twd": 88719.90734340902,
+      "sessions": 41,
+      "sharpe": 3.7885193116286295
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_old",
+      "month": "2026-07",
+      "net_twd": 49395.85830640234,
+      "sessions": 35,
+      "sharpe": 3.2958361163630587
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_overlap_old",
+      "month": "2026-08",
+      "net_twd": 263.51437236974016,
+      "sessions": 34,
+      "sharpe": 0.04427382874930132
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DD",
+      "month": "2026-03",
+      "net_twd": 15691.426313276868,
+      "sessions": 29,
+      "sharpe": 1.4548578191526231
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DD",
+      "month": "2026-04",
+      "net_twd": 62717.7630695852,
+      "sessions": 40,
+      "sharpe": 3.649956937898593
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DD",
+      "month": "2026-05",
+      "net_twd": 60930.00800935435,
+      "sessions": 40,
+      "sharpe": 4.689193009068237
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DD",
+      "month": "2026-06",
+      "net_twd": 103928.43157445826,
+      "sessions": 41,
+      "sharpe": 4.833192896787421
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DD",
+      "month": "2026-07",
+      "net_twd": 73714.05238318536,
+      "sessions": 35,
+      "sharpe": 5.840280781282232
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DD",
+      "month": "2026-08",
+      "net_twd": 27358.59189698007,
+      "sessions": 41,
+      "sharpe": 2.6665647652564055
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DS",
+      "month": "2026-03",
+      "net_twd": 15300.693768853555,
+      "sessions": 29,
+      "sharpe": 1.4251746201524431
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DS",
+      "month": "2026-04",
+      "net_twd": 64788.28397271037,
+      "sessions": 40,
+      "sharpe": 3.7069935952442576
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DS",
+      "month": "2026-05",
+      "net_twd": 60930.00800935435,
+      "sessions": 40,
+      "sharpe": 4.6891883226102244
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DS",
+      "month": "2026-06",
+      "net_twd": 109535.51878384873,
+      "sessions": 41,
+      "sharpe": 5.029742748521844
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DS",
+      "month": "2026-07",
+      "net_twd": 73003.41955189034,
+      "sessions": 35,
+      "sharpe": 5.76603211043092
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_DS",
+      "month": "2026-08",
+      "net_twd": 25863.0746745714,
+      "sessions": 41,
+      "sharpe": 2.5670602054908795
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SD",
+      "month": "2026-03",
+      "net_twd": 42945.27546100994,
+      "sessions": 29,
+      "sharpe": 3.7383932050256634
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SD",
+      "month": "2026-04",
+      "net_twd": 16760.371713529574,
+      "sessions": 40,
+      "sharpe": 0.8917242896559422
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SD",
+      "month": "2026-05",
+      "net_twd": 62472.43961680122,
+      "sessions": 40,
+      "sharpe": 3.8310899345349254
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SD",
+      "month": "2026-06",
+      "net_twd": 85204.71862082882,
+      "sessions": 41,
+      "sharpe": 3.6942720129710347
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SD",
+      "month": "2026-07",
+      "net_twd": 50062.902321674395,
+      "sessions": 35,
+      "sharpe": 3.3476295341903524
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SD",
+      "month": "2026-08",
+      "net_twd": 13002.694456845988,
+      "sessions": 41,
+      "sharpe": 1.2401090486734194
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SS",
+      "month": "2026-03",
+      "net_twd": 36196.44918590668,
+      "sessions": 29,
+      "sharpe": 3.2874442179693353
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SS",
+      "month": "2026-04",
+      "net_twd": 18429.536505463533,
+      "sessions": 40,
+      "sharpe": 0.9688547615736383
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SS",
+      "month": "2026-05",
+      "net_twd": 62472.439616800984,
+      "sessions": 40,
+      "sharpe": 3.831097352943746
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SS",
+      "month": "2026-06",
+      "net_twd": 88719.90734340902,
+      "sessions": 41,
+      "sharpe": 3.7885193116286295
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SS",
+      "month": "2026-07",
+      "net_twd": 49395.85830640234,
+      "sessions": 35,
+      "sharpe": 3.2958361163630587
+    },
+    {
+      "pair": "qff_tsm",
+      "run": "qff_tsm_primary_SS",
+      "month": "2026-08",
+      "net_twd": 10241.610557063017,
+      "sessions": 41,
+      "sharpe": 0.9967512577433164
+    }
+  ],
+  "attribution": [
+    {
+      "pair": "ccf_umc",
+      "total_change": 3806.6645140294568,
+      "entry_effect": 26673.090700729517,
+      "exit_effect": -22866.42618670006,
+      "interaction": -11369.942509966553
+    },
+    {
+      "pair": "qff_tsm",
+      "total_change": 78884.47173179488,
+      "entry_effect": 78928.53415116685,
+      "exit_effect": -44.06241937197046,
+      "interaction": -10073.326190032996
+    }
+  ],
+  "entry_cohorts": [
+    {
+      "pair": "ccf_umc",
+      "cohort": "left_only",
+      "trades": 27,
+      "old_net": 277173.3097617597,
+      "new_net": 0.0,
+      "delta": -277173.3097617597
+    },
+    {
+      "pair": "ccf_umc",
+      "cohort": "right_only",
+      "trades": 31,
+      "old_net": 0.0,
+      "new_net": 288018.0165332233,
+      "delta": 288018.0165332233
+    },
+    {
+      "pair": "ccf_umc",
+      "cohort": "both",
+      "trades": 13,
+      "old_net": 131646.06807452487,
+      "new_net": 124608.02581709073,
+      "delta": -7038.0422574341355
+    },
+    {
+      "pair": "qff_tsm",
+      "cohort": "left_only",
+      "trades": 39,
+      "old_net": 124518.68794088475,
+      "new_net": 0.0,
+      "delta": -124518.68794088475
+    },
+    {
+      "pair": "qff_tsm",
+      "cohort": "right_only",
+      "trades": 30,
+      "old_net": 0.0,
+      "new_net": 204330.41283845663,
+      "delta": 204330.41283845663
+    },
+    {
+      "pair": "qff_tsm",
+      "cohort": "both",
+      "trades": 19,
+      "old_net": 140937.11357416058,
+      "new_net": 140009.86040838365,
+      "delta": -927.2531657769287
+    }
+  ],
+  "state_groups": [
+    {
+      "pair": "ccf_umc",
+      "group": "r<=1",
+      "trades": 20,
+      "mean_net": 11541.793026779906,
+      "median_net": 12631.152416387558,
+      "sum_net": 230835.8605355981,
+      "win_rate": 0.85
+    },
+    {
+      "pair": "ccf_umc",
+      "group": "1<r<=1.5",
+      "trades": 19,
+      "mean_net": 8680.574576846513,
+      "median_net": 5823.680161383456,
+      "sum_net": 164930.91696008373,
+      "win_rate": 0.7368421052631579
+    },
+    {
+      "pair": "ccf_umc",
+      "group": "r>1.5",
+      "trades": 1,
+      "mean_net": 13052.600340602745,
+      "median_net": 13052.600340602745,
+      "sum_net": 13052.600340602745,
+      "win_rate": 1.0
+    },
+    {
+      "pair": "qff_tsm",
+      "group": "r<=1",
+      "trades": 9,
+      "mean_net": 2788.380252133009,
+      "median_net": 5537.860600030483,
+      "sum_net": 25095.42226919708,
+      "win_rate": 0.6666666666666666
+    },
+    {
+      "pair": "qff_tsm",
+      "group": "1<r<=1.5",
+      "trades": 44,
+      "mean_net": 5605.371149051251,
+      "median_net": 7036.572924092203,
+      "sum_net": 246636.33055825505,
+      "win_rate": 0.8181818181818182
+    },
+    {
+      "pair": "qff_tsm",
+      "group": "r>1.5",
+      "trades": 5,
+      "mean_net": -1255.19026248137,
+      "median_net": -3161.9721807861597,
+      "sum_net": -6275.95131240685,
+      "win_rate": 0.2
+    }
+  ],
+  "opening_diagnostics": [
+    {
+      "pair": "ccf_umc",
+      "open15_bar_share": 0.03844773670989901,
+      "open15_increment_energy_share": 0.21448537859963765,
+      "open15_deviation_energy_share": 0.05135435049687376,
+      "sigma_absdev_pearson": 0.7367060669341056,
+      "sigma_ratio_median": 1.1148015963344815
+    },
+    {
+      "pair": "qff_tsm",
+      "open15_bar_share": 0.02977529188586627,
+      "open15_increment_energy_share": 0.0762184582755126,
+      "open15_deviation_energy_share": 0.029179105960305006,
+      "sigma_absdev_pearson": 0.6299068918712765,
+      "sigma_ratio_median": 1.2325902382740879
+    }
+  ],
+  "uncertainty": [
+    {
+      "pair": "ccf_umc",
+      "weeks": 33,
+      "draws": 5000,
+      "delta_sharpe": -0.5351471503094731,
+      "P_delta_positive": 0.1984,
+      "p05": -1.44299926881054,
+      "p95": 0.5117332190198777
+    },
+    {
+      "pair": "qff_tsm",
+      "weeks": 26,
+      "draws": 5000,
+      "delta_sharpe": 1.1839806934218107,
+      "P_delta_positive": 0.953,
+      "p05": 0.019783155661519614,
+      "p95": 2.4764279405349865
+    }
+  ],
+  "leave_month_out": [
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-01",
+      "delta_sharpe": 0.10514468563441337,
+      "delta_net": 18556.628645344405
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-02",
+      "delta_sharpe": -0.6129124549246345,
+      "delta_net": 7586.430677332915
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-03",
+      "delta_sharpe": -0.5218258206882647,
+      "delta_net": 16289.059606076218
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-04",
+      "delta_sharpe": -0.8586618457201558,
+      "delta_net": -14063.366779539734
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-05",
+      "delta_sharpe": -0.41597562110853925,
+      "delta_net": 17955.211956705432
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-06",
+      "delta_sharpe": -0.6113229425107218,
+      "delta_net": -21012.695167601807
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-07",
+      "delta_sharpe": -0.6943001155198179,
+      "delta_net": -21157.205711700488
+    },
+    {
+      "pair": "ccf_umc",
+      "omitted_month": "2026-08",
+      "delta_sharpe": -0.46975096745052847,
+      "delta_net": 22492.58837158885
+    },
+    {
+      "pair": "qff_tsm",
+      "omitted_month": "2026-03",
+      "delta_sharpe": 1.6377005007538301,
+      "delta_net": 99389.49460442434
+    },
+    {
+      "pair": "qff_tsm",
+      "omitted_month": "2026-04",
+      "delta_sharpe": 0.7887092661807324,
+      "delta_net": 34596.24516767287
+    },
+    {
+      "pair": "qff_tsm",
+      "omitted_month": "2026-05",
+      "delta_sharpe": 1.278690773669259,
+      "delta_net": 80426.90333924117
+    },
+    {
+      "pair": "qff_tsm",
+      "omitted_month": "2026-06",
+      "delta_sharpe": 1.2477802519622863,
+      "delta_net": 63675.9475007453
+    },
+    {
+      "pair": "qff_tsm",
+      "omitted_month": "2026-07",
+      "delta_sharpe": 0.9846919778220236,
+      "delta_net": 54566.27765501151
+    },
+    {
+      "pair": "qff_tsm",
+      "omitted_month": "2026-08",
+      "delta_sharpe": 1.1547841860157466,
+      "delta_net": 61767.49039187748
+    }
+  ]
+}

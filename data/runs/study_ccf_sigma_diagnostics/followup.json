@@ -1,0 +1,27 @@
+{
+  "post_result_followup": true,
+  "january_case": {
+    "entry": "2026-01-17 04:50:00+08:00",
+    "exit": "2026-01-22 22:57:00+08:00",
+    "side": "long ADR / short CCF",
+    "entry_signal_sigma_old": 0.7908758770748818,
+    "entry_signal_sigma_new": 0.5283053674571083,
+    "old_executable_z_long": -1.3696997319074369,
+    "new_executable_z_long": -2.0504476076319094,
+    "final_net_twd": -7125.702214603607,
+    "lowest_mark_twd": -60201.641058171466,
+    "lowest_mark_timestamp": "2026-01-21 01:16:00+08:00",
+    "lowest_tw_pnl": -211199.99999999994,
+    "lowest_adr_fx_pnl": 156730.1753798317,
+    "mark_loss_pct_capital": -0.030100820529085734,
+    "entry_cost_twd": 5731.81643800322
+  },
+  "candidate_mid_gate_disagreement": 14,
+  "january_variance_increase_share": 0.8627528606398249,
+  "checks": [
+    "session-variance attribution reconciles exactly",
+    "skip-open EWMA matches independent loop",
+    "skip-open prefix invariance",
+    "January terminal trade PnL independently rederived"
+  ]
+}

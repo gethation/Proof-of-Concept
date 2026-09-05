@@ -1,0 +1,2046 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "CCF/UMC 新 sigma 退步的原因",
+    "generatedAt": "2026-09-05T09:55:15.693769+00:00",
+    "blocks": [
+      {
+        "id": "title",
+        "type": "markdown",
+        "body": "# CCF/UMC 新 sigma 退步的原因"
+      },
+      {
+        "id": "summary",
+        "type": "markdown",
+        "body": "## 研究結果\n\n**新版主要改變了承擔風險的時點，並沒有讓 CCF 的均值回歸普遍消失。** 對齊可交易時間後，新版淨利略增，Sharpe 仍下降：進場端增加波動，出場端侵蝕收益；1 月的少數行情對總結論影響很大。\n\n原先『開盤跳動使 sigma 失真』的說法，未被直接介入實驗支持。現有資料也不足以證明這個估計器永久不適合 CCF。這份研究解釋已發生的回測差異，不採用新交易規則。"
+      },
+      {
+        "id": "definitions",
+        "type": "markdown",
+        "body": "## 先把比較定義固定\n\nCCF 使用 2026 年 1 月 6 日至 8 月 26 日的 57,718 根分鐘 bars、148 個美股正常交易時段。均值固定 SMA 1560，進場門檻 1.5、出場 0.5。**舊 sigma 是 spread 的 rolling sample std；新 sigma 是 spread 減各時點 rolling mean 的 EWMA RMS，span=390（CCF 一個交易日）。** 原 QFF 的 995 也另列敏感度，沒有重選門檻。\n\n以下主要對照使用兩種估計器都允許進場的時間。Sharpe 以 session 報酬乘 √252，包含第一個 session；因此比既有引擎省略第一期的數字略低。每組資金固定 200 萬 TWD，淨利均扣交易費、稅與跨簿成本。"
+      },
+      {
+        "id": "native_note",
+        "type": "markdown",
+        "body": "## 原始退步包含可交易時間的差異\n\n原引擎口徑可重現舊版 Sharpe **4.48**、新版 **3.75**，淨利 **431.0k→412.6k**。但 residual EWMA 的計算範圍較長，也使資料長缺口後的進場禁用期延長。只把舊版套上共同時間限制，其淨利就降至 **408.8k**。\n\n所以原始淨利少 18.4k，包含約 22.2k 的時間限制效果。把兩者放到同一組允許進場的 bars 後，新版反而多 3.8k；仍然存在的是風險調整後表現下降。",
+        "sourceId": "runs"
+      },
+      {
+        "id": "native_table",
+        "type": "table",
+        "tableId": "native"
+      },
+      {
+        "id": "intervention_note",
+        "type": "markdown",
+        "body": "## 進場增加波動，出場侵蝕收益\n\n四組交叉對照讓進場與出場各自選用新舊 sigma，其餘成交、費用、部位管理均使用原引擎。同一有效時間內，只換進場，淨利由 **408.8k 增至 441.2k**，Sharpe 卻由 **4.27 降至 3.89**；只換出場，淨利降至 **391.6k**。\n\n下面比較四組 Sharpe。這能辨認回測規則的介入效果，尚不能識別真實市場的根本因果。",
+        "sourceId": "runs"
+      },
+      {
+        "id": "intervention_chart",
+        "type": "chart",
+        "chartId": "interventions"
+      },
+      {
+        "id": "risk_note",
+        "type": "markdown",
+        "body": "新進場／舊出場的每 session 波動由 **47.1 升至 55.6 bps**，平均報酬只由 **12.68 升至 13.63 bps**；風險增加快於收益。完整新版的波動為 **54.5 bps**，平均報酬 **12.83 bps**。",
+        "sourceId": "risk"
+      },
+      {
+        "id": "intervention_table",
+        "type": "table",
+        "tableId": "interventions"
+      },
+      {
+        "id": "january_note",
+        "type": "markdown",
+        "body": "## 1 月的一筆新增持倉揭露差異\n\n1 月 17 日 04:50，新版開出 long ADR／short CCF。進場訊號時 sigma 由舊版 **0.791** 降至新版 **0.528**，扣簿寬後的 z 由 **−1.37** 變 **−2.05**，因而跨過 −1.5 進場門檻。舊版在那一刻不會進場。\n\n這筆交易最後虧 **7.1k TWD**，途中扣進場費後一度虧 **60.2k**。圖中是同一持倉的逐分鐘帳面損益，會顯示為何只看最終交易淨利無法解釋 Sharpe 與回撤。這個案例是第一輪後才挑出的診斷例子。"
+      },
+      {
+        "id": "january_chart",
+        "type": "chart",
+        "chartId": "january"
+      },
+      {
+        "id": "variance_note",
+        "type": "markdown",
+        "body": "## 退步集中在少數時段\n\n將每 session 報酬相對各版全期均值的平方差按月加總，1 月貢獻兩版變異增加量約 **86%**。圖中的負值代表該月份抵銷其他月份的風險增加，所有月份合計為 100%。這是同一樣本的風險帳務分解，不是 1 月行情會重現的機率。",
+        "sourceId": "variance"
+      },
+      {
+        "id": "variance_chart",
+        "type": "chart",
+        "chartId": "variance"
+      },
+      {
+        "id": "period_note",
+        "type": "markdown",
+        "body": "刪去 1 月 session 後，新版相對 Sharpe 由 **−0.54** 反轉為 **+0.11**。另一個預先列出的對照：兩個 pair 都從共同的 3 月資料開始、以空倉起跑，CCF 新版差距也小幅轉正。這削弱『CCF 的市場結構必然使新版失效』的強說法；也不構成刪去 1 月或改起跑日的交易建議。"
+      },
+      {
+        "id": "hypotheses_note",
+        "type": "markdown",
+        "body": "## 多個直覺解釋沒有通過驗證\n\n保留完整價格與交易時鐘，只略過每個 session 前 15 根對 EWMA 的更新，Sharpe 僅提高約 0.04。開盤確實集中價格跳動，但不代表它主導 residual 平方值或本次退步。\n\nsigma 整體尺度校準也沒有改善後段結果。較長 span 的研究則與額外禁用時段纏在一起：最大共同計算範圍使舊版只剩 23 筆交易；在這些時段內，短 span 390 也能勝出。不能只挑一個較長 span 宣稱問題解決。\n\n直接沿用 QFF 的 span=995，在該 span 與舊版共同允許進場的時段，舊版為 36 筆、淨利 394.8k、Sharpe 4.35；新版為 27 筆、313.6k、4.04。因此直接搬 995 也未修復落差。",
+        "sourceId": "hypotheses"
+      },
+      {
+        "id": "hypothesis_table",
+        "type": "table",
+        "tableId": "hypotheses"
+      },
+      {
+        "id": "cost_note",
+        "type": "markdown",
+        "body": "## 簿寬與選擇交易的時點存在交互作用\n\n在相同市場路徑上，同時縮放可成交門檻及每筆跨簿費用：0.5 倍簿寬下，新版 Sharpe 比舊版高 **0.38**；實測模型的 1 倍為 **−0.54**；1.5 倍為 **−0.63**。因此成本與交易選擇的交互作用確實會改變結論。\n\n這三個值是事前列出的反事實成本情境，並不表示實盤可以取得半價簿寬，也未隔離真實價位與其他市場特徵的關係。",
+        "sourceId": "runs"
+      },
+      {
+        "id": "cost_table",
+        "type": "table",
+        "tableId": "costs"
+      },
+      {
+        "id": "methods",
+        "type": "markdown",
+        "body": "## 實驗設計與核對\n\n假設先保存於獨立提交 e1027ce，之後執行 38 組固定規則回測。主要介入是 2×2 進場／出場 sigma；淨利分解採兩種介入順序的平均：CCF 進場效果 +26.7k、出場效果 −22.9k，精確加總為 +3.8k。這些是模型內的效果分攤，不能把它們當成獨立市場收益來源。\n\n兩種同進同出的研究路徑與原引擎交易、分鐘 equity 完全相等；全部回測逐筆重算成交成本與淨利、核对帳本恆等式。原始 bars 的 spread／FX 已知時間驗證、18 個引擎自測均通過。另檢查重新計算的歷史前綴不受未來資料影響，以及開盤略過 EWMA 與獨立迴圈相符。"
+      },
+      {
+        "id": "uncertainty_note",
+        "type": "markdown",
+        "body": "## 樣本支持診斷，尚不足以判定永久失效\n\nCCF 的 33 個日曆週以成對區塊重抽樣 5,000 次，Sharpe 差的第 5–95 百分位約 **[−1.44, +0.51]**；新版較好的比例約 **20%**。這是重抽樣分布，不能解讀為未來獲利機率。\n\n兩版共享同一段已被多次研究的歷史。後段切分只保證本次尺度校準沒看測試段，並非全新的研究外樣本。CCF 約 51% bars 的台灣腿價格由前值補齊；成本是模型化簿寬，未有完整同期 bid/ask 來重演成交。診斷的可信範圍是既有回測引擎與這份資料。",
+        "sourceId": "uncertainty"
+      },
+      {
+        "id": "next",
+        "type": "markdown",
+        "body": "## 下一步應驗證新增持倉的風險\n\n維持原已凍結設定，另行記錄新舊 sigma 對進場選擇、持有途中最大不利變動與出場收益的差異。之後用新增月份及更完整的可成交報價驗證，尤其追蹤 sigma 收縮而提前進場的案例。\n\n仍待回答：一月的風險集中會否在其他低價／寬簿行情重複？出場尺度能否在新資料中持續改善？更長 span 的改善是否能在固定進場資格後保留？本次沒有從這些問題採用新濾網或重新選參。"
+      }
+    ],
+    "charts": [
+      {
+        "id": "interventions",
+        "title": "進場與出場 sigma 的四組對照",
+        "type": "bar",
+        "dataset": "interventions",
+        "sourceId": "evidence_interventions",
+        "layout": "full",
+        "subtitle": "CCF／UMC，2026 年 1–8 月；共同進場資格；session Sharpe",
+        "showDescription": true,
+        "encodings": {
+          "x": {
+            "field": "設定",
+            "type": "nominal"
+          },
+          "y": {
+            "field": "sharpe",
+            "type": "quantitative",
+            "label": "Sharpe"
+          }
+        }
+      },
+      {
+        "id": "january",
+        "title": "1 月 17–22 日持倉損益路徑",
+        "type": "line",
+        "dataset": "january",
+        "sourceId": "evidence_january",
+        "layout": "full",
+        "subtitle": "TWD；已扣進場費；每 10 根分鐘 bars 取樣並保留最高、最低值",
+        "showDescription": true,
+        "encodings": {
+          "x": {
+            "field": "timestamp",
+            "type": "temporal"
+          },
+          "y": {
+            "field": "position_mtm_after_entry_cost",
+            "type": "quantitative",
+            "label": "TWD"
+          }
+        }
+      },
+      {
+        "id": "variance",
+        "title": "報酬變異增加量的月份貢獻",
+        "type": "bar",
+        "dataset": "variance",
+        "sourceId": "evidence_variance",
+        "layout": "full",
+        "subtitle": "新版減舊版；各月貢獻占全期增加量，負值表示抵銷",
+        "showDescription": true,
+        "encodings": {
+          "x": {
+            "field": "month",
+            "type": "ordinal"
+          },
+          "y": {
+            "field": "share_of_variance_increase",
+            "type": "quantitative",
+            "format": "percent",
+            "label": "貢獻比例"
+          }
+        }
+      }
+    ],
+    "tables": [
+      {
+        "id": "native",
+        "title": "原生時間限制的回測",
+        "dataset": "native",
+        "sourceId": "evidence_native",
+        "layout": "full",
+        "density": "spacious",
+        "defaultSort": {
+          "field": "order",
+          "direction": "asc"
+        },
+        "columns": [
+          {
+            "field": "order",
+            "label": "順序",
+            "format": "number"
+          },
+          {
+            "field": "設定",
+            "label": "設定",
+            "type": "text"
+          },
+          {
+            "field": "n_trades",
+            "label": "交易數",
+            "format": "number"
+          },
+          {
+            "field": "net_twd",
+            "label": "淨利 TWD",
+            "format": "number"
+          },
+          {
+            "field": "engine_sharpe",
+            "label": "既有引擎 Sharpe",
+            "format": "number"
+          }
+        ]
+      },
+      {
+        "id": "interventions",
+        "title": "共同進場資格的精確比較",
+        "dataset": "interventions",
+        "sourceId": "evidence_interventions",
+        "layout": "full",
+        "density": "spacious",
+        "defaultSort": {
+          "field": "order",
+          "direction": "asc"
+        },
+        "columns": [
+          {
+            "field": "order",
+            "label": "順序",
+            "format": "number"
+          },
+          {
+            "field": "設定",
+            "label": "設定",
+            "type": "text"
+          },
+          {
+            "field": "n_trades",
+            "label": "交易數",
+            "format": "number"
+          },
+          {
+            "field": "net_twd",
+            "label": "淨利 TWD",
+            "format": "number"
+          },
+          {
+            "field": "sharpe",
+            "label": "Sharpe",
+            "format": "number"
+          },
+          {
+            "field": "max_drawdown",
+            "label": "最大回撤",
+            "format": "percent"
+          },
+          {
+            "field": "mean_bps",
+            "label": "平均報酬 bps",
+            "format": "number"
+          },
+          {
+            "field": "std_bps",
+            "label": "報酬標準差 bps",
+            "format": "number"
+          }
+        ]
+      },
+      {
+        "id": "costs",
+        "title": "簿寬敏感度",
+        "dataset": "costs",
+        "sourceId": "evidence_costs",
+        "layout": "full",
+        "density": "spacious",
+        "defaultSort": {
+          "field": "book_scale",
+          "direction": "asc"
+        },
+        "columns": [
+          {
+            "field": "book_scale",
+            "label": "簿寬倍率",
+            "format": "number"
+          },
+          {
+            "field": "設定",
+            "label": "估計器",
+            "type": "text"
+          },
+          {
+            "field": "n_trades",
+            "label": "交易數",
+            "format": "number"
+          },
+          {
+            "field": "net_twd",
+            "label": "淨利 TWD",
+            "format": "number"
+          },
+          {
+            "field": "sharpe",
+            "label": "Sharpe",
+            "format": "number"
+          }
+        ]
+      },
+      {
+        "id": "hypotheses",
+        "title": "假設驗證結果",
+        "dataset": "hypotheses",
+        "sourceId": "evidence_hypotheses",
+        "layout": "full",
+        "density": "spacious",
+        "defaultSort": {
+          "field": "order",
+          "direction": "asc"
+        },
+        "columns": [
+          {
+            "field": "order",
+            "label": "順序",
+            "format": "number"
+          },
+          {
+            "field": "假設",
+            "label": "假設",
+            "type": "text"
+          },
+          {
+            "field": "判定",
+            "label": "判定",
+            "type": "text"
+          },
+          {
+            "field": "證據",
+            "label": "證據",
+            "type": "text"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "runs",
+        "label": "38 組固定規則回測",
+        "path": "data/runs/study_ccf_sigma_diagnostics/runs.csv",
+        "query": {
+          "engine": "Python",
+          "language": "python",
+          "executed_at": "2026-09-05T09:28:29.014930+00:00",
+          "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+          "tables_used": [
+            "data/runs/study_ccf_sigma_diagnostics/runs.csv",
+            "data/runs/study_ccf_sigma_diagnostics/risk_metrics.csv"
+          ],
+          "filters": [
+            "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+            "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+          ],
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "risk",
+        "label": "session 風險分解",
+        "path": "data/runs/study_ccf_sigma_diagnostics/risk_metrics.csv",
+        "query": {
+          "engine": "Python",
+          "language": "python",
+          "description": "由 scripts/research/ccf_sigma_followup.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+          "tables_used": [
+            "data/runs/study_ccf_sigma_diagnostics/risk_metrics.csv"
+          ],
+          "filters": [
+            "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+            "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+          ],
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "variance",
+        "label": "每月報酬變異貢獻",
+        "path": "data/runs/study_ccf_sigma_diagnostics/variance_by_month.csv",
+        "query": {
+          "engine": "Python",
+          "language": "python",
+          "description": "由 scripts/research/ccf_sigma_followup.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+          "tables_used": [
+            "data/runs/study_ccf_sigma_diagnostics/variance_by_month.csv"
+          ],
+          "filters": [
+            "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+            "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+          ],
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "january",
+        "label": "一月部位逐分鐘損益",
+        "path": "data/runs/study_ccf_sigma_diagnostics/january_position_path.csv",
+        "query": {
+          "engine": "Python",
+          "language": "python",
+          "description": "由 scripts/research/ccf_sigma_followup.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+          "tables_used": [
+            "data/runs/study_ccf_sigma_diagnostics/january_position_path.csv"
+          ],
+          "filters": [
+            "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+            "共同時間遮罩只限制進場，保留價格路徑及所有出場時機",
+            "Chart: deterministic every-10-observation sample plus endpoints and global extrema; 84 of 816 minute observations"
+          ],
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "uncertainty",
+        "label": "成對每週區塊重抽樣",
+        "path": "data/runs/study_ccf_sigma_diagnostics/uncertainty.csv",
+        "query": {
+          "engine": "Python",
+          "language": "python",
+          "executed_at": "2026-09-05T09:28:29.014930+00:00",
+          "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+          "tables_used": [
+            "data/runs/study_ccf_sigma_diagnostics/uncertainty.csv",
+            "data/runs/study_ccf_sigma_diagnostics/manifest.json"
+          ],
+          "filters": [
+            "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+            "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+          ],
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "hypotheses",
+        "label": "事前假設與完整結果",
+        "path": "data/runs/study_ccf_sigma_diagnostics/summary.json",
+        "query": {
+          "engine": "Python",
+          "language": "python",
+          "executed_at": "2026-09-05T09:28:29.014930+00:00",
+          "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+          "tables_used": [
+            "data/runs/study_ccf_sigma_diagnostics/summary.json",
+            "docs/ccf_sigma_diagnostics_plan.md",
+            "data/runs/study_ccf_sigma_diagnostics/followup.json",
+            "data/runs/study_ccf_sigma_diagnostics/variance_by_month.csv"
+          ],
+          "filters": [
+            "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+            "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+          ],
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_interventions",
+        "label": "可重跑的報告資料：interventions",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_interventions\" ORDER BY \"order\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_interventions"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_native",
+        "label": "可重跑的報告資料：native",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_native\" ORDER BY \"order\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_native"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_variance",
+        "label": "可重跑的報告資料：variance",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_variance\" ORDER BY \"month\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_variance"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_january",
+        "label": "可重跑的報告資料：january",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_january\" ORDER BY \"timestamp\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_january"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_costs",
+        "label": "可重跑的報告資料：costs",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_costs\" ORDER BY \"book_scale\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_costs"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_hypotheses",
+        "label": "可重跑的報告資料：hypotheses",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_hypotheses\" ORDER BY \"order\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_hypotheses"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      },
+      {
+        "id": "evidence_uncertainty",
+        "label": "可重跑的報告資料：uncertainty",
+        "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+        "query": {
+          "engine": "SQLite",
+          "language": "sql",
+          "sql": "SELECT * FROM \"report_uncertainty\" ORDER BY \"pair\" ASC",
+          "executed_at": "2026-09-05T09:55:15.693769+00:00",
+          "tables_used": [
+            "report_uncertainty"
+          ],
+          "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+          "metric_definitions": [
+            "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+            "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+            "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+          ]
+        }
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-09-05T09:55:15.693769+00:00",
+    "status": "ready",
+    "datasets": {
+      "interventions": [
+        {
+          "run": "ccf_umc_primary_SS",
+          "pair": "ccf_umc",
+          "n_trades": 40,
+          "net_twd": 408819.3778362846,
+          "gross_twd": 699268.303793588,
+          "costs_twd": 290448.9259573035,
+          "sharpe": 4.2748202607,
+          "engine_sharpe": 4.2903021217,
+          "max_drawdown": -0.0252799683,
+          "win_rate": 0.8,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "設定": "舊進場／舊出場",
+          "order": 0,
+          "mean": 0.0012684636,
+          "std": 0.0047104285,
+          "minimum": -0.0136543213,
+          "mean_bps": 12.6846358608,
+          "std_bps": 47.1042849693
+        },
+        {
+          "run": "ccf_umc_primary_DS",
+          "pair": "ccf_umc",
+          "n_trades": 44,
+          "net_twd": 441177.4397919974,
+          "gross_twd": 753436.4852931091,
+          "costs_twd": 312259.0455011119,
+          "sharpe": 3.8906669968,
+          "engine_sharpe": 3.9045910733,
+          "max_drawdown": -0.0332833811,
+          "win_rate": 0.8181818182,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "設定": "新進場／舊出場",
+          "order": 1,
+          "mean": 0.0013630833,
+          "std": 0.0055615854,
+          "minimum": -0.0249362377,
+          "mean_bps": 13.6308331591,
+          "std_bps": 55.6158541427
+        },
+        {
+          "run": "ccf_umc_primary_SD",
+          "pair": "ccf_umc",
+          "n_trades": 39,
+          "net_twd": 391637.9229045678,
+          "gross_twd": 676302.0591986717,
+          "costs_twd": 284664.136294104,
+          "sharpe": 4.1443045443,
+          "engine_sharpe": 4.1592515868,
+          "max_drawdown": -0.0260671785,
+          "win_rate": 0.7692307692,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "設定": "舊進場／新出場",
+          "order": 2,
+          "mean": 0.0012198621,
+          "std": 0.0046726078,
+          "minimum": -0.0136524631,
+          "mean_bps": 12.1986205579,
+          "std_bps": 46.7260781479
+        },
+        {
+          "run": "ccf_umc_primary_DD",
+          "pair": "ccf_umc",
+          "n_trades": 44,
+          "net_twd": 412626.042350314,
+          "gross_twd": 724897.6457121532,
+          "costs_twd": 312271.6033618391,
+          "sharpe": 3.7396731104,
+          "engine_sharpe": 3.7529980207,
+          "max_drawdown": -0.0332845094,
+          "win_rate": 0.7954545455,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "設定": "新進場／新出場",
+          "order": 3,
+          "mean": 0.0012828674,
+          "std": 0.0054456335,
+          "minimum": -0.0249370753,
+          "mean_bps": 12.8286743239,
+          "std_bps": 54.4563349407
+        }
+      ],
+      "native": [
+        {
+          "run": "ccf_umc_native_SS",
+          "pair": "ccf_umc",
+          "n_trades": 43,
+          "net_twd": 430999.4963793641,
+          "gross_twd": 741693.1253377139,
+          "costs_twd": 310693.6289583499,
+          "sharpe": 4.4669854149,
+          "engine_sharpe": 4.483265626,
+          "max_drawdown": -0.0223884949,
+          "win_rate": 0.8139534884,
+          "valid_bars": 42128,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "設定": "舊進場／舊出場",
+          "order": 0
+        },
+        {
+          "run": "ccf_umc_native_DD",
+          "pair": "ccf_umc",
+          "n_trades": 44,
+          "net_twd": 412626.042350314,
+          "gross_twd": 724897.6457121532,
+          "costs_twd": 312271.6033618391,
+          "sharpe": 3.7396731104,
+          "engine_sharpe": 3.7529980207,
+          "max_drawdown": -0.0332845094,
+          "win_rate": 0.7954545455,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "設定": "新進場／新出場",
+          "order": 1
+        }
+      ],
+      "variance": [
+        {
+          "month": "2026-01",
+          "old_centered_squares": 0.0004666878,
+          "new_centered_squares": 0.0014136607,
+          "difference": 0.0009469729,
+          "share_of_variance_increase": 0.8627528606
+        },
+        {
+          "month": "2026-02",
+          "old_centered_squares": 0.0003840984,
+          "new_centered_squares": 0.0004012648,
+          "difference": 1.71664e-05,
+          "share_of_variance_increase": 0.0156397043
+        },
+        {
+          "month": "2026-03",
+          "old_centered_squares": 0.0002242411,
+          "new_centered_squares": 0.0002207603,
+          "difference": -3.4808e-06,
+          "share_of_variance_increase": -0.0031712483
+        },
+        {
+          "month": "2026-04",
+          "old_centered_squares": 0.0004532862,
+          "new_centered_squares": 0.0003587691,
+          "difference": -9.45171e-05,
+          "share_of_variance_increase": -0.0861111035
+        },
+        {
+          "month": "2026-05",
+          "old_centered_squares": 0.0003749627,
+          "new_centered_squares": 0.0002818259,
+          "difference": -9.31368e-05,
+          "share_of_variance_increase": -0.0848535638
+        },
+        {
+          "month": "2026-06",
+          "old_centered_squares": 0.0005707557,
+          "new_centered_squares": 0.0010623995,
+          "difference": 0.0004916438,
+          "share_of_variance_increase": 0.4479189876
+        },
+        {
+          "month": "2026-07",
+          "old_centered_squares": 0.0003846601,
+          "new_centered_squares": 0.0004403444,
+          "difference": 5.56843e-05,
+          "share_of_variance_increase": 0.0507319806
+        },
+        {
+          "month": "2026-08",
+          "old_centered_squares": 0.0004029641,
+          "new_centered_squares": 0.0001802491,
+          "difference": -0.000222715,
+          "share_of_variance_increase": -0.2029076175
+        }
+      ],
+      "january": [
+        {
+          "timestamp": "2026-01-17 04:50:00+08:00",
+          "tw_close_filled": 58.9,
+          "overseas_close": 9.3,
+          "fx_close": 31.585,
+          "tw_mtm": 3200.0,
+          "adr_fx_mtm": -1522.7053140094,
+          "position_mtm_after_entry_cost": -4054.5217520126
+        },
+        {
+          "timestamp": "2026-01-20 22:31:00+08:00",
+          "tw_close_filled": 67.8,
+          "overseas_close": 10.735,
+          "fx_close": 31.62,
+          "tw_mtm": -139199.9999999999,
+          "adr_fx_mtm": 145357.0105665336,
+          "position_mtm_after_entry_cost": 425.1941285304
+        },
+        {
+          "timestamp": "2026-01-20 22:41:00+08:00",
+          "tw_close_filled": 68.1,
+          "overseas_close": 10.72,
+          "fx_close": 31.62,
+          "tw_mtm": -143999.9999999999,
+          "adr_fx_mtm": 143832.6179108747,
+          "position_mtm_after_entry_cost": -5899.1985271283
+        },
+        {
+          "timestamp": "2026-01-20 22:51:00+08:00",
+          "tw_close_filled": 68.2,
+          "overseas_close": 10.65,
+          "fx_close": 31.62,
+          "tw_mtm": -145600.0,
+          "adr_fx_mtm": 136718.7855178001,
+          "position_mtm_after_entry_cost": -14613.0309202031
+        },
+        {
+          "timestamp": "2026-01-20 23:01:00+08:00",
+          "tw_close_filled": 68.5,
+          "overseas_close": 10.715,
+          "fx_close": 31.658,
+          "tw_mtm": -150400.0,
+          "adr_fx_mtm": 144633.1249291014,
+          "position_mtm_after_entry_cost": -11498.6915089018
+        },
+        {
+          "timestamp": "2026-01-20 23:11:00+08:00",
+          "tw_close_filled": 68.5,
+          "overseas_close": 10.77,
+          "fx_close": 31.658,
+          "tw_mtm": -150400.0,
+          "adr_fx_mtm": 150229.2818932733,
+          "position_mtm_after_entry_cost": -5902.5345447299
+        },
+        {
+          "timestamp": "2026-01-20 23:21:00+08:00",
+          "tw_close_filled": 68.4,
+          "overseas_close": 10.74,
+          "fx_close": 31.658,
+          "tw_mtm": -148800.0000000001,
+          "adr_fx_mtm": 147176.8326400888,
+          "position_mtm_after_entry_cost": -7354.9837979145
+        },
+        {
+          "timestamp": "2026-01-20 23:31:00+08:00",
+          "tw_close_filled": 68.4,
+          "overseas_close": 10.73,
+          "fx_close": 31.658,
+          "tw_mtm": -148800.0000000001,
+          "adr_fx_mtm": 146159.349555694,
+          "position_mtm_after_entry_cost": -8372.4668823093
+        },
+        {
+          "timestamp": "2026-01-20 23:41:00+08:00",
+          "tw_close_filled": 69.5,
+          "overseas_close": 10.755,
+          "fx_close": 31.658,
+          "tw_mtm": -166400.0,
+          "adr_fx_mtm": 148703.0572666811,
+          "position_mtm_after_entry_cost": -23428.7591713221
+        },
+        {
+          "timestamp": "2026-01-20 23:51:00+08:00",
+          "tw_close_filled": 69.7,
+          "overseas_close": 10.855,
+          "fx_close": 31.658,
+          "tw_mtm": -169600.0,
+          "adr_fx_mtm": 158877.8881106297,
+          "position_mtm_after_entry_cost": -16453.9283273735
+        },
+        {
+          "timestamp": "2026-01-21 00:01:00+08:00",
+          "tw_close_filled": 70.2,
+          "overseas_close": 10.78,
+          "fx_close": 31.622,
+          "tw_mtm": -177600.0,
+          "adr_fx_mtm": 149999.4820305711,
+          "position_mtm_after_entry_cost": -33332.3344074322
+        },
+        {
+          "timestamp": "2026-01-21 00:11:00+08:00",
+          "tw_close_filled": 71.6,
+          "overseas_close": 10.91,
+          "fx_close": 31.622,
+          "tw_mtm": -199999.9999999999,
+          "adr_fx_mtm": 163211.7206821457,
+          "position_mtm_after_entry_cost": -42520.0957558574
+        },
+        {
+          "timestamp": "2026-01-21 00:21:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 10.875,
+          "fx_close": 31.622,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 159654.5795067218,
+          "position_mtm_after_entry_cost": -52477.2369312814
+        },
+        {
+          "timestamp": "2026-01-21 00:31:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 10.865,
+          "fx_close": 31.622,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 158638.2534566007,
+          "position_mtm_after_entry_cost": -53493.5629814025
+        },
+        {
+          "timestamp": "2026-01-21 00:41:00+08:00",
+          "tw_close_filled": 72.1,
+          "overseas_close": 10.855,
+          "fx_close": 31.622,
+          "tw_mtm": -207999.9999999999,
+          "adr_fx_mtm": 157621.9274064797,
+          "position_mtm_after_entry_cost": -56109.8890315234
+        },
+        {
+          "timestamp": "2026-01-21 00:51:00+08:00",
+          "tw_close_filled": 71.9,
+          "overseas_close": 10.865,
+          "fx_close": 31.622,
+          "tw_mtm": -204800.0000000001,
+          "adr_fx_mtm": 158638.2534566007,
+          "position_mtm_after_entry_cost": -51893.5629814025
+        },
+        {
+          "timestamp": "2026-01-21 01:01:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 10.85,
+          "fx_close": 31.611,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 156730.1753798317,
+          "position_mtm_after_entry_cost": -58601.6410581716
+        },
+        {
+          "timestamp": "2026-01-21 01:11:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 10.865,
+          "fx_close": 31.611,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 158254.134147638,
+          "position_mtm_after_entry_cost": -57077.6822903653
+        },
+        {
+          "timestamp": "2026-01-21 01:16:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 10.85,
+          "fx_close": 31.611,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 156730.1753798317,
+          "position_mtm_after_entry_cost": -60201.6410581715
+        },
+        {
+          "timestamp": "2026-01-21 01:21:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 10.85,
+          "fx_close": 31.611,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 156730.1753798317,
+          "position_mtm_after_entry_cost": -58601.6410581716
+        },
+        {
+          "timestamp": "2026-01-21 01:31:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 10.825,
+          "fx_close": 31.611,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 154190.2441001546,
+          "position_mtm_after_entry_cost": -57941.5723378486
+        },
+        {
+          "timestamp": "2026-01-21 01:41:00+08:00",
+          "tw_close_filled": 71.8,
+          "overseas_close": 10.825,
+          "fx_close": 31.611,
+          "tw_mtm": -203200.0,
+          "adr_fx_mtm": 154190.2441001546,
+          "position_mtm_after_entry_cost": -54741.5723378485
+        },
+        {
+          "timestamp": "2026-01-21 01:51:00+08:00",
+          "tw_close_filled": 71.7,
+          "overseas_close": 10.785,
+          "fx_close": 31.611,
+          "tw_mtm": -201600.0,
+          "adr_fx_mtm": 150126.3540526714,
+          "position_mtm_after_entry_cost": -57205.4623853318
+        },
+        {
+          "timestamp": "2026-01-21 02:01:00+08:00",
+          "tw_close_filled": 71.6,
+          "overseas_close": 10.765,
+          "fx_close": 31.625,
+          "tw_mtm": -199999.9999999999,
+          "adr_fx_mtm": 148578.7885716967,
+          "position_mtm_after_entry_cost": -57153.0278663064
+        },
+        {
+          "timestamp": "2026-01-21 02:11:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 10.77,
+          "fx_close": 31.625,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 149086.9998065186,
+          "position_mtm_after_entry_cost": -51844.8166314846
+        },
+        {
+          "timestamp": "2026-01-21 02:21:00+08:00",
+          "tw_close_filled": 71.0,
+          "overseas_close": 10.765,
+          "fx_close": 31.625,
+          "tw_mtm": -190400.0,
+          "adr_fx_mtm": 148578.7885716967,
+          "position_mtm_after_entry_cost": -47553.0278663065
+        },
+        {
+          "timestamp": "2026-01-21 02:31:00+08:00",
+          "tw_close_filled": 70.9,
+          "overseas_close": 10.76,
+          "fx_close": 31.625,
+          "tw_mtm": -188800.0000000001,
+          "adr_fx_mtm": 148070.5773368746,
+          "position_mtm_after_entry_cost": -46461.2391011287
+        },
+        {
+          "timestamp": "2026-01-21 02:41:00+08:00",
+          "tw_close_filled": 70.4,
+          "overseas_close": 10.74,
+          "fx_close": 31.625,
+          "tw_mtm": -180800.0000000001,
+          "adr_fx_mtm": 146037.7323975869,
+          "position_mtm_after_entry_cost": -40494.0840404164
+        },
+        {
+          "timestamp": "2026-01-21 02:51:00+08:00",
+          "tw_close_filled": 70.4,
+          "overseas_close": 10.755,
+          "fx_close": 31.625,
+          "tw_mtm": -180800.0000000001,
+          "adr_fx_mtm": 147562.3661020529,
+          "position_mtm_after_entry_cost": -38969.4503359504
+        },
+        {
+          "timestamp": "2026-01-21 03:01:00+08:00",
+          "tw_close_filled": 70.8,
+          "overseas_close": 10.76,
+          "fx_close": 31.646,
+          "tw_mtm": -187200.0,
+          "adr_fx_mtm": 148796.8091826953,
+          "position_mtm_after_entry_cost": -44135.0072553079
+        },
+        {
+          "timestamp": "2026-01-21 03:11:00+08:00",
+          "tw_close_filled": 70.7,
+          "overseas_close": 10.785,
+          "fx_close": 31.646,
+          "tw_mtm": -185600.0,
+          "adr_fx_mtm": 151339.5526984544,
+          "position_mtm_after_entry_cost": -39992.2637395489
+        },
+        {
+          "timestamp": "2026-01-21 03:21:00+08:00",
+          "tw_close_filled": 70.7,
+          "overseas_close": 10.78,
+          "fx_close": 31.646,
+          "tw_mtm": -185600.0,
+          "adr_fx_mtm": 150831.0039953024,
+          "position_mtm_after_entry_cost": -40500.8124427009
+        },
+        {
+          "timestamp": "2026-01-21 03:31:00+08:00",
+          "tw_close_filled": 70.4,
+          "overseas_close": 10.75,
+          "fx_close": 31.646,
+          "tw_mtm": -180800.0000000001,
+          "adr_fx_mtm": 147779.7117763916,
+          "position_mtm_after_entry_cost": -38752.1046616117
+        },
+        {
+          "timestamp": "2026-01-21 03:41:00+08:00",
+          "tw_close_filled": 70.5,
+          "overseas_close": 10.75,
+          "fx_close": 31.646,
+          "tw_mtm": -182400.0,
+          "adr_fx_mtm": 147779.7117763916,
+          "position_mtm_after_entry_cost": -40352.1046616116
+        },
+        {
+          "timestamp": "2026-01-21 03:51:00+08:00",
+          "tw_close_filled": 70.5,
+          "overseas_close": 10.755,
+          "fx_close": 31.646,
+          "tw_mtm": -182400.0,
+          "adr_fx_mtm": 148288.2604795434,
+          "position_mtm_after_entry_cost": -39843.5559584597
+        },
+        {
+          "timestamp": "2026-01-21 04:01:00+08:00",
+          "tw_close_filled": 70.5,
+          "overseas_close": 10.755,
+          "fx_close": 31.667,
+          "tw_mtm": -182400.0,
+          "adr_fx_mtm": 149014.1548570342,
+          "position_mtm_after_entry_cost": -39117.661580969
+        },
+        {
+          "timestamp": "2026-01-21 04:11:00+08:00",
+          "tw_close_filled": 70.5,
+          "overseas_close": 10.755,
+          "fx_close": 31.667,
+          "tw_mtm": -182400.0,
+          "adr_fx_mtm": 149014.1548570342,
+          "position_mtm_after_entry_cost": -39117.661580969
+        },
+        {
+          "timestamp": "2026-01-21 04:21:00+08:00",
+          "tw_close_filled": 71.2,
+          "overseas_close": 10.77,
+          "fx_close": 31.667,
+          "tw_mtm": -193600.0,
+          "adr_fx_mtm": 150540.813371479,
+          "position_mtm_after_entry_cost": -48791.0030665242
+        },
+        {
+          "timestamp": "2026-01-21 04:31:00+08:00",
+          "tw_close_filled": 71.2,
+          "overseas_close": 10.8,
+          "fx_close": 31.667,
+          "tw_mtm": -193600.0,
+          "adr_fx_mtm": 153594.1304003692,
+          "position_mtm_after_entry_cost": -45737.6860376341
+        },
+        {
+          "timestamp": "2026-01-21 04:41:00+08:00",
+          "tw_close_filled": 71.2,
+          "overseas_close": 10.765,
+          "fx_close": 31.667,
+          "tw_mtm": -193600.0,
+          "adr_fx_mtm": 150031.9271999975,
+          "position_mtm_after_entry_cost": -49299.8892380058
+        },
+        {
+          "timestamp": "2026-01-21 04:51:00+08:00",
+          "tw_close_filled": 71.7,
+          "overseas_close": 10.825,
+          "fx_close": 31.667,
+          "tw_mtm": -201600.0,
+          "adr_fx_mtm": 156138.5612577772,
+          "position_mtm_after_entry_cost": -51193.255180226
+        },
+        {
+          "timestamp": "2026-01-21 22:31:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 10.94,
+          "fx_close": 31.586,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 164994.9033370322,
+          "position_mtm_after_entry_cost": -47136.913100971
+        },
+        {
+          "timestamp": "2026-01-21 22:41:00+08:00",
+          "tw_close_filled": 71.6,
+          "overseas_close": 10.975,
+          "fx_close": 31.586,
+          "tw_mtm": -199999.9999999999,
+          "adr_fx_mtm": 168547.994892498,
+          "position_mtm_after_entry_cost": -37183.8215455051
+        },
+        {
+          "timestamp": "2026-01-21 22:51:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 11.115,
+          "fx_close": 31.586,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 182760.3611143614,
+          "position_mtm_after_entry_cost": -32571.4553236418
+        },
+        {
+          "timestamp": "2026-01-21 23:01:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 11.07,
+          "fx_close": 31.598,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 178619.0461900599,
+          "position_mtm_after_entry_cost": -38312.7702479432
+        },
+        {
+          "timestamp": "2026-01-21 23:11:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 11.03,
+          "fx_close": 31.598,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 174556.8274143055,
+          "position_mtm_after_entry_cost": -37574.9890236977
+        },
+        {
+          "timestamp": "2026-01-21 23:21:00+08:00",
+          "tw_close_filled": 71.7,
+          "overseas_close": 11.035,
+          "fx_close": 31.598,
+          "tw_mtm": -201600.0,
+          "adr_fx_mtm": 175064.6047612747,
+          "position_mtm_after_entry_cost": -32267.2116767285
+        },
+        {
+          "timestamp": "2026-01-21 23:31:00+08:00",
+          "tw_close_filled": 71.9,
+          "overseas_close": 11.025,
+          "fx_close": 31.598,
+          "tw_mtm": -204800.0000000001,
+          "adr_fx_mtm": 174049.0500673362,
+          "position_mtm_after_entry_cost": -36482.7663706671
+        },
+        {
+          "timestamp": "2026-01-21 23:41:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 11.035,
+          "fx_close": 31.598,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 175064.6047612747,
+          "position_mtm_after_entry_cost": -37067.2116767285
+        },
+        {
+          "timestamp": "2026-01-21 23:51:00+08:00",
+          "tw_close_filled": 72.1,
+          "overseas_close": 11.055,
+          "fx_close": 31.598,
+          "tw_mtm": -207999.9999999999,
+          "adr_fx_mtm": 177095.714149152,
+          "position_mtm_after_entry_cost": -36636.1022888511
+        },
+        {
+          "timestamp": "2026-01-22 00:01:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 11.065,
+          "fx_close": 31.588,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 177755.6415031187,
+          "position_mtm_after_entry_cost": -39176.1749348844
+        },
+        {
+          "timestamp": "2026-01-22 00:11:00+08:00",
+          "tw_close_filled": 72.5,
+          "overseas_close": 11.075,
+          "fx_close": 31.588,
+          "tw_mtm": -214400.0,
+          "adr_fx_mtm": 178770.874798648,
+          "position_mtm_after_entry_cost": -41360.9416393552
+        },
+        {
+          "timestamp": "2026-01-22 00:21:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 11.05,
+          "fx_close": 31.588,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 176232.7915598251,
+          "position_mtm_after_entry_cost": -39099.0248781782
+        },
+        {
+          "timestamp": "2026-01-22 00:31:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 11.04,
+          "fx_close": 31.588,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 175217.5582642957,
+          "position_mtm_after_entry_cost": -40114.2581737076
+        },
+        {
+          "timestamp": "2026-01-22 00:41:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 11.02,
+          "fx_close": 31.588,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 173187.0916732372,
+          "position_mtm_after_entry_cost": -38944.724764766
+        },
+        {
+          "timestamp": "2026-01-22 00:51:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 11.01,
+          "fx_close": 31.588,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 172171.858377708,
+          "position_mtm_after_entry_cost": -28759.9580602952
+        },
+        {
+          "timestamp": "2026-01-22 01:01:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 10.995,
+          "fx_close": 31.59,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 170719.6839446352,
+          "position_mtm_after_entry_cost": -30212.1324933679
+        },
+        {
+          "timestamp": "2026-01-22 01:11:00+08:00",
+          "tw_close_filled": 71.4,
+          "overseas_close": 11.0,
+          "fx_close": 31.59,
+          "tw_mtm": -196800.0000000001,
+          "adr_fx_mtm": 171227.3327322409,
+          "position_mtm_after_entry_cost": -31304.4837057624
+        },
+        {
+          "timestamp": "2026-01-22 01:21:00+08:00",
+          "tw_close_filled": 71.1,
+          "overseas_close": 10.965,
+          "fx_close": 31.59,
+          "tw_mtm": -191999.9999999999,
+          "adr_fx_mtm": 167673.7912190019,
+          "position_mtm_after_entry_cost": -30058.0252190012
+        },
+        {
+          "timestamp": "2026-01-22 01:31:00+08:00",
+          "tw_close_filled": 70.8,
+          "overseas_close": 10.97,
+          "fx_close": 31.59,
+          "tw_mtm": -187200.0,
+          "adr_fx_mtm": 168181.4400066075,
+          "position_mtm_after_entry_cost": -24750.3764313956
+        },
+        {
+          "timestamp": "2026-01-22 01:41:00+08:00",
+          "tw_close_filled": 71.0,
+          "overseas_close": 10.98,
+          "fx_close": 31.59,
+          "tw_mtm": -190400.0,
+          "adr_fx_mtm": 169196.7375818187,
+          "position_mtm_after_entry_cost": -26935.0788561845
+        },
+        {
+          "timestamp": "2026-01-22 01:51:00+08:00",
+          "tw_close_filled": 71.0,
+          "overseas_close": 10.985,
+          "fx_close": 31.59,
+          "tw_mtm": -190400.0,
+          "adr_fx_mtm": 169704.3863694241,
+          "position_mtm_after_entry_cost": -26427.4300685791
+        },
+        {
+          "timestamp": "2026-01-22 02:01:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 11.015,
+          "fx_close": 31.596,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 172962.6913038126,
+          "position_mtm_after_entry_cost": -27969.1251341906
+        },
+        {
+          "timestamp": "2026-01-22 02:11:00+08:00",
+          "tw_close_filled": 71.2,
+          "overseas_close": 11.045,
+          "fx_close": 31.596,
+          "tw_mtm": -193600.0,
+          "adr_fx_mtm": 176009.1625465828,
+          "position_mtm_after_entry_cost": -23322.6538914204
+        },
+        {
+          "timestamp": "2026-01-22 02:21:00+08:00",
+          "tw_close_filled": 71.4,
+          "overseas_close": 11.035,
+          "fx_close": 31.596,
+          "tw_mtm": -196800.0000000001,
+          "adr_fx_mtm": 174993.672132326,
+          "position_mtm_after_entry_cost": -27538.1443056773
+        },
+        {
+          "timestamp": "2026-01-22 02:31:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 11.035,
+          "fx_close": 31.596,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 174993.672132326,
+          "position_mtm_after_entry_cost": -25938.1443056771
+        },
+        {
+          "timestamp": "2026-01-22 02:41:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 11.035,
+          "fx_close": 31.596,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 174993.672132326,
+          "position_mtm_after_entry_cost": -25938.1443056771
+        },
+        {
+          "timestamp": "2026-01-22 02:51:00+08:00",
+          "tw_close_filled": 71.3,
+          "overseas_close": 11.05,
+          "fx_close": 31.596,
+          "tw_mtm": -195200.0,
+          "adr_fx_mtm": 176516.9077537112,
+          "position_mtm_after_entry_cost": -24414.9086842919
+        },
+        {
+          "timestamp": "2026-01-22 03:01:00+08:00",
+          "tw_close_filled": 71.5,
+          "overseas_close": 11.075,
+          "fx_close": 31.599,
+          "tw_mtm": -198400.0,
+          "adr_fx_mtm": 179162.4184108673,
+          "position_mtm_after_entry_cost": -24969.3980271359
+        },
+        {
+          "timestamp": "2026-01-22 03:11:00+08:00",
+          "tw_close_filled": 71.4,
+          "overseas_close": 11.075,
+          "fx_close": 31.599,
+          "tw_mtm": -196800.0000000001,
+          "adr_fx_mtm": 179162.4184108673,
+          "position_mtm_after_entry_cost": -23369.3980271359
+        },
+        {
+          "timestamp": "2026-01-22 03:21:00+08:00",
+          "tw_close_filled": 71.6,
+          "overseas_close": 11.115,
+          "fx_close": 31.599,
+          "tw_mtm": -199999.9999999999,
+          "adr_fx_mtm": 183224.7657459858,
+          "position_mtm_after_entry_cost": -22507.0506920173
+        },
+        {
+          "timestamp": "2026-01-22 03:31:00+08:00",
+          "tw_close_filled": 72.1,
+          "overseas_close": 11.18,
+          "fx_close": 31.599,
+          "tw_mtm": -207999.9999999999,
+          "adr_fx_mtm": 189826.0801655528,
+          "position_mtm_after_entry_cost": -23905.7362724503
+        },
+        {
+          "timestamp": "2026-01-22 03:41:00+08:00",
+          "tw_close_filled": 72.0,
+          "overseas_close": 11.18,
+          "fx_close": 31.599,
+          "tw_mtm": -206400.0,
+          "adr_fx_mtm": 189826.0801655528,
+          "position_mtm_after_entry_cost": -22305.7362724504
+        },
+        {
+          "timestamp": "2026-01-22 03:51:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 11.155,
+          "fx_close": 31.599,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 187287.1130811038,
+          "position_mtm_after_entry_cost": -29644.7033568993
+        },
+        {
+          "timestamp": "2026-01-22 04:01:00+08:00",
+          "tw_close_filled": 72.4,
+          "overseas_close": 11.155,
+          "fx_close": 31.611,
+          "tw_mtm": -212800.0000000001,
+          "adr_fx_mtm": 187717.3369918914,
+          "position_mtm_after_entry_cost": -30814.4794461119
+        },
+        {
+          "timestamp": "2026-01-22 04:11:00+08:00",
+          "tw_close_filled": 72.5,
+          "overseas_close": 11.195,
+          "fx_close": 31.611,
+          "tw_mtm": -214400.0,
+          "adr_fx_mtm": 191781.2270393748,
+          "position_mtm_after_entry_cost": -28350.5893986284
+        },
+        {
+          "timestamp": "2026-01-22 04:21:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 11.18,
+          "fx_close": 31.611,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 190257.2682715684,
+          "position_mtm_after_entry_cost": -26674.5481664347
+        },
+        {
+          "timestamp": "2026-01-22 04:31:00+08:00",
+          "tw_close_filled": 72.2,
+          "overseas_close": 11.135,
+          "fx_close": 31.611,
+          "tw_mtm": -209600.0,
+          "adr_fx_mtm": 185685.3919681499,
+          "position_mtm_after_entry_cost": -29646.4244698534
+        },
+        {
+          "timestamp": "2026-01-22 04:41:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 11.18,
+          "fx_close": 31.611,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 190257.2682715684,
+          "position_mtm_after_entry_cost": -26674.5481664347
+        },
+        {
+          "timestamp": "2026-01-22 04:51:00+08:00",
+          "tw_close_filled": 72.3,
+          "overseas_close": 11.17,
+          "fx_close": 31.611,
+          "tw_mtm": -211200.0,
+          "adr_fx_mtm": 189241.2957596977,
+          "position_mtm_after_entry_cost": -27690.5206783055
+        },
+        {
+          "timestamp": "2026-01-22 22:31:00+08:00",
+          "tw_close_filled": 68.8,
+          "overseas_close": 10.86,
+          "fx_close": 31.6,
+          "tw_mtm": -155199.9999999999,
+          "adr_fx_mtm": 157362.2053518647,
+          "position_mtm_after_entry_cost": -3569.6110861384
+        },
+        {
+          "timestamp": "2026-01-22 22:41:00+08:00",
+          "tw_close_filled": 69.2,
+          "overseas_close": 10.93,
+          "fx_close": 31.6,
+          "tw_mtm": -161600.0,
+          "adr_fx_mtm": 164471.5381672084,
+          "position_mtm_after_entry_cost": -2860.2782707948
+        },
+        {
+          "timestamp": "2026-01-22 22:51:00+08:00",
+          "tw_close_filled": 68.7,
+          "overseas_close": 10.845,
+          "fx_close": 31.6,
+          "tw_mtm": -153600.0,
+          "adr_fx_mtm": 155838.7768914342,
+          "position_mtm_after_entry_cost": -3493.039546569
+        },
+        {
+          "timestamp": "2026-01-22 22:56:00+08:00",
+          "tw_close_filled": 68.7,
+          "overseas_close": 10.87,
+          "fx_close": 31.6,
+          "tw_mtm": -153600.0,
+          "adr_fx_mtm": 158377.8243254854,
+          "position_mtm_after_entry_cost": -953.9921125179
+        }
+      ],
+      "costs": [
+        {
+          "run": "ccf_cost0.5_old",
+          "pair": "ccf_umc",
+          "n_trades": 47,
+          "net_twd": 437272.4344101046,
+          "gross_twd": 654922.7804267075,
+          "costs_twd": 217650.346016603,
+          "sharpe": 3.4925913489,
+          "engine_sharpe": 3.504950733,
+          "max_drawdown": -0.0345034305,
+          "win_rate": 0.7659574468,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "book_scale": 0.5,
+          "設定": "舊 sigma"
+        },
+        {
+          "run": "ccf_cost0.5_new",
+          "pair": "ccf_umc",
+          "n_trades": 55,
+          "net_twd": 465541.6542238745,
+          "gross_twd": 718553.0867368083,
+          "costs_twd": 253011.4325129338,
+          "sharpe": 3.870705163,
+          "engine_sharpe": 3.8845496175,
+          "max_drawdown": -0.0307170657,
+          "win_rate": 0.8,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "book_scale": 0.5,
+          "設定": "新 sigma"
+        },
+        {
+          "run": "ccf_cost1_old",
+          "pair": "ccf_umc",
+          "n_trades": 40,
+          "net_twd": 408819.3778362846,
+          "gross_twd": 699268.303793588,
+          "costs_twd": 290448.9259573035,
+          "sharpe": 4.2748202607,
+          "engine_sharpe": 4.2903021217,
+          "max_drawdown": -0.0252799683,
+          "win_rate": 0.8,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "book_scale": 1.0,
+          "設定": "舊 sigma"
+        },
+        {
+          "run": "ccf_cost1_new",
+          "pair": "ccf_umc",
+          "n_trades": 44,
+          "net_twd": 412626.042350314,
+          "gross_twd": 724897.6457121532,
+          "costs_twd": 312271.6033618391,
+          "sharpe": 3.7396731104,
+          "engine_sharpe": 3.7529980207,
+          "max_drawdown": -0.0332845094,
+          "win_rate": 0.7954545455,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "book_scale": 1.0,
+          "設定": "新 sigma"
+        },
+        {
+          "run": "ccf_cost1.5_old",
+          "pair": "ccf_umc",
+          "n_trades": 31,
+          "net_twd": 316900.5332267464,
+          "gross_twd": 636101.8112644652,
+          "costs_twd": 319201.2780377188,
+          "sharpe": 3.710870064,
+          "engine_sharpe": 3.7240814811,
+          "max_drawdown": -0.0261814338,
+          "win_rate": 0.7741935484,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "book_scale": 1.5,
+          "設定": "舊 sigma"
+        },
+        {
+          "run": "ccf_cost1.5_new",
+          "pair": "ccf_umc",
+          "n_trades": 31,
+          "net_twd": 292817.6163335213,
+          "gross_twd": 598126.7896634786,
+          "costs_twd": 305309.1733299573,
+          "sharpe": 3.0798580768,
+          "engine_sharpe": 3.090642937,
+          "max_drawdown": -0.0358466739,
+          "win_rate": 0.7741935484,
+          "valid_bars": 39014,
+          "sessions": 148,
+          "evaluation_start": "2026-01-06 22:30:00+08:00",
+          "evaluation_end": "2026-08-25 21:30:00+08:00",
+          "book_scale": 1.5,
+          "設定": "新 sigma"
+        }
+      ],
+      "hypotheses": [
+        {
+          "order": 1,
+          "假設": "進場選擇造成退步",
+          "判定": "風險面支持；淨利面不支持",
+          "證據": "新進場／舊出場：淨利 +32.4k，但波動 47.1→55.6 bps，Sharpe 4.27→3.89。"
+        },
+        {
+          "order": 2,
+          "假設": "出場尺度扭曲收益",
+          "判定": "部分支持",
+          "證據": "固定舊進場、換新出場，淨利減 17.2k；兩種介入順序平均的出場效果為 −22.9k。"
+        },
+        {
+          "order": 3,
+          "假設": "只是 sigma 整體尺度不合",
+          "判定": "未獲支持",
+          "證據": "用 1–4 月比例校準，5–8 月 Sharpe 由新版 7.50 降為 7.17；舊版為 7.53。"
+        },
+        {
+          "order": 4,
+          "假設": "開盤跳動污染 EWMA",
+          "判定": "主要原因未獲支持",
+          "證據": "略過開盤 15 根的 sigma 觀察值，Sharpe 僅由 3.74 改為 3.78。"
+        },
+        {
+          "order": 5,
+          "假設": "只是 span 太短／CCF 大偏離特別有利",
+          "判定": "不足以判定",
+          "證據": "長 span 同時減少可交易時段；同一限制時段內短 span 也改善。進場狀態分組未支持簡單的反向機制。"
+        },
+        {
+          "order": 6,
+          "假設": "簿寬與行情階段放大退步",
+          "判定": "回測中的交互作用獲支持",
+          "證據": "0.5 倍簿寬下新舊 Sharpe 差轉為 +0.38；1.5 倍下為 −0.63。1 月貢獻變異增加量約 86%。"
+        }
+      ],
+      "uncertainty": [
+        {
+          "pair": "ccf_umc",
+          "weeks": 33,
+          "draws": 5000,
+          "delta_sharpe": -0.5351471503,
+          "P_delta_positive": 0.1984,
+          "p05": -1.4429992688,
+          "p95": 0.511733219
+        },
+        {
+          "pair": "qff_tsm",
+          "weeks": 26,
+          "draws": 5000,
+          "delta_sharpe": 1.1839806934,
+          "P_delta_positive": 0.953,
+          "p05": 0.0197831557,
+          "p95": 2.4764279405
+        }
+      ]
+    }
+  },
+  "sources": [
+    {
+      "id": "runs",
+      "label": "38 組固定規則回測",
+      "path": "data/runs/study_ccf_sigma_diagnostics/runs.csv",
+      "query": {
+        "engine": "Python",
+        "language": "python",
+        "executed_at": "2026-09-05T09:28:29.014930+00:00",
+        "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+        "tables_used": [
+          "data/runs/study_ccf_sigma_diagnostics/runs.csv",
+          "data/runs/study_ccf_sigma_diagnostics/risk_metrics.csv"
+        ],
+        "filters": [
+          "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+          "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+        ],
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "risk",
+      "label": "session 風險分解",
+      "path": "data/runs/study_ccf_sigma_diagnostics/risk_metrics.csv",
+      "query": {
+        "engine": "Python",
+        "language": "python",
+        "description": "由 scripts/research/ccf_sigma_followup.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+        "tables_used": [
+          "data/runs/study_ccf_sigma_diagnostics/risk_metrics.csv"
+        ],
+        "filters": [
+          "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+          "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+        ],
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "variance",
+      "label": "每月報酬變異貢獻",
+      "path": "data/runs/study_ccf_sigma_diagnostics/variance_by_month.csv",
+      "query": {
+        "engine": "Python",
+        "language": "python",
+        "description": "由 scripts/research/ccf_sigma_followup.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+        "tables_used": [
+          "data/runs/study_ccf_sigma_diagnostics/variance_by_month.csv"
+        ],
+        "filters": [
+          "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+          "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+        ],
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "january",
+      "label": "一月部位逐分鐘損益",
+      "path": "data/runs/study_ccf_sigma_diagnostics/january_position_path.csv",
+      "query": {
+        "engine": "Python",
+        "language": "python",
+        "description": "由 scripts/research/ccf_sigma_followup.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+        "tables_used": [
+          "data/runs/study_ccf_sigma_diagnostics/january_position_path.csv"
+        ],
+        "filters": [
+          "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+          "共同時間遮罩只限制進場，保留價格路徑及所有出場時機",
+          "Chart: deterministic every-10-observation sample plus endpoints and global extrema; 84 of 816 minute observations"
+        ],
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "uncertainty",
+      "label": "成對每週區塊重抽樣",
+      "path": "data/runs/study_ccf_sigma_diagnostics/uncertainty.csv",
+      "query": {
+        "engine": "Python",
+        "language": "python",
+        "executed_at": "2026-09-05T09:28:29.014930+00:00",
+        "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+        "tables_used": [
+          "data/runs/study_ccf_sigma_diagnostics/uncertainty.csv",
+          "data/runs/study_ccf_sigma_diagnostics/manifest.json"
+        ],
+        "filters": [
+          "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+          "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+        ],
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "hypotheses",
+      "label": "事前假設與完整結果",
+      "path": "data/runs/study_ccf_sigma_diagnostics/summary.json",
+      "query": {
+        "engine": "Python",
+        "language": "python",
+        "executed_at": "2026-09-05T09:28:29.014930+00:00",
+        "description": "由 scripts/research/ccf_sigma_diagnostics.py 產生；原始資料與主要回測程式 SHA256 記錄於 manifest.json。",
+        "tables_used": [
+          "data/runs/study_ccf_sigma_diagnostics/summary.json",
+          "docs/ccf_sigma_diagnostics_plan.md",
+          "data/runs/study_ccf_sigma_diagnostics/followup.json",
+          "data/runs/study_ccf_sigma_diagnostics/variance_by_month.csv"
+        ],
+        "filters": [
+          "固定 CCF mean=1560、entry=1.5、exit=0.5；新版 span=390",
+          "共同時間遮罩只限制進場，保留價格路徑及所有出場時機"
+        ],
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_interventions",
+      "label": "可重跑的報告資料：interventions",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_interventions\" ORDER BY \"order\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_interventions"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_native",
+      "label": "可重跑的報告資料：native",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_native\" ORDER BY \"order\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_native"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_variance",
+      "label": "可重跑的報告資料：variance",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_variance\" ORDER BY \"month\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_variance"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_january",
+      "label": "可重跑的報告資料：january",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_january\" ORDER BY \"timestamp\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_january"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_costs",
+      "label": "可重跑的報告資料：costs",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_costs\" ORDER BY \"book_scale\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_costs"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_hypotheses",
+      "label": "可重跑的報告資料：hypotheses",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_hypotheses\" ORDER BY \"order\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_hypotheses"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    },
+    {
+      "id": "evidence_uncertainty",
+      "label": "可重跑的報告資料：uncertainty",
+      "path": "data/runs/study_ccf_sigma_diagnostics/report_evidence.sqlite",
+      "query": {
+        "engine": "SQLite",
+        "language": "sql",
+        "sql": "SELECT * FROM \"report_uncertainty\" ORDER BY \"pair\" ASC",
+        "executed_at": "2026-09-05T09:55:15.693769+00:00",
+        "tables_used": [
+          "report_uncertainty"
+        ],
+        "description": "以 ccf_sigma_report.py 將已核對的回測 CSV 與假設判定載入 SQLite，再執行本查詢取得報告資料。回測結果來自 ccf_sigma_diagnostics.py；風險追查來自 ccf_sigma_followup.py。",
+        "metric_definitions": [
+          "Sharpe = mean(session return)/sample std(session return)*sqrt(252)，包括第一個初始資金至 session-end 報酬",
+          "淨利 = 所有交易毛利減每筆成本，以 TWD 計；最大回撤使用分鐘 equity",
+          "CCF 研究樣本：2026-01-06 至 2026-08-26，148 個 NYSE RTH sessions，Asia/Taipei"
+        ]
+      }
+    }
+  ]
+}

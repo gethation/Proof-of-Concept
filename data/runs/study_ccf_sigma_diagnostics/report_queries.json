@@ -1,0 +1,9 @@
+{
+  "interventions": "SELECT * FROM \"report_interventions\" ORDER BY \"order\" ASC",
+  "native": "SELECT * FROM \"report_native\" ORDER BY \"order\" ASC",
+  "variance": "SELECT * FROM \"report_variance\" ORDER BY \"month\" ASC",
+  "january": "SELECT * FROM \"report_january\" ORDER BY \"timestamp\" ASC",
+  "costs": "SELECT * FROM \"report_costs\" ORDER BY \"book_scale\" ASC",
+  "hypotheses": "SELECT * FROM \"report_hypotheses\" ORDER BY \"order\" ASC",
+  "uncertainty": "SELECT * FROM \"report_uncertainty\" ORDER BY \"pair\" ASC"
+}

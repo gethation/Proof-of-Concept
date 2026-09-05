@@ -1,0 +1,22 @@
+{
+  "checked_at": "2026-09-05T10:01:11.897480+00:00",
+  "status": "passed",
+  "audited_runs": 38,
+  "executed_notebook_code_cells": 8,
+  "checks": [
+    "all pinned source hashes unchanged",
+    "executed notebook schema and outputs",
+    "38 session Sharpe and net reconciliations",
+    "all native report SQL queries reproduce snapshots",
+    "bounded artifact and retained chart extrema"
+  ],
+  "sha256": {
+    "scripts\\research\\ccf_sigma_diagnostics.py": "10037f0eac78337312bc48b16e9326387ba295ccdf6de2410f13a9636f605872",
+    "scripts\\research\\ccf_sigma_followup.py": "1f796929dd73efdf9d03161ee06f617d5caedea866615cf4d0956ec1615450dd",
+    "scripts\\research\\ccf_sigma_report.py": "b2e83cad1bec21070df05d6783bfed06e042daeb4f123bd4f993b25dfddb5140",
+    "notebooks\\ccf_sigma_diagnostics.ipynb": "cd4c79e7e3bc4bf54be075c97e018cf3b13d6197577e7648ef110b9813786565",
+    "docs\\ccf_sigma_diagnostics.md": "6d3c47fdb4bf1625d8ead736cff8e9d0bcb968fd86bb61f71a58bf93118aa5ed",
+    "data\\runs\\study_ccf_sigma_diagnostics\\artifact.json": "7c66f9330d3384994e7be71cffa27d328117d71faa7ae61de012c2f67aa8b773",
+    "data\\runs\\study_ccf_sigma_diagnostics\\report_evidence.sqlite": "c73401ddba12435159cf1d46ea2619b50304e5f5fba4d679d6d8682dbdb87723"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "audience": "technical",
+  "surface": "mcp-app report",
+  "chart_map": [
+    {
+      "id": "interventions",
+      "question": "Where does the Sharpe change enter?",
+      "family": "bar",
+      "points": 4,
+      "palette": "single blue root; axis labels identify interventions"
+    },
+    {
+      "id": "january",
+      "question": "How does a small final loss hide path risk?",
+      "family": "line",
+      "points": 84,
+      "palette": "single blue root"
+    },
+    {
+      "id": "variance",
+      "question": "Which month contributes additional variance?",
+      "family": "bar",
+      "points": 8,
+      "palette": "single blue root; sign and zero distinguish offsets"
+    }
+  ],
+  "table_reason": "Cost experiment has exactly three preregistered counterfactual levels; exact paired lookup is preferable to a sparse trend. Hypothesis outcomes are categorical evidence judgments.",
+  "structure": "Technical summary; definitions moved before evidence; intervention and path evidence; explicit experimental design; uncertainty; next steps and open questions.",
+  "validation_assessment": "Share with caveats: audited historical model diagnosis, small repeated sample and incomplete quote history.",
+  "reproduce": [
+    "python scripts/features/spread.py --pair ccf_umc",
+    "python scripts/features/spread.py --pair qff_tsm",
+    "python scripts/research/ccf_sigma_diagnostics.py",
+    "python scripts/research/ccf_sigma_followup.py",
+    "python scripts/research/ccf_sigma_report.py"
+  ]
+}
