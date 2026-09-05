@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CCF 價位臨界點：ccf_umc 何時勝過 qff_tsm</title>
+<style>
+:root { color-scheme: light dark; }
+html, body { margin: 0; }
+body { background: var(--page); }
+.viz-root {
+  color-scheme: light;
+  --surface-1: #fcfcfb; --page: #f9f9f7;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --baseline: #c3c2b7; --series-1: #2a78d6; --series-2: #eb6834;
+  --series-3: #7a6fd0; --border: rgba(11,11,11,0.10);
+  --good: #006300; --bad: #d03b3b; --band: rgba(137,135,129,0.14);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19; --page: #0d0d0d;
+    --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --baseline: #383835; --series-1: #3987e5; --series-2: #d95926;
+    --series-3: #9a90e8; --border: rgba(255,255,255,0.10);
+    --good: #0ca30c; --bad: #e66767; --band: rgba(137,135,129,0.18);
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #1a1a19; --page: #0d0d0d;
+  --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --baseline: #383835; --series-1: #3987e5; --series-2: #d95926;
+  --series-3: #9a90e8; --border: rgba(255,255,255,0.10);
+  --good: #0ca30c; --bad: #e66767; --band: rgba(137,135,129,0.18);
+}
+.viz-root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--page); color: var(--text-primary);
+  min-height: 100vh; padding: 20px; box-sizing: border-box; }
+.card { background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 10px; padding: 20px 22px; max-width: 1060px; margin: 0 auto 16px; }
+h1 { font-size: 17px; font-weight: 650; margin: 0 0 2px; }
+h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+.sub { font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px; line-height: 1.55; }
+svg { display: block; width: 100%; height: auto; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.zero { stroke: var(--baseline); stroke-width: 1; }
+.axis-label { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.axis-title { fill: var(--muted); font-size: 11px; }
+.dot1 { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 1.5; }
+.line1 { stroke: var(--series-1); stroke-width: 2.5; fill: none; }
+.base { stroke-width: 1.5; fill: none; stroke-dasharray: 6 4; }
+.blab { font-size: 11px; }
+table { border-collapse: collapse; font-size: 12.5px; margin: 6px 0 2px; width: 100%;
+  font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 10px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+.foot { font-size: 11.5px; color: var(--muted); margin-top: 10px; line-height: 1.6; }
+ul { margin: 6px 0; padding-left: 18px; font-size: 12.5px; color: var(--text-secondary);
+  line-height: 1.6; }
+b { color: var(--text-primary); }
+</style></head><body><div class="viz-root">
+
+<div class="card">
+<h1>在什麼 CCF 價位下，ccf_umc 的年化報酬會超過 qff_tsm？</h1>
+<p class="sub">共同視窗 <b>2026-03-12 → 2026-08-26</b>，兩個 pair 用同一組 session 計算，
+資本 200 萬 TWD。CCF 的曲線是<b>反事實掃描</b>：過書寬度隨價位以 1/價位縮放，把它乘上 1/k
+等同於「同一個合約報價在 k 倍的價位」，市場實際走勢完全不動。參數兩邊都固定，不隨價位重新最佳化。</p>
+<svg viewBox="0 0 1000 420" xmlns="http://www.w3.org/2000/svg"><line class="zero" x1="58" x2="790" y1="382.0" y2="382.0"/><text class="axis-label" x="50" y="386.0" text-anchor="end">0%</text><line class="gridline" x1="58" x2="790" y1="319.2" y2="319.2"/><text class="axis-label" x="50" y="323.2" text-anchor="end">10%</text><line class="gridline" x1="58" x2="790" y1="256.5" y2="256.5"/><text class="axis-label" x="50" y="260.5" text-anchor="end">20%</text><line class="gridline" x1="58" x2="790" y1="193.7" y2="193.7"/><text class="axis-label" x="50" y="197.7" text-anchor="end">30%</text><line class="gridline" x1="58" x2="790" y1="131.0" y2="131.0"/><text class="axis-label" x="50" y="135.0" text-anchor="end">40%</text><line class="gridline" x1="58" x2="790" y1="68.2" y2="68.2"/><text class="axis-label" x="50" y="72.2" text-anchor="end">50%</text><line class="gridline" x1="98.7" x2="98.7" y1="382" y2="387"/><text class="axis-label" x="98.7" y="400" text-anchor="middle">50</text><line class="gridline" x1="234.2" x2="234.2" y1="382" y2="387"/><text class="axis-label" x="234.2" y="400" text-anchor="middle">100</text><line class="gridline" x1="369.8" x2="369.8" y1="382" y2="387"/><text class="axis-label" x="369.8" y="400" text-anchor="middle">150</text><line class="gridline" x1="505.3" x2="505.3" y1="382" y2="387"/><text class="axis-label" x="505.3" y="400" text-anchor="middle">200</text><line class="gridline" x1="640.9" x2="640.9" y1="382" y2="387"/><text class="axis-label" x="640.9" y="400" text-anchor="middle">250</text><line class="gridline" x1="776.4" x2="776.4" y1="382" y2="387"/><text class="axis-label" x="776.4" y="400" text-anchor="middle">300</text><text class="axis-title" x="790" y="414" text-anchor="end">假設的 CCF 價位（TWD）</text><text class="axis-title" x="58" y="14">年化報酬</text><line x1="283.0" x2="283.0" y1="18" y2="382" stroke="var(--baseline)" stroke-width="1.5" stroke-dasharray="3 3"/><text class="axis-label" x="288.0" y="30">實際中位價 118</text><line class="base" x1="58" x2="790" y1="198.3" y2="198.3" stroke="var(--series-3)"/><text class="blab" x="798" y="202.3" fill="var(--series-3)">qff_tsm frozen, book x1 · 29.3%</text><line class="base" x1="58" x2="790" y1="246.8" y2="246.8" stroke="var(--muted)"/><text class="blab" x="798" y="250.8" fill="var(--muted)">qff_tsm frozen, book x1.5 · 21.5%</text><line class="base" x1="58" x2="790" y1="309.6" y2="309.6" stroke="var(--muted)"/><text class="blab" x="798" y="313.6" fill="var(--muted)">qff_tsm frozen, book x2 · 11.5%</text><line class="base" x1="58" x2="790" y1="149.1" y2="149.1" stroke="var(--series-2)"/><text class="blab" x="798" y="153.1" fill="var(--series-2)">qff_tsm adopted dev_ewm995 · 37.1%</text><path class="line1" d="M 71.6 284.2 L 98.7 262.9 L 125.8 222.9 L 152.9 191.6 L 180.0 136.3 L 207.1 98.2 L 234.2 104.0 L 261.3 90.4 L 288.4 81.2 L 315.6 73.6 L 356.2 73.2 L 396.9 68.2 L 451.1 72.1 L 505.3 74.4 L 640.9 51.5 L 776.4 51.2"/><circle class="dot1" cx="71.6" cy="284.2" r="3.5"/><circle class="dot1" cx="98.7" cy="262.9" r="3.5"/><circle class="dot1" cx="125.8" cy="222.9" r="3.5"/><circle class="dot1" cx="152.9" cy="191.6" r="3.5"/><circle class="dot1" cx="180.0" cy="136.3" r="3.5"/><circle class="dot1" cx="207.1" cy="98.2" r="3.5"/><circle class="dot1" cx="234.2" cy="104.0" r="3.5"/><circle class="dot1" cx="261.3" cy="90.4" r="3.5"/><circle class="dot1" cx="288.4" cy="81.2" r="3.5"/><circle class="dot1" cx="315.6" cy="73.6" r="3.5"/><circle class="dot1" cx="356.2" cy="73.2" r="3.5"/><circle class="dot1" cx="396.9" cy="68.2" r="3.5"/><circle class="dot1" cx="451.1" cy="72.1" r="3.5"/><circle class="dot1" cx="505.3" cy="74.4" r="3.5"/><circle class="dot1" cx="640.9" cy="51.5" r="3.5"/><circle class="dot1" cx="776.4" cy="51.2" r="3.5"/><text class="blab" x="770.4" y="41.2" text-anchor="end" fill="var(--series-1)">ccf_umc（反事實掃描）</text></svg>
+</div>
+
+<div class="card">
+<h2>臨界價位</h2>
+<p class="sub">線性內插。CCF 在此視窗的實際中位價是 <b>118 TWD</b>。</p>
+<table><tr><th>QFF/TSM 基準</th><th>年化報酬</th><th>Sharpe</th><th>交易數</th><th>CCF 追平所需價位</th></tr><tr><td>qff_tsm frozen, book x1</td><td>29.27%</td><td>2.80</td><td>57</td><td><b>約 68 TWD</b></td></tr><tr><td>qff_tsm frozen, book x1.5</td><td>21.54%</td><td>2.08</td><td>53</td><td><b>約 54 TWD</b></td></tr><tr><td>qff_tsm frozen, book x2</td><td>11.54%</td><td>1.18</td><td>45</td><td><b>低於 40（掃描範圍外）</b></td></tr><tr><td>qff_tsm adopted dev_ewm995</td><td>37.10%</td><td>3.91</td><td>47</td><td><b>約 78 TWD</b></td></tr></table>
+<p class="foot">QFF 的 displacement 在 <code>pairs.py</code> 裡被明確標記為 INHERITED, NOT OBSERVED
+——量自 Binance 的簿，但資料腳現在是較薄的 OKX，「成本很可能低估」。×1.5 / ×2 是這個不確定性，
+不是價位掃描。它把臨界價位往下推；反事實本身的三個未建模通道則把它往上推（見下）。</p>
+</div>
+
+<div class="card">
+<h2>完整掃描</h2>
+<table><tr><th>假設 CCF 價位</th><th>來回過書 bps</th><th>年化報酬</th><th>Sharpe</th>
+<th>交易數</th><th>中位 ticks</th><th>&lt;1 tick 比例</th></tr><tr><td>40</td><td>140.8</td><td>15.59%</td><td>3.17</td><td>16</td><td>2.81</td><td>25%</td></tr><tr><td>50</td><td>112.6</td><td>18.98%</td><td>3.82</td><td>19</td><td>2.57</td><td>26%</td></tr><tr><td>60</td><td>93.8</td><td>25.36%</td><td>4.39</td><td>22</td><td>3.14</td><td>14%</td></tr><tr><td>70</td><td>80.4</td><td>30.34%</td><td>4.89</td><td>24</td><td>3.21</td><td>17%</td></tr><tr><td>80</td><td>70.4</td><td>39.16%</td><td>5.42</td><td>29</td><td>3.29</td><td>17%</td></tr><tr><td>90</td><td>62.6</td><td>45.22%</td><td>5.89</td><td>32</td><td>3.46</td><td>19%</td></tr><tr><td>100</td><td>56.3</td><td>44.30%</td><td>5.82</td><td>33</td><td>3.44</td><td>18%</td></tr><tr><td>110</td><td>51.2</td><td>46.46%</td><td>5.94</td><td>35</td><td>3.45</td><td>20%</td></tr><tr><td>120</td><td>46.9</td><td>47.93%</td><td>6.06</td><td>38</td><td>3.26</td><td>24%</td></tr><tr><td>130</td><td>43.3</td><td>49.14%</td><td>6.14</td><td>38</td><td>3.35</td><td>24%</td></tr><tr><td>145</td><td>38.8</td><td>49.20%</td><td>6.08</td><td>40</td><td>2.93</td><td>25%</td></tr><tr><td>160</td><td>35.2</td><td>50.00%</td><td>6.14</td><td>40</td><td>3.01</td><td>25%</td></tr><tr><td>180</td><td>31.3</td><td>49.38%</td><td>6.00</td><td>40</td><td>2.94</td><td>30%</td></tr><tr><td>200</td><td>28.2</td><td>49.01%</td><td>5.90</td><td>40</td><td>2.92</td><td>32%</td></tr><tr><td>250</td><td>22.5</td><td>52.67%</td><td>6.23</td><td>44</td><td>2.71</td><td>30%</td></tr><tr><td>300</td><td>18.8</td><td>52.71%</td><td>6.05</td><td>46</td><td>2.41</td><td>30%</td></tr></table>
+<p class="foot">曲線在約 120 TWD 以上<b>飽和</b>：120 → 300 年化只從 47.9% 走到 52.7%，
+而 40 → 80 就走了 15.6% → 39.2%。過書成本降到約 45 bps 以下之後就不再是綁定約束，
+所以這不是「越貴越好」，是一個轉折點。</p>
+</div>
+
+<div class="card">
+<h2>這個數字不能拿來做什麼</h2>
+<ul>
+<li><b>反事實在低價位是樂觀的</b>，有三個未建模通道，方向一致：spread 自身的 tick 量化
+（價位減半，一個 tick 是兩倍的 spread 單位，訊號本身變粗，不只是變貴）；口數
+（名目金額固定，低價位買更多口，每口 88 TWD 的期交所費用佔比上升，此掃描沿用實際口數）；
+以及流動性——便宜的合約不等於同一個簿只是報得寬一點。真實臨界價位<b>應該比這裡高</b>。</li>
+<li><b>視窗選擇本身值 13 個百分點。</b>ccf_umc 自己的完整 run（1/6 起）年化是 34.0%；
+砍到共同視窗（3/12 起）是約 47%。差別就是被排除的 1–4 月，那正是它的虧損期。
+共同視窗對公平比較是必要的，但 CCF 曲線的<b>水平位置</b>因此是期間特定的。</li>
+<li><b>兩個 pair 的差距在統計上分不開。</b>舊研究在 25 個重疊交易日上做過 bootstrap，
+Sharpe 差距的 95% 信賴區間跨過零。這個掃描沒有改善那件事，只是把成本通道分離出來。</li>
+<li><b>樣本內。</b>5.5 個月、每個 pair 一組固定參數。此掃描不做選擇（參數不隨價位重調），
+所以沒有加入新的過度配適，但兩條曲線的水平都是樣本內的。</li>
+</ul>
+</div>
+
+</div></body></html>
