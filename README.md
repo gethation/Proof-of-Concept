@@ -227,6 +227,42 @@ weekday transfer -- moved up to 3.1% across the halts in this sample with
 only 24 of them observed. Buy that trade only after modelling the margin
 path, not on the backtest number.
 
+## ccf_umc stays on the level sigma, and why that is a pair fact
+
+`sigma_kind` is a per-pair choice, not a repo-wide one. qff_tsm runs the
+deviation EWMA; ccf_umc runs the sample std of the level, and moving it loses
+0.7 to 1.5 Sharpe at that pair's own best cell.
+
+Two studies asked why, independently and with different methods --
+`ccf-sigma-transfer` (five hypotheses written down first, both pairs side by
+side) and `codex/ccf-sigma-diagnostics` (six preregistered hypotheses, 38
+controlled interventions). **They agree on the mechanism.** Both locate it at
+entry selection rather than exits: the two configurations share only 11 of 43
+ccf entries, and a 2x2 that assigns old and new sigma to entry and exit
+separately puts +26,673 TWD on the entry side against -22,866 on the exit.
+Both reject the obvious explanations -- skipping the session-open bars buys
++0.04 Sharpe one way and +0.04 the other, no span from a quarter-session to
+twelve days beats the level std, and matching the two estimators' scale does
+not recover the gap.
+
+**They disagree on how firmly to say it.** The transfer study explains the
+gain as a patience premium the pair cannot pay: flooring sigma at the slow
+std keeps +0.77 of qff's +1.06, so the value is in waiting out an inflated
+scale, and qff can wait (0.86 of the deviation carries across the overnight
+gap) while ccf cannot (68-bar half-life, 60% gone by the close, 4 of 15
+flagged episodes ever re-entered). The diagnosis answers that "permanently
+unsuitable" overstates the evidence: January alone is 86.3% of the variance
+increase, dropping it flips the Sharpe gap from -0.535 to +0.105, and a
+33-week paired bootstrap spans [-1.443, +0.512].
+
+Both are right about what to do -- ccf_umc keeps the level sigma -- and the
+disagreement is about what would change it. Treat the transfer study's two
+measurements as the portable test for any new pair: **what share of the
+deviation has reverted by the session close, and what fraction of flagged
+episodes get re-entered.** Treat the diagnosis's January decomposition as the
+reason not to close the question: the loss is concentrated, not diffuse, so
+new months can still move it. Neither study is superseded by the other.
+
 ## Known caveats
 
 - **qff_tsm displacement is inherited, not observed**: measured on Binance's
