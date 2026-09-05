@@ -9,6 +9,6 @@
   ],
   "universe": 362,
   "min_train_trades": 10,
-  "full_sample_best": "w3120 d1.5/0 n2.5/0.25",
-  "full_sample_best_sharpe": 3.5694994469974075
+  "full_sample_best": "w1170 d3/0.5",
+  "full_sample_best_sharpe": 3.4338848456162374
 }

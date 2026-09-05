@@ -10,10 +10,10 @@
   "entry_sessions": "all",
   "exit_sessions": "all",
   "overseas_fee_model": "bps",
-  "n_baseline_trades": 53,
-  "n_eligible_bars": 42649,
+  "n_baseline_trades": 55,
+  "n_eligible_bars": 45035,
   "guard": {
-    "checked": 53,
+    "checked": 55,
     "max_abs_err": 7.275957614183426e-12,
     "enforced": true
   },
