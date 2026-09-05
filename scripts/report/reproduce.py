@@ -278,7 +278,7 @@ def main(argv: list[str]) -> int:
         print("* = invocation partly guessed, not read back from the run's own output")
         return 0
 
-    results, failed = [], False
+    results, failed, uncovered = [], False, {}
     for tag, kind, cmd, _note in plan:
         rel = f"data/runs/{tag}"
         if cmd is None:
@@ -312,6 +312,15 @@ def main(argv: list[str]) -> int:
             if not args.keep_going:
                 break
             continue
+        # Charts are written by equity_chart.py / equity_compare.py, not by the
+        # run, and equity_compare's arguments are recorded nowhere -- so a
+        # tracked .html this pass did not rewrite is outside the check, and an
+        # unchanged file is indistinguishable from a correct one. Say so rather
+        # than let the OK cover it.
+        stale = [p for p in (RUNS / tag).rglob("*.html")
+                 if p.is_file() and p.stat().st_mtime < t0 - 1]
+        if stale:
+            uncovered[tag] = len(stale)
         dirty = git_dirty(rel)
         if dirty:
             results.append((tag, "DRIFT", f"{len(dirty)} file(s): " + dirty[0].strip()[:70]))
@@ -326,6 +335,15 @@ def main(argv: list[str]) -> int:
     width = max((len(t) for t, _, _ in results), default=10)
     for tag, status, note in results:
         print(f"  {status:14s} {tag:{width}s}  {note}")
+    if uncovered:
+        n = sum(uncovered.values())
+        print(f"\n  {n} tracked chart(s) in {len(uncovered)} run(s) were not rewritten by "
+              "this pass\n  and are therefore UNCHECKED -- unchanged here does not mean "
+              "correct:")
+        for tag in sorted(uncovered):
+            print(f"    {tag}")
+        print("  Charts come from equity_chart.py / equity_compare.py; regenerate them by\n"
+              "  hand after any change that moves the run they draw.")
     ok = sum(1 for _, s, _ in results if s == "OK")
     print(f"\n{ok}/{len(results)} reproduced byte for byte.")
     if failed:
