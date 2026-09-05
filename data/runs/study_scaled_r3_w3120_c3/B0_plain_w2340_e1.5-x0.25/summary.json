@@ -15,7 +15,10 @@
     "entry_z": 1.5,
     "exit_z": 0.25,
     "night_entry_z": null,
-    "night_exit_z": null
+    "night_exit_z": null,
+    "mean_kind": "sma",
+    "sigma_kind": "sma",
+    "sigma_window": 2340
   },
   "capital_twd_for_returns": 1440000.0,
   "bars": 112265,

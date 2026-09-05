@@ -8,7 +8,10 @@
     "entry_z": 3.0,
     "exit_z": 0.0,
     "night_entry_z": 3.0,
-    "night_exit_z": 0.25
+    "night_exit_z": 0.25,
+    "mean_kind": "sma",
+    "sigma_kind": "sma",
+    "sigma_window": 3120
   },
   "bars": 112265,
   "sessions": 226,
