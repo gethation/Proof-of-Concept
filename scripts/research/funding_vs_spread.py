@@ -66,7 +66,7 @@ def corr(label: str, x, y, extra: dict | None = None) -> dict:
 def main() -> int:
     pd.set_option("display.width", 250)
     out: dict = {}
-    for pair in ("qff_tsm_bnc", "qff_tsm"):
+    for pair in ("qff_tsm_binance", "qff_tsm"):
         spec = get_pair(pair)
         frame = load_spread_frame(paths.feature(pair, "spread_1m"), spec)
         idx = pd.DatetimeIndex(frame["timestamp"])

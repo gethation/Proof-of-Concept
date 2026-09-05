@@ -1,7 +1,7 @@
 """What perpetual funding does to this strategy, and whether it changes the weekend rule.
 
     python scripts/research/funding_study.py --pair qff_tsm
-    python scripts/research/funding_study.py --pair qff_tsm_bnc
+    python scripts/research/funding_study.py --pair qff_tsm_binance
 
 Three questions, in the order they have to be answered.
 

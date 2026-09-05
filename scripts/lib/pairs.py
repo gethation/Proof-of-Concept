@@ -188,53 +188,6 @@ PAIRS: dict[str, PairSpec] = {
             "the data leg is now OKX, which is thinner -- costs are probably "
             "understated until re-measured on OKX"
         ),
-        funding_bars=paths.OKX_TSMUSDTP_FUNDING,
-        weekend_force_close=True,
-    ),
-    # The same pair against Binance's TSM-USDT perpetual instead of OKX's.
-    # It exists for one reason: funding. OKX's endpoint serves only about
-    # three months of settlements, Binance's reaches back to listing, so
-    # only Binance can supply a leg whose bars and whose funding come from
-    # the same venue over most of the sample. Two consequences worth knowing
-    # before comparing this pair's numbers with qff_tsm's:
-    #
-    # * The sample is shorter. Binance listed TSM on 2026-04-06 against OKX's
-    #   2026-03-11, so a month of the QFF history has no Binance leg.
-    # * Its displacement is the OBSERVED one. The schedule below was measured
-    #   on Binance's own book, which is where qff_tsm inherited it from -- so
-    #   the crossing cost is right here and understated there. A difference
-    #   between the two pairs is therefore not purely a funding difference,
-    #   and any report comparing them has to say so.
-    "qff_tsm_bnc": PairSpec(
-        name="qff_tsm_bnc",
-        session_model="taifex_grid",
-        share_ratio=ADR_SHARE_RATIO,
-        multiplier=100,
-        regimes=(
-            Regime(
-                effective="2000-01-01",
-                tick_size_twd=5.0,
-                displacement=0.1589,
-                displacement_ref_price=2390.0,
-            ),
-            Regime(
-                effective="2026-07-05",
-                tick_size_twd=1.0,
-                displacement=0.0755,
-                displacement_ref_price=2390.0,
-            ),
-        ),
-        tw_bars=paths.QFF1_1M,
-        overseas_bars=paths.BINANCE_TSMUSDTP_1M,
-        fx_mode="bars",
-        fx_bars=paths.USDTTWD_1M,
-        overseas_fee_model="bps",
-        displacement_provenance=(
-            "OBSERVED on this venue: the schedule was measured on Binance's "
-            "TSM-USDT book, which is the leg traded here. qff_tsm carries the "
-            "same numbers against OKX, where they are inherited and thin"
-        ),
-        funding_bars=paths.BINANCE_TSMUSDTP_FUNDING,
         weekend_force_close=True,
     ),
     # qff_tsm against Binance's TSM-USDT perpetual instead of OKX's. Everything

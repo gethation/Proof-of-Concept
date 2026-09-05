@@ -39,7 +39,7 @@ from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
 from research.funding_study import FROZEN, in_taifex_halt  # noqa: E402
 
-PAIRS = ("qff_tsm", "qff_tsm_bnc")
+PAIRS = ("qff_tsm", "qff_tsm_binance")
 
 
 def funding_table(spec) -> pd.DataFrame:
@@ -67,7 +67,7 @@ def main() -> int:
     print("=" * 78)
     print("1. IS THE DECISIVE EVENT ONE EVENT?")
     print("=" * 78)
-    out, frame_b = run("qff_tsm_bnc", rule=False, funding=True)
+    out, frame_b = run("qff_tsm_binance", rule=False, funding=True)
     t = out["trades"]
     t = t[t["funding_settlements"] > 0].copy()
     t["abs_funding"] = t["funding_twd"].abs()
@@ -81,7 +81,7 @@ def main() -> int:
           f"{biggest.funding_twd / total:.0%} of the net, on one trade")
     findings["largest_single_charge_share_of_net"] = float(biggest.funding_twd / total)
 
-    tab = funding_table(get_pair("qff_tsm_bnc"))
+    tab = funding_table(get_pair("qff_tsm_binance"))
     window = tab[(tab.timestamp > biggest.entry_ts) & (tab.timestamp <= biggest.exit_ts)]
     print(f"\nits {len(window)} settlements:")
     print(window[["timestamp", "bps", "halt"]].to_string(index=False))
@@ -100,7 +100,7 @@ def main() -> int:
     rows = []
     for rule in (True, False):
         for fund in (False, True):
-            o, _ = run("qff_tsm_bnc", rule=rule, funding=fund, frame=frame_b)
+            o, _ = run("qff_tsm_binance", rule=rule, funding=fund, frame=frame_b)
             tr = o["trades"]
             f = float(tr["funding_twd"].sum())
             excl = tr[tr["funding_twd"].abs() < biggest.abs_funding * 0.9]
@@ -144,7 +144,7 @@ def main() -> int:
               f"min {h.bps.min():+.2f} max {h.bps.max():+.2f}")
     common = pd.merge(
         tabs["qff_tsm"][["timestamp", "bps"]].rename(columns={"bps": "okx"}),
-        tabs["qff_tsm_bnc"][["timestamp", "bps"]].rename(columns={"bps": "bnc"}),
+        tabs["qff_tsm_binance"][["timestamp", "bps"]].rename(columns={"bps": "bnc"}),
         on="timestamp",
     )
     print(f"\n  settlements at the same instant on both: {len(common)}")
@@ -278,15 +278,15 @@ def main() -> int:
     print(f"* The decisive event is {'inside' if findings['decisive_event_in_okx_blind_spot'] else 'outside'} "
           "OKX's blind spot, so OKX cannot corroborate or refute it.")
     print(f"* The escalation shape does NOT repeat: the second half of a halt beats the first in only "
-          f"{findings.get('escalation_rises_share_qff_tsm_bnc', float('nan')):.0%} of Binance's "
-          f"nonzero halts (rank corr {findings.get('escalation_rank_corr_qff_tsm_bnc', float('nan')):+.2f}), "
+          f"{findings.get('escalation_rises_share_qff_tsm_binance', float('nan')):.0%} of Binance's "
+          f"nonzero halts (rank corr {findings.get('escalation_rank_corr_qff_tsm_binance', float('nan')):+.2f}), "
           "so 2026-04-27 is a tail draw, not a mechanism that can be counted on to recur.")
     print(f"* Magnitude is regime-like: Binance's mean halt peak was "
-          f"{findings.get('peak_bps_early_half_qff_tsm_bnc', float('nan')):.1f} bps over the first half of "
-          f"its halts and {findings.get('peak_bps_late_half_qff_tsm_bnc', float('nan')):.1f} over the last. "
+          f"{findings.get('peak_bps_early_half_qff_tsm_binance', float('nan')):.1f} bps over the first half of "
+          f"its halts and {findings.get('peak_bps_late_half_qff_tsm_binance', float('nan')):.1f} over the last. "
           "The large-funding regime is April-May 2026; June onward is quiet -- and only Binance covers April.")
     print(f"* One thing that does generalise weakly: the peak inside a halt exceeds the first rate after "
-          f"reopening in {findings.get('halt_peak_above_reopen_qff_tsm_bnc', 'n/a')} of Binance's nonzero halts "
+          f"reopening in {findings.get('halt_peak_above_reopen_qff_tsm_binance', 'n/a')} of Binance's nonzero halts "
           f"and {findings.get('halt_peak_above_reopen_qff_tsm', 'n/a')} of OKX's -- whatever builds while the "
           "futures leg cannot arbitrage does get resolved on reopening, usually at trivial size.")
     print("* Conclusion that survives: funding's MEAN is a rounding error either way; its TAIL is")

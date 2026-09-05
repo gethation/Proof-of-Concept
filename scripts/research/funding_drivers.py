@@ -43,7 +43,7 @@ from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
 from research.funding_study import in_taifex_halt  # noqa: E402
 
-PAIRS = ("qff_tsm_bnc", "qff_tsm")
+PAIRS = ("qff_tsm_binance", "qff_tsm")
 
 
 def load_perp(path: Path) -> pd.Series:
