@@ -117,6 +117,13 @@ class Params:
     mean_kind: str = "sma"
     sigma_kind: str = "sma"
     sigma_window: int | None = None
+    # A counterfactual multiplier on the pair's measured book width. 1.0 is the
+    # measured book, and the default path bit for bit. Displacement is a
+    # percentage of a price -- a fixed TWD tick over the price level -- so
+    # scaling it by 1/k is exactly "the same instrument quoted at k times the
+    # price". That is how a price level is swept without touching the spread
+    # series, which stays whatever the market actually did.
+    displacement_scale: float = 1.0
 
     @property
     def session_specific(self) -> bool:
@@ -417,6 +424,13 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
         z = (spread - mean) / std
 
     disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    if not np.isfinite(params.displacement_scale) or params.displacement_scale <= 0:
+        raise ValueError("displacement_scale must be finite and > 0")
+    # Scale the BASE, not the resolved value: disp_base is what the fill sites
+    # read back out of this dict, so one multiply here reaches the entry gate
+    # and the crossing charge alike. Scaling only one of them would price a
+    # book the engine did not trade against.
+    disp_base = disp_base * params.displacement_scale
     # A tick is a fixed number of TWD; a spread unit is a percentage. The same
     # book width is a different number of spread units at a different price.
     displacement = disp_base * disp_ref / tw_close_filled
@@ -904,7 +918,13 @@ def summarise(
 # --------------------------------------------------------------------------
 
 
-def audit_trades(frame: pd.DataFrame, spec: PairSpec, trades: pd.DataFrame) -> None:
+def audit_trades(
+    frame: pd.DataFrame,
+    spec: PairSpec,
+    trades: pd.DataFrame,
+    *,
+    displacement_scale: float = 1.0,
+) -> None:
     """Re-derive each trade's fills, costs and PnL from the input frame at the
     trade's own fill timestamps -- independently of the fields the run recorded.
 
@@ -916,6 +936,7 @@ def audit_trades(frame: pd.DataFrame, spec: PairSpec, trades: pd.DataFrame) -> N
         return
     index = pd.DatetimeIndex(frame["timestamp"])
     disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    disp_base = disp_base * displacement_scale
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
         "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
@@ -1547,6 +1568,55 @@ def self_test() -> None:
         # dev_rms over 8 bars reaches 10 + 8 - 1 = 17 bars back: still across it
         wide = run_backtest(frame, spec, Params(10, 2.0, 0.0, sigma_kind="dev_rms", sigma_window=8))
         assert len(wide["trades"]) == 0, "a sigma footprint spanning the hole must block the entry"
+    def test_displacement_scale_default_identical():
+        # The knob must not be a new code path: the scale left implicit and the
+        # scale spelled out as 1.0 must produce the same trades bit for bit.
+        spec = _synthetic_spec()
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        implicit = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        explicit = run_backtest(
+            frame, spec, Params(10, 2.0, 0.0, displacement_scale=1.0)
+        )["trades"]
+        assert not implicit.empty, "this tape must trade"
+        assert implicit.equals(explicit), "scale 1.0 must be the default path"
+
+    def test_displacement_scale_prices_and_gates():
+        # One multiply has to reach BOTH channels: the per-bar book width the
+        # entry gate is shifted by, and the TWD charged at every fill. A knob
+        # that moved only the charge would price a book it did not trade against.
+        spec = _synthetic_spec()
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        k = 3.0
+        base = compute_signals(frame, spec, Params(10, 2.0, 0.0))
+        scaled = compute_signals(
+            frame, spec, Params(10, 2.0, 0.0, displacement_scale=k)
+        )
+        assert np.allclose(scaled["displacement"], base["displacement"] * k), (
+            "the resolved per-bar book width must scale exactly"
+        )
+        one = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        three = run_backtest(
+            frame, spec, Params(10, 2.0, 0.0, displacement_scale=k)
+        )["trades"]
+        assert len(one) == len(three) == 1, "this tape must trade at both scales"
+        for column in ("entry_cost_crossing", "exit_cost_crossing"):
+            assert abs(three.iloc[0][column] - one.iloc[0][column] * k) < 1e-9, (
+                f"{column} must scale with the book width"
+            )
+        # The independent re-derivation must agree at the scaled width too.
+        audit_trades(frame, spec, three, displacement_scale=k)
+        # Widened far enough the same tape is untradeable: the gate follows the
+        # scale, not just the charge.
+        wide = run_backtest(
+            frame, spec, Params(10, 2.0, 0.0, displacement_scale=1e6)
+        )["trades"]
+        assert wide.empty, "a book this wide must gate every entry"
 
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
@@ -1567,6 +1637,8 @@ def self_test() -> None:
     check("every estimator matches an independent loop", test_estimators_match_reference)
     check("session sigma scales each session on its own", test_session_sigma_scales_per_session)
     check("estimator footprint spanning a hole takes no entries", test_estimator_footprint_spans_hole)
+    check("displacement scale 1.0 is the default path", test_displacement_scale_default_identical)
+    check("displacement scale moves gate and charge together", test_displacement_scale_prices_and_gates)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -1645,6 +1717,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Override the overseas-leg fee model: 'bps' (taker bps of "
         "notional, Binance/OKX style) or 'ibkr' (per-share IBKR schedule).",
     )
+    parser.add_argument(
+        "--displacement-scale",
+        type=float,
+        default=1.0,
+        help=(
+            "Counterfactual multiplier on the measured book width. 1.0 (default) "
+            "is the measured book. Because displacement scales as 1/price, a "
+            "scale of 1/k asks 'what if this contract were quoted at k times "
+            "the price'."
+        ),
+    )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
 
@@ -1678,11 +1761,14 @@ def main(argv: list[str]) -> int:
         mean_kind=args.mean_kind,
         sigma_kind=args.sigma_kind,
         sigma_window=args.sigma_window,
+        displacement_scale=args.displacement_scale,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
     result = run_backtest(frame, spec, params)
-    audit_trades(frame, spec, result["trades"])
+    audit_trades(
+        frame, spec, result["trades"], displacement_scale=params.displacement_scale
+    )
     print("independent trade audit passed")
 
     summary = result["summary"]
@@ -1696,6 +1782,11 @@ def main(argv: list[str]) -> int:
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
+        + (
+            f"_disp{params.displacement_scale:g}"
+            if params.displacement_scale != 1.0
+            else ""
+        )
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)
