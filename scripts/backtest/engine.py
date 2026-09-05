@@ -124,6 +124,11 @@ class Params:
     # price". That is how a price level is swept without touching the spread
     # series, which stays whatever the market actually did.
     displacement_scale: float = 1.0
+    # Charge the overseas leg's perpetual funding. Off by default, so every
+    # result predating it stands unchanged and the self-test can prove the
+    # off path is bit-identical. Leaving it off is knowingly understating
+    # cost; see docs in load_funding and --funding.
+    funding: bool = False
 
     @property
     def session_specific(self) -> bool:
@@ -468,6 +473,68 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
 # --------------------------------------------------------------------------
 
 
+def load_funding(spec: PairSpec, index: pd.DatetimeIndex) -> dict:
+    """Funding settlements mapped onto the bars that can book them.
+
+    A perpetual exchanges funding at fixed settlement times on whatever
+    position is open at that instant, so unlike every other cost here it
+    accrues over a holding period rather than at a fill. Three facts shape
+    how it is applied:
+
+    * **The settlement times are the venue's, not a grid.** Binance has ten
+      settlements off the 8-hour schedule in this sample. The file's stamps
+      are read as given; nothing is generated.
+    * **Most settlements have no bar.** Two of the three daily stamps (16:00
+      and 08:00 Taipei) fall in TAIFEX's gaps, so the charge is booked at the
+      first bar at or after the settlement -- the position was open through
+      it either way, and this keeps the ledger identity intact.
+    * **A settlement past the last bar is dropped**, since no bar can book
+      it. That only bites a position still open at the end of the data,
+      which the engine force-closes anyway.
+
+    Returns per-bar arrays: ``rate`` summed over the settlements that bar
+    books, and ``count`` of them.
+    """
+    n = len(index)
+    empty = {"rate": np.zeros(n), "count": np.zeros(n, dtype=int), "settlements": 0, "booked": 0}
+    if spec.funding_bars is None:
+        return empty
+    if not spec.funding_bars.exists():
+        raise FileNotFoundError(
+            f"{spec.name} declares funding at {spec.funding_bars}, which does not exist. "
+            "Run scripts/ingest/funding.py -- and note OKX only serves ~3 months, so a "
+            "gap at the start of the sample cannot be backfilled."
+        )
+    table = pd.read_csv(spec.funding_bars)
+    for column in ("timestamp", "funding_rate"):
+        if column not in table.columns:
+            raise RuntimeError(f"{spec.funding_bars} is missing column {column!r}")
+    stamps = pd.DatetimeIndex(
+        pd.to_datetime(table["timestamp"], utc=True, format="mixed")
+    ).tz_convert(TAIPEI_TZ)
+    rates = pd.to_numeric(table["funding_rate"], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(rates).all():
+        raise RuntimeError(f"{spec.funding_bars} has non-numeric funding rates")
+    if not stamps.is_monotonic_increasing or stamps.has_duplicates:
+        raise RuntimeError(f"{spec.funding_bars} is not sorted and unique by timestamp")
+
+    # searchsorted "left" gives the first bar at or after each settlement.
+    slot = index.searchsorted(stamps, side="left")
+    inside = slot < n
+    rate = np.zeros(n)
+    count = np.zeros(n, dtype=int)
+    np.add.at(rate, slot[inside], rates[inside])
+    np.add.at(count, slot[inside], 1)
+    return {
+        "rate": rate,
+        "count": count,
+        "settlements": int(len(stamps)),
+        "booked": int(inside.sum()),
+        "first": stamps[0] if len(stamps) else None,
+        "last": stamps[-1] if len(stamps) else None,
+    }
+
+
 def taifex_tax_twd(price: float, spec: PairSpec, contracts: int) -> float:
     return round(price * spec.multiplier * spec.taifex_tax_rate) * contracts
 
@@ -574,6 +641,13 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     if params.night_entry_z is not None:
         entry_thr[is_night] = float(params.night_entry_z)
 
+    if params.funding and spec.funding_bars is None:
+        raise RuntimeError(
+            f"--funding was asked for but {spec.name} declares no funding series. "
+            "Its overseas leg is not a perpetual, or the registry is incomplete."
+        )
+    funding = load_funding(spec, index) if params.funding else None
+
     trades: list[dict] = []
     equity = np.empty(n, dtype=float)
     realized = 0.0
@@ -626,6 +700,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "entry_notional": notional,
             "entry_costs": costs,
             "tick_value": float(tick_size[i]) * spec.multiplier,
+            "funding_twd": 0.0,
+            "funding_settlements": 0,
         }
 
     def close_position(
@@ -666,7 +742,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         gross = tw_pnl + os_pnl
         entry_costs = sum(pos["entry_costs"].values())
         exit_costs = sum(costs.values())
-        net = gross - entry_costs - exit_costs
+        # Funding was already taken out of `realized` at each settlement, so
+        # it is subtracted here only to make the trade's own net honest.
+        net = gross - entry_costs - exit_costs - pos["funding_twd"]
         realized += gross - exit_costs  # entry costs were charged at entry
 
         trades.append(
@@ -705,6 +783,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 "exit_cost_taifex_fee": costs["taifex_fee"],
                 "exit_cost_taifex_tax": costs["taifex_tax"],
                 "exit_cost_overseas": costs["overseas_fee"],
+                "funding_twd": pos["funding_twd"],
+                "funding_settlements": pos["funding_settlements"],
                 "net_pnl": net,
                 "tick_value_twd": pos["tick_value"],
                 "ticks": net / pos["contracts"] / pos["tick_value"],
@@ -715,6 +795,30 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         )
 
     for i in range(n):
+        # 0. funding settled since the previous bar, on a position that was
+        # already open across it. Strictly after the entry FILL bar (a
+        # settlement at or before the fill belongs to whoever held the perp
+        # then, not to us) and up to and including the exit fill bar, which
+        # is why this runs before the exit fills below. Charged on the
+        # position's perp notional marked at this bar -- the settlement's own
+        # instant usually has no bar, since two of the three daily stamps
+        # fall in TAIFEX's gaps.
+        if (
+            funding is not None
+            and position is not None
+            and i > position["entry_i"]
+            and funding["count"][i]
+        ):
+            rate = float(funding["rate"][i])
+            perp_notional = (
+                position["qty"] * arrays["overseas_close"][i] * arrays["fx_close"][i]
+            )
+            # Positive rate: longs pay shorts. os_dir is +1 long, -1 short.
+            paid = position["os_dir"] * rate * perp_notional
+            realized -= paid
+            position["funding_twd"] += paid
+            position["funding_settlements"] += int(funding["count"][i])
+
         # 1. fill a pending exit at this bar's open, where exits are allowed.
         # A pending exit that cannot fill within the delay budget is dropped
         # rather than filled stale hours later: exit signals are re-evaluated
@@ -858,6 +962,7 @@ def summarise(
             "mean_kind": params.mean_kind,
             "sigma_kind": params.sigma_kind,
             "sigma_window": params.sigma_bars,
+            "funding": params.funding,
         },
         "bars": int(len(index)),
         "sessions": int(session_id[-1] + 1) if len(index) else 0,
@@ -886,6 +991,10 @@ def summarise(
     net = trades["net_pnl"]
     ticks = trades["ticks"]
     cost_columns = [c for c in trades.columns if c.startswith(("entry_cost_", "exit_cost_"))]
+    # Funding is a cost of holding, not of crossing, and it can be negative
+    # (received). It is counted in the total but kept out of
+    # crossing_cost_share, whose whole job is to say whether crossing
+    # dominates the FILL costs.
     total_costs = float(trades[cost_columns].sum().sum())
     crossing = float(
         trades[["entry_cost_crossing", "exit_cost_crossing"]].sum().sum()
@@ -894,7 +1003,15 @@ def summarise(
         {
             "net_pnl_twd": float(net.sum()),
             "gross_pnl_twd": float(trades["gross_pnl"].sum()),
-            "total_costs_twd": total_costs,
+            "total_costs_twd": total_costs + float(trades["funding_twd"].sum()),
+            "fill_costs_twd": total_costs,
+            "funding_twd": float(trades["funding_twd"].sum()),
+            "funding_settlements": int(trades["funding_settlements"].sum()),
+            "funding_trades": int((trades["funding_settlements"] > 0).sum()),
+            "funding_paid_twd": float(trades.loc[trades["funding_twd"] > 0, "funding_twd"].sum()),
+            "funding_received_twd": float(
+                -trades.loc[trades["funding_twd"] < 0, "funding_twd"].sum()
+            ),
             "crossing_cost_share": crossing / total_costs if total_costs else float("nan"),
             "period_return": float(net.sum() / spec.capital_twd),
             "win_rate": float((net > 0).mean()),
@@ -937,6 +1054,16 @@ def audit_trades(
     index = pd.DatetimeIndex(frame["timestamp"])
     disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
     disp_base = disp_base * displacement_scale
+    # Whether funding was charged is read off the run's own settlement counts
+    # rather than passed in, so the audit cannot be pointed at the wrong mode
+    # by a caller. The rates themselves are re-read from the funding file --
+    # deriving them from trade["funding_twd"] would reproduce any error the
+    # run made, which is exactly the trap this function exists to avoid.
+    funding_on = (
+        "funding_settlements" in trades.columns
+        and int(trades["funding_settlements"].fillna(0).sum()) > 0
+    )
+    audit_funding = load_funding(spec, index) if funding_on else None
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
         "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
@@ -1008,7 +1135,28 @@ def audit_trades(
             (tw_exit - tw_entry) * spec.multiplier * contracts * tw_dir
             + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
         )
-        net = gross - sum(entry_costs.values()) - sum(exit_costs.values())
+        funding_paid = 0.0
+        if audit_funding is not None:
+            for j in range(entry_i + 1, exit_i + 1):
+                if audit_funding["count"][j]:
+                    funding_paid += (
+                        os_dir
+                        * float(audit_funding["rate"][j])
+                        * qty
+                        * arrays["overseas_close"][j]
+                        * arrays["fx_close"][j]
+                    )
+            if abs(funding_paid - trade["funding_twd"]) > 1e-6:
+                raise RuntimeError(
+                    f"AUDIT: trade {t} funding mismatch: recomputed {funding_paid:.4f}, "
+                    f"recorded {trade['funding_twd']:.4f}"
+                )
+        elif "funding_twd" in trades.columns and abs(trade["funding_twd"]) > 0:
+            raise RuntimeError(
+                f"AUDIT: trade {t} recorded funding {trade['funding_twd']:.4f} but no "
+                "settlements were counted -- the two fields disagree"
+            )
+        net = gross - sum(entry_costs.values()) - sum(exit_costs.values()) - funding_paid
         if abs(net - trade["net_pnl"]) > 1e-6:
             raise RuntimeError(
                 f"AUDIT: trade {t} net PnL mismatch: recomputed {net:.4f}, "
@@ -1094,6 +1242,20 @@ def _synthetic_frame(
 
 def _minutes(start: str, count: int) -> pd.DatetimeIndex:
     return pd.date_range(start=start, periods=count, freq="min", tz=TAIPEI_TZ)
+
+
+def _synthetic_funding(stamps: pd.DatetimeIndex, rates: list[float], directory: Path) -> Path:
+    """Write a funding file the loader will accept, for the self-tests."""
+    path = directory / "synthetic_funding.csv"
+    frame = pd.DataFrame(
+        {
+            "timestamp": format_taipei(pd.Series(stamps)),
+            "symbol": "SYN/USDT:USDT",
+            "funding_rate": rates,
+        }
+    )
+    frame.to_csv(path, index=False)
+    return path
 
 
 def _base_spread(n: int) -> np.ndarray:
@@ -1618,6 +1780,113 @@ def self_test() -> None:
             frame, spec, Params(10, 2.0, 0.0, displacement_scale=1e6)
         )["trades"]
         assert wide.empty, "a book this wide must gate every entry"
+    def _funding_case(rates_at: dict[int, float], *, side_up: bool, extra_stamps=None):
+        """One trade on a 60-bar tape, with funding at the given bar offsets.
+
+        ``side_up`` picks a long-spread trade (which is LONG the perp) or a
+        short-spread one (SHORT the perp), so the sign convention can be
+        tested from both sides. Returns (trades_off, trades_on, frame, spec).
+        """
+        import tempfile
+
+        stamps = _minutes("2026-01-05 09:00", 60)
+        s = _base_spread(60)
+        if side_up:
+            s[30:36] = -3.0  # spread far below the mean: long the spread, long the perp
+            s[36:] = 3.0
+        else:
+            s[30:36] = 3.0
+            s[36:] = -3.0
+        frame = _synthetic_frame(s, stamps)
+        params_off = Params(window=10, entry_z=2.0, exit_z=0.0)
+        params_on = Params(window=10, entry_z=2.0, exit_z=0.0, funding=True)
+        tmp = Path(tempfile.mkdtemp())
+        fstamps = [stamps[i] for i in rates_at] + list(extra_stamps or [])
+        frates = list(rates_at.values()) + [0.001] * len(extra_stamps or [])
+        order = np.argsort([t.value for t in fstamps])
+        path = _synthetic_funding(
+            pd.DatetimeIndex([fstamps[k] for k in order]),
+            [frates[k] for k in order],
+            tmp,
+        )
+        spec = _synthetic_spec(funding_bars=path)
+        off = run_backtest(frame, spec, params_off)["trades"]
+        on = run_backtest(frame, spec, params_on)
+        audit_trades(frame, spec, off)
+        audit_trades(frame, spec, on["trades"])
+        return off, on, frame, spec
+
+    def test_funding_off_is_identical():
+        # A pair that declares funding, run with the flag off, must produce
+        # exactly what a pair declaring none produces.
+        off, on, frame, spec = _funding_case({35: 0.001}, side_up=False)
+        plain = run_backtest(frame, _synthetic_spec(), Params(10, 2.0, 0.0))["trades"]
+        shared = [c for c in plain.columns if c in off.columns]
+        assert off[shared].equals(plain[shared]), "declaring funding changed the off path"
+        assert (off["funding_twd"] == 0).all()
+        assert (off["funding_settlements"] == 0).all()
+
+    def test_funding_sign_long_pays_short_receives():
+        for side_up, expect_sign in ((True, +1.0), (False, -1.0)):
+            off, on, _, _ = _funding_case({35: 0.001}, side_up=side_up)
+            trades = on["trades"]
+            assert len(trades) == 1 and trades.iloc[0]["funding_settlements"] == 1
+            paid = trades.iloc[0]["funding_twd"]
+            assert np.sign(paid) == expect_sign, (
+                f"long-perp must pay and short-perp must receive positive funding; "
+                f"side_up={side_up} gave {paid}"
+            )
+            # net moves the other way from what was paid
+            assert abs((trades.iloc[0]["net_pnl"] - off.iloc[0]["net_pnl"]) + paid) < 1e-6
+            assert abs(on["summary"]["funding_twd"] - paid) < 1e-9
+
+    def test_funding_boundaries():
+        # Settlements at the entry fill bar and after the exit must not count;
+        # only the one inside the hold does. Entry signals at 30, fills at 31.
+        off, on, _, _ = _funding_case({31: 0.001, 35: 0.001, 59: 0.001}, side_up=False)
+        trade = on["trades"].iloc[0]
+        exit_i = 37  # signal at 36, fill at 37
+        assert trade["funding_settlements"] == 1, (
+            f"only the settlement strictly inside the hold counts, got "
+            f"{trade['funding_settlements']}"
+        )
+        assert on["summary"]["funding_settlements"] == 1
+        assert exit_i < 59
+
+    def test_funding_booked_at_next_bar():
+        # A settlement between two bars -- which is where two of the three
+        # daily stamps land on the TAIFEX clock -- books at the later bar.
+        stamps = _minutes("2026-01-05 09:00", 60)
+        between = stamps[34] + pd.Timedelta(seconds=30)
+        off, on, _, _ = _funding_case({}, side_up=False, extra_stamps=[between])
+        trade = on["trades"].iloc[0]
+        assert trade["funding_settlements"] == 1, "a settlement between bars must still be booked"
+        assert abs(trade["funding_twd"]) > 0
+
+    def test_funding_ledger_and_zero_rate():
+        off, on, frame, spec = _funding_case({35: 0.001, 36: -0.002}, side_up=False)
+        equity = on["equity"]["equity"].to_numpy()
+        total = float(on["trades"]["net_pnl"].sum())
+        assert abs(equity[-1] - spec.capital_twd - total) < 1e-6, (
+            "the ledger identity must survive funding: final equity - capital = sum of net"
+        )
+        # a zero rate is a settlement that counts but costs nothing
+        off0, on0, _, _ = _funding_case({35: 0.0}, side_up=False)
+        assert on0["trades"].iloc[0]["funding_settlements"] == 1
+        assert on0["trades"].iloc[0]["funding_twd"] == 0.0
+        assert abs(on0["trades"].iloc[0]["net_pnl"] - off0.iloc[0]["net_pnl"]) < 1e-9
+
+    def test_funding_requires_a_series():
+        try:
+            run_backtest(
+                _synthetic_frame(_base_spread(40), _minutes("2026-01-05 09:00", 40)),
+                _synthetic_spec(),
+                Params(10, 2.0, 0.0, funding=True),
+            )
+        except RuntimeError as exc:
+            assert "declares no funding series" in str(exc)
+        else:
+            raise AssertionError("--funding on a pair with no funding series must be refused")
 
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
@@ -1640,6 +1909,12 @@ def self_test() -> None:
     check("estimator footprint spanning a hole takes no entries", test_estimator_footprint_spans_hole)
     check("displacement scale 1.0 is the default path", test_displacement_scale_default_identical)
     check("displacement scale moves gate and charge together", test_displacement_scale_prices_and_gates)
+    check("funding off is bit-identical to declaring none", test_funding_off_is_identical)
+    check("funding sign: long perp pays, short perp receives", test_funding_sign_long_pays_short_receives)
+    check("funding counts only settlements inside the hold", test_funding_boundaries)
+    check("a settlement between bars books at the later bar", test_funding_booked_at_next_bar)
+    check("ledger identity survives funding; zero rate is free", test_funding_ledger_and_zero_rate)
+    check("funding on a pair with no series is refused", test_funding_requires_a_series)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -1703,6 +1978,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--entry-sessions night.",
     )
     parser.add_argument(
+        "--funding",
+        action="store_true",
+        help="Charge the overseas leg's perpetual funding at every settlement the "
+        "position is open across. Off by default so earlier results stand, but "
+        "off is knowingly understating cost. Needs the pair to declare a funding "
+        "series (scripts/ingest/funding.py); note OKX serves only ~3 months, so "
+        "settlements missing from the start of a sample are charged as zero.",
+    )
+    parser.add_argument(
         "--weekend-close",
         choices=["on", "off"],
         default=None,
@@ -1763,6 +2047,7 @@ def main(argv: list[str]) -> int:
         sigma_kind=args.sigma_kind,
         sigma_window=args.sigma_window,
         displacement_scale=args.displacement_scale,
+        funding=args.funding,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -1780,6 +2065,7 @@ def main(argv: list[str]) -> int:
         + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + params.estimator_label()
+        + ("_funding" if params.funding else "")
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
