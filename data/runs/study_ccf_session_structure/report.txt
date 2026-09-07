@@ -1,0 +1,151 @@
+ccf_umc: 60,682 bars, 156 sessions, 2026-01-06 22:30:00+08:00 -> 2026-09-05 03:59:00+08:00; blocks: Jan-Feb, Mar-Apr, May-Jun, Jul-Aug, Sep-Sep, Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep
+B1 = w1560 e1.5/x0.5: 48 trades, net 467,716, sharpe 4.671, DD -2.239%, median ticks 2.33, under1 0.25
+B2 = w2500 e1/x0.5: 40 trades, net 370,437, sharpe 4.220, DD -2.601%, median ticks 2.53, under1 0.33
+
+== baseline B1 trades by entry phase (minutes after the US open); capture split in spread points ==
+           n        net      mean   win  med_ticks  capture  overnight  intraday
+phase                                                                           
+open<=15  21  201879.09   9613.29  0.76       2.03    33.84      15.97     17.87
+15-60      8  110546.50  13818.31  0.88       4.21    13.34       4.02      9.32
+60-180    10   65343.52   6534.35  0.80       1.44    11.17       0.63     10.53
+180-330    6   47484.61   7914.10  1.00       1.62    10.10       4.33      5.77
+last60     3   42462.21  14154.07  1.00       3.28     6.62       3.83      2.79
+overnight share of capture 0.38
+
+== baseline B1 trades by CCF entry fill basis (open = a native CCF print at the fill bar; close = forward-filled) ==
+                 n        net     mean  win  med_ticks
+tw_entry_basis                                        
+close            8   75513.74  9439.22  1.0       2.37
+open            40  392202.18  9805.05  0.8       2.33
+
+== H1-H3 phase thresholds on B1 (w1560 e1.5/x0.5); gaps are Sharpe minus the base, blocks of 12, leave-one-month-out of 9 ==
+                            variant  trades       net  sharpe  gap_full blocks_ahead  min_gap lomo_ahead  lomo_min  med_ticks  under1  added_n  added_net  added_ticks  added_win  removed_n  removed_net  removed_ticks  removed_win  shared_net_delta
+H1 mid+0.25 (open60/close60 at 1.5)      44 458960.03    4.66     -0.01         3/14    -1.36        4/9     -0.43       2.10    0.27       12   89903.84         1.55       0.83         16     98659.73           1.44         0.81               0.0
+ H1 mid+0.5 (open60/close60 at 1.5)      43 453055.98    4.59     -0.09         2/14    -1.21        3/9     -0.53       2.41    0.28       11   83999.79         1.96       0.82         16     98659.73           1.44         0.81               0.0
+   H1 mid+1 (open60/close60 at 1.5)      41 424342.06    4.36     -0.32         2/14    -1.97        0/9     -0.71       2.18    0.27       10   61595.06         1.30       0.80         17    104968.92           1.43         0.82               0.0
+                   H2 close30 z1.25      49 454688.23    4.02     -0.65         6/14    -0.48        0/9     -0.78       2.19    0.29        3    7741.27         0.17       0.67          2     20768.97           2.60         1.00               0.0
+                      H2 close30 z1      51 457062.57    3.98     -0.69         4/14    -0.61        0/9     -0.84       2.03    0.29        7   50432.51         1.45       0.86          4     61085.86           3.38         1.00               0.0
+                   H2 close60 z1.25      50 460969.90    4.11     -0.56         6/14    -0.48        1/9     -0.80       2.11    0.30        6   26704.62         0.48       0.67          4     33450.64           2.60         0.75               0.0
+                      H2 close60 z1      52 412830.86    3.68     -0.99         5/14    -5.42        0/9     -1.22       1.62    0.33       12   61440.67         1.06       0.75          8    116325.74           3.38         0.88               0.0
+                       H3 open15 z1      49 425014.61    4.18     -0.49         0/14    -1.90        0/9     -0.59       2.48    0.24       20  153304.42         2.60       0.80         19    196005.73           3.48         0.89               0.0
+                    H3 open15 z1.25      48 429086.41    4.34     -0.33         3/14    -1.05        0/9     -0.38       2.12    0.25       13  115980.90         2.63       0.92         13    154610.41           3.53         0.92               0.0
+                       H3 open15 z2      46 468873.76    4.78      0.11         7/14    -0.36        9/9      0.03       2.33    0.26       12   92753.65         1.72       0.75         14     91595.81           1.25         0.71               0.0
+                     H3 open15 z2.5      46 458386.84    4.72      0.05         7/14    -0.61        6/9     -0.05       2.33    0.26       13  102793.53         2.00       0.77         15    112122.61           1.41         0.73               0.0
+                       H3 open60 z1      56 431209.49    4.18     -0.49         2/14    -1.90        0/9     -0.64       1.82    0.30       35  219511.94         1.46       0.77         27    256018.37           2.90         0.85               0.0
+                    H3 open60 z1.25      51 445276.36    4.43     -0.24         2/14    -1.05        0/9     -0.43       2.05    0.25       22  157218.13         2.34       0.82         19    179657.68           3.20         0.84               0.0
+                       H3 open60 z2      43 436096.62    4.66     -0.01         6/14    -4.88        5/9     -0.16       2.19    0.30       17  170523.01         2.19       0.76         22    202142.31           2.56         0.77               0.0
+                     H3 open60 z2.5      43 426141.25    4.48     -0.19         5/14    -4.88        0/9     -0.30       2.19    0.30       18  181094.44         3.01       0.78         23    222669.11           3.20         0.78               0.0
+
+-- forward-only selection within the phase family on B1: pick on all months so far, trade the next --
+test_month                                pick  pick_train  pick_test  base_test   gap  test_trades
+       May  H1 mid+0.5 (open60/close60 at 1.5)        1.57       6.43       7.58 -1.14            4
+       Jun H1 mid+0.25 (open60/close60 at 1.5)        2.78       7.94       8.93 -0.98            8
+       Jul H1 mid+0.25 (open60/close60 at 1.5)        3.89       6.73       8.09 -1.36            6
+       Aug H1 mid+0.25 (open60/close60 at 1.5)        4.33       5.48       6.40 -0.92            9
+       Sep                        H3 open15 z2        4.60      17.24      15.84  1.41            3
+
+== H1-H3 phase thresholds on B2 (w2500 e1/x0.5); gaps are Sharpe minus the base, blocks of 12, leave-one-month-out of 9 ==
+                          variant  trades       net  sharpe  gap_full blocks_ahead  min_gap lomo_ahead  lomo_min  med_ticks  under1  added_n  added_net  added_ticks  added_win  removed_n  removed_net  removed_ticks  removed_win  shared_net_delta
+H1 mid+0.25 (open60/close60 at 1)      35 330031.87    3.87     -0.35         6/14    -1.46        0/9     -0.43       2.40    0.31        8   58946.77         1.62       0.88         13     99351.46           1.69         1.00               0.0
+ H1 mid+0.5 (open60/close60 at 1)      35 334941.37    3.89     -0.33         6/14    -1.46        0/9     -0.42       2.40    0.29        9   61086.03         1.60       0.78         14     96581.21           1.57         0.93               0.0
+   H1 mid+1 (open60/close60 at 1)      35 331441.11    3.82     -0.40         5/14    -1.45        0/9     -0.50       2.40    0.29       10   66106.05         1.62       0.80         15    105101.49           1.45         0.93               0.0
+                 H2 close30 z0.75      40 375912.98    4.29      0.07         6/14    -0.00        8/9     -0.00       2.53    0.32        1   12623.89         1.80       1.00          1      7147.46           1.02         1.00               0.0
+                  H2 close30 z0.5      44 390551.21    4.43      0.21         7/14    -0.00        9/9      0.11       1.83    0.32        5   27262.12         1.14       1.00          1      7147.46           1.02         1.00               0.0
+                 H2 close60 z0.75      40 374933.19    4.28      0.06         6/14    -0.00        8/9     -0.00       2.53    0.32        1   11644.10         1.66       1.00          1      7147.46           1.02         1.00               0.0
+                  H2 close60 z0.5      46 346401.92    3.99     -0.23         3/14    -2.43        1/9     -0.34       1.65    0.37        8   19006.66         0.52       0.50          2     43041.29           4.10         1.00               0.0
+                   H3 open15 z0.5      47 362778.51    4.07     -0.15         8/14    -1.96        2/9     -0.28       1.69    0.40       23  155390.46         1.37       0.83         16    163048.50           3.15         0.81               0.0
+                  H3 open15 z0.75      45 384953.82    4.16     -0.06         8/14    -2.08        2/9     -0.15       1.69    0.38       15   79443.36         0.84       0.80         10     64926.09           1.51         0.70               0.0
+                   H3 open15 z1.5      38 337426.86    4.02     -0.20         5/14    -1.26        0/9     -0.25       1.96    0.34        8   72810.28         2.64       0.88         10    105819.97           3.33         1.00               0.0
+                     H3 open15 z2      38 336238.69    4.01     -0.21         4/14    -1.14        0/9     -0.26       1.96    0.34       10  109889.71         3.18       0.90         12    144087.58           3.50         1.00               0.0
+                   H3 open60 z0.5      48 339987.75    3.88     -0.34         8/14    -2.95        0/9     -0.47       1.41    0.44       30  178744.80         1.13       0.83         22    209193.59           2.68         0.86               0.0
+                  H3 open60 z0.75      46 375210.85    4.14     -0.08         8/14    -2.14        1/9     -0.17       1.44    0.39       21  128460.01         1.16       0.86         15    123685.71           2.59         0.80               0.0
+                   H3 open60 z1.5      37 333371.24    4.01     -0.21         4/14    -0.89        0/9     -0.28       1.82    0.35       14  125723.69         2.36       0.86         17    162789.00           3.01         0.88               0.0
+                     H3 open60 z2      36 316974.71    3.91     -0.31         4/14    -1.08        0/9     -0.40       1.76    0.36       15  147594.77         2.61       0.87         19    201056.61           3.09         0.89               0.0
+
+-- forward-only selection within the phase family on B2: pick on all months so far, trade the next --
+test_month             pick  pick_train  pick_test  base_test   gap  test_trades
+       May   H3 open15 z0.5        1.31       7.81       8.31 -0.50            6
+       Jun H2 close30 z0.75        2.74       3.72       3.72 -0.00            4
+       Jul  H2 close30 z0.5        2.93       8.58       8.53  0.05            9
+       Aug  H2 close30 z0.5        3.90       7.61       6.59  1.02           10
+       Sep  H2 close30 z0.5        4.31      11.86      11.86  0.00            3
+
+== H4 session-anchored means: gap vs sma at the SAME cell (window x entry x exit); blocks of 12 ==
+window            1560                                            2500                                          
+entry             1.00        1.25        1.50        2.00        1.00        1.25        1.50        2.00      
+exit              0.25  0.50  0.25  0.50  0.25  0.50  0.25  0.50  0.25  0.50  0.25  0.50  0.25  0.50  0.25  0.50
+kind          K                                                                                                 
+session_close 2  -0.69 -1.09 -0.75 -1.30 -2.22 -2.41 -1.55 -1.54 -2.27 -2.21 -1.91 -1.84 -1.38 -1.41 -0.66 -0.91
+              4   0.23 -0.04  0.33 -0.16 -0.96 -1.38  0.43 -0.03 -0.48 -0.32 -0.62 -0.25 -0.07  0.15  0.14  0.27
+              6   0.56  0.37  0.72 -0.04 -0.79 -1.17 -0.42 -0.61 -0.41 -0.51  0.01 -0.35  0.13 -0.12  0.24 -0.03
+              10 -0.52 -1.21 -0.32 -1.47 -1.24 -2.15 -0.50 -1.35 -1.06 -1.31 -0.58 -0.92 -0.24 -0.75  0.33 -0.31
+session_mean  2  -0.60 -0.83 -0.55 -1.04 -1.62 -1.85 -1.22 -1.25 -1.94 -1.93 -1.50 -1.64 -1.39 -1.39 -1.37 -1.63
+              4  -0.22 -0.27  0.11 -0.13 -0.11 -0.35  0.36  0.23 -1.01 -0.83  0.20  0.45 -0.13  0.17  0.07 -0.04
+              6   0.73  0.32  0.51 -0.10 -0.90 -1.23 -0.51 -0.81 -0.45 -0.33 -0.25 -0.20  0.19  0.24 -0.32 -0.25
+              10 -0.11 -1.08  0.62 -0.92 -0.53 -1.88  0.32 -0.97 -1.23 -1.44 -0.34 -0.70 -0.11 -0.67  0.22 -0.56
+
+-- per kind/K over the 16 cells: cells ahead, mean gap, cells with >= 7/12 blocks, trades relative to sma --
+                  cells  cells_ahead  mean_gap  cells_7of12  trade_ratio
+kind          K                                                         
+session_close 2      16            0     -1.51            0         1.18
+              4      16            6     -0.17            5         1.01
+              6      16            6     -0.15            7         0.92
+              10     16            1     -0.85            3         0.50
+session_mean  2      16            0     -1.36            0         1.18
+              4      16            7     -0.09            5         1.02
+              6      16            5     -0.21            8         0.89
+              10     16            3     -0.59            6         0.52
+
+-- drop-in at B1 (w1560 e1.5/x0.5) --
+        variant  trades       net  sharpe  gap_full blocks_ahead  min_gap lomo_ahead  lomo_min  med_ticks  under1  added_n  added_net  added_ticks  added_win  removed_n  removed_net  removed_ticks  removed_win  shared_net_delta
+ session_close2      53 270958.35    2.26     -2.41         1/14   -16.22        0/9     -2.79       0.49    0.55       42  176624.70         0.33       0.60         37    350668.63           2.48         0.84         -22713.65
+ session_close4      43 366135.44    3.29     -1.38         2/14    -4.34        0/9     -1.59       2.48    0.40       29  204116.30         1.93       0.76         34    310641.39           2.51         0.88           4944.61
+ session_close6      36 330476.42    3.50     -1.17         5/14    -3.88        0/9     -1.51       2.47    0.33       29  230271.89         2.40       0.83         41    389544.32           2.48         0.85          22032.93
+session_close10      17 175565.93    2.52     -2.15         4/13   -10.67        0/9     -2.76       2.00    0.24       15  150908.65         2.00       0.80         46    432985.50           2.33         0.83         -10073.15
+  session_mean2      55 334985.37    2.82     -1.85         2/14    -9.72        0/9     -2.11       1.60    0.45       43  183078.95         0.90       0.67         36    283447.75           1.46         0.81         -32361.75
+  session_mean4      46 422875.58    4.32     -0.35         4/14    -6.93        0/9     -0.48       2.23    0.30       14  119835.54         2.08       0.86         16    145474.47           2.54         0.88         -19201.41
+  session_mean6      36 318921.92    3.44     -1.23         6/14    -5.81        0/9     -1.60       2.23    0.28       32  245414.72         1.89       0.81         44    402348.57           2.33         0.82           8139.85
+ session_mean10      18 196128.97    2.79     -1.88         6/13    -8.96        0/9     -2.47       2.00    0.28       15  145239.24         2.00       0.93         45    406799.42           2.19         0.82         -10026.76
+-- forward-only selection among the nine means at B1 --
+test_month           pick  pick_train  pick_test  base_test   gap  test_trades
+       Apr  session_mean2       -0.87       1.71       4.32 -2.61            8
+       May            sma        0.78       7.58       7.58  0.00            5
+       Jun session_mean10        2.97       5.89       8.93 -3.04            4
+       Jul session_mean10        3.57       4.12       8.09 -3.97            0
+       Aug            sma        4.20       6.40       6.40  0.00           11
+       Sep            sma        4.50      15.84      15.84  0.00            3
+
+-- drop-in at B2 (w2500 e1/x0.5) --
+        variant  trades       net  sharpe  gap_full blocks_ahead  min_gap lomo_ahead  lomo_min  med_ticks  under1  added_n  added_net  added_ticks  added_win  removed_n  removed_net  removed_ticks  removed_win  shared_net_delta
+ session_close2      48 231389.99    2.01     -2.21         1/14    -8.30        0/9     -2.89       0.54    0.58       38  182977.45         0.54       0.61         30    266076.55           2.53         0.90         -55947.46
+ session_close4      42 374025.06    3.90     -0.32         5/14    -2.32        0/9     -0.70       2.19    0.26       26  218889.36         2.37       0.77         24    212735.59           2.61         0.88          -2565.27
+ session_close6      43 346656.71    3.72     -0.51         6/14    -1.48        0/9     -0.65       1.80    0.35       19   88741.52         1.08       0.84         16     98412.28           1.06         0.81         -14109.08
+session_close10      23 219387.00    2.91     -1.31         6/13    -9.08        0/9     -1.92       2.15    0.30       20  157008.04         1.59       0.85         37    299868.65           1.82         0.89          -8188.94
+  session_mean2      50 256220.44    2.29     -1.93         1/14    -3.63        0/9     -2.47       1.00    0.50       40  203620.07         1.00       0.80         30    261989.70           2.53         0.90         -55846.48
+  session_mean4      43 358108.99    3.39     -0.83         4/14    -3.85        0/9     -1.47       1.99    0.28       30  238186.53         2.00       0.80         27    258606.35           2.59         0.93           8092.26
+  session_mean6      44 410870.30    3.89     -0.33         7/14    -1.83        0/9     -0.52       1.87    0.34       16  130701.45         1.88       0.88         12    116212.39           2.72         0.83          25944.69
+ session_mean10      23 201954.31    2.78     -1.44         6/13    -8.13        0/9     -1.98       2.00    0.30       20  153277.65         1.64       0.75         37    309246.95           1.82         0.89         -12512.95
+-- forward-only selection among the nine means at B2 --
+test_month            pick  pick_train  pick_test  base_test   gap  test_trades
+       May             sma        0.97       8.31       8.31  0.00            6
+       Jun session_close10        2.80       6.73       3.72  3.01            4
+       Jul session_close10        3.51       4.95       8.53 -3.58            1
+       Aug             sma        3.79       6.59       6.59  0.00            8
+       Sep             sma        4.09      11.86      11.86  0.00            3
+
+== H5 combinations (only where a phase variant and a mean variant both pass at the same base cell) ==
+B1: phase passes 2, mean passes 0 -> nothing to combine
+B2: phase passes 1, mean passes 0 -> nothing to combine
+
+== verdicts against the preregistered predictions ==
+  H1@B1: 0/3 variants pass (none)
+  H2@B1: 0/4 variants pass (none)
+  H3@B1: 0/8 variants pass (none)
+  H4@B1: 0/8 means pass (none)
+  H1@B2: 0/3 variants pass (none)
+  H2@B2: 1/4 variants pass (H2 close30 z0.5)
+  H3@B2: 0/8 variants pass (none)
+  H4@B2: 0/8 means pass (none)
+
+Wrote C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\ccf-signal-variants\data\runs\study_ccf_session_structure
+
