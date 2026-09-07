@@ -57,11 +57,14 @@ from backtest.engine import (  # noqa: E402
     asi8_ns,
     build_masks,
     compute_signals,
+    entry_thresholds,
     fill_prices,
     leg_costs,
     load_funding,
     load_spread_frame,
+    recorded_extras,
     run_backtest,
+    session_phase_minutes,
     taifex_night_bars,
 )
 from lib import paths  # noqa: E402
@@ -78,12 +81,23 @@ class Ladder:
     # If set, the next rung also fires once the position has been open this
     # many minutes, whatever the delta -- the "hovered long enough" branch.
     time_fallback_minutes: float | None = None
+    # If set, the next rung also fires on a bar inside the last this-many
+    # minutes of a session when the entry condition is still on for the
+    # position's side, whatever the delta -- the "still dislocated at the
+    # close, the gap is next" branch. close_rung_z is that condition's
+    # threshold; None uses the bar's own entry threshold.
+    close_rung_minutes: float | None = None
+    close_rung_z: float | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in ("split", "addon"):
             raise ValueError(f"mode must be split or addon, got {self.mode!r}")
         if self.time_fallback_minutes is not None and self.time_fallback_minutes <= 0:
             raise ValueError("time_fallback_minutes must be positive")
+        if self.close_rung_minutes is not None and self.close_rung_minutes <= 0:
+            raise ValueError("close_rung_minutes must be positive")
+        if self.close_rung_z is not None and self.close_rung_minutes is None:
+            raise ValueError("close_rung_z needs close_rung_minutes")
         need = 1 + max(len(self.day_rungs), len(self.night_rungs))
         if len(self.weights) < need:
             raise ValueError(f"{need} tranches need {need} weights, got {len(self.weights)}")
@@ -119,6 +133,12 @@ class Ladder:
             f"_d{'-'.join(f'{r:g}' for r in self.day_rungs) or 'none'}"
             f"_n{'-'.join(f'{r:g}' for r in self.night_rungs) or 'none'}"
             + (f"_t{self.time_fallback_minutes:g}" if self.time_fallback_minutes else "")
+            + (
+                f"_c{self.close_rung_minutes:g}"
+                + (f"z{self.close_rung_z:g}" if self.close_rung_z is not None else "")
+                if self.close_rung_minutes
+                else ""
+            )
         )
 
 
@@ -177,16 +197,13 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     spread = sig["spread"]
     mean, std = sig["mean"], sig["std"]  # whatever estimator the params chose
 
-    if params.session_specific and spec.session_model != "taifex_grid":
-        raise RuntimeError("session-specific thresholds need the TAIFEX clock")
     if (ladder.day_rungs != ladder.night_rungs) and spec.session_model != "taifex_grid":
         raise RuntimeError("day/night rung lists differ but the pair has no TAIFEX clock")
     is_night = (
         taifex_night_bars(index) if spec.session_model == "taifex_grid" else np.zeros(n, dtype=bool)
     )
-    entry_thr = np.full(n, float(params.entry_z))
-    if params.night_entry_z is not None:
-        entry_thr[is_night] = float(params.night_entry_z)
+    # the same per-bar entry threshold as engine.py: night rule, then phases
+    entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
 
     if params.funding and spec.funding_bars is None:
         raise RuntimeError(
@@ -202,6 +219,13 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     time_fallback_ns = (
         int(ladder.time_fallback_minutes * 60 * 1e9) if ladder.time_fallback_minutes else None
     )
+    if ladder.close_rung_minutes is not None:
+        to_close = session_phase_minutes(index, session_id)[1]
+        close_thr = (
+            np.full(n, float(ladder.close_rung_z)) if ladder.close_rung_z is not None else entry_thr
+        )
+    else:
+        to_close = close_thr = None
     realized = 0.0
     pos: dict | None = None
     pending_entry: dict | None = None
@@ -482,6 +506,16 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
                             and (ts_ns[i] - ts_ns[pos["tranches"][0]["fill_i"]]) >= time_fallback_ns
                         ):
                             pending_rung = {"k": next_k, "signal_i": i, "trigger": "time"}
+                        elif (
+                            to_close is not None
+                            and to_close[i] < ladder.close_rung_minutes
+                            and valid[i]
+                            and (
+                                (pos["side"] < 0 and z_short[i] > close_thr[i])
+                                or (pos["side"] > 0 and z_long[i] < -close_thr[i])
+                            )
+                        ):
+                            pending_rung = {"k": next_k, "signal_i": i, "trigger": "close"}
             if exited and pending_rung is not None:
                 pending_rung = None  # the exit wins
 
@@ -569,6 +603,7 @@ def summarise_scaled(
             "mean_kind": params.mean_kind,
             "sigma_kind": params.sigma_kind,
             "sigma_window": params.sigma_bars,
+            **recorded_extras(params),
         },
         "capital_twd_for_returns": capital,
         "bars": int(len(index)),
@@ -578,6 +613,10 @@ def summarise_scaled(
         "max_drawdown": float(((equity - running_max) / running_max).min()),
         **counters,
     }
+    if ladder.close_rung_minutes is not None:  # recorded only when in use
+        summary["ladder"]["close_rung_minutes"] = ladder.close_rung_minutes
+        summary["ladder"]["close_rung_z"] = ladder.close_rung_z
+        summary["n_close_rung_fills"] = int((fills["trigger"] == "close").sum()) if not fills.empty else 0
     if positions.empty:
         summary.update({"net_pnl_twd": 0.0, "period_return": 0.0})
         return summary
@@ -815,6 +854,39 @@ def self_test() -> None:
         strict = run_scaled(frame, spec, Params(10, 2.0, 0.0), Ladder((0.5, 0.5), (0.5,), (0.5,)))
         assert strict["positions"].iloc[0]["n_tranches"] == 1
 
+    def test_close_rung():
+        # A position still dislocated inside the close window adds the next
+        # tranche on the "close" trigger; nothing happens by default, and
+        # nothing when the signal is off.
+        spec = _synthetic_spec()  # us_rth: one session per calendar day
+        stamps = _minutes("2026-01-05 09:00", 100).append(_minutes("2026-01-06 09:00", 40))
+        s = _base_spread(len(stamps))
+        s[30:100] = 3.0 + 0.02 * np.arange(70)  # a drift the mean never catches: z stays on
+        s[100:] = -3.0
+        s[101::2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        ladder = Ladder((0.5, 0.5), (99.0,), (99.0,), close_rung_minutes=10, close_rung_z=1.0)
+        out = run_scaled(frame, spec, Params(10, 2.0, 0.0), ladder)
+        p = out["positions"].iloc[0]
+        f = out["fills"]
+        assert p["n_tranches"] == 2 and f.iloc[1]["trigger"] == "close", (p["n_tranches"], list(f["trigger"]))
+        assert f.iloc[1]["signal_ts"] == stamps[90] and f.iloc[1]["fill_ts"] == stamps[91], f.iloc[1]["signal_ts"]
+        assert out["summary"]["n_close_rung_fills"] == 1
+        assert ladder.label().endswith("_c10z1")
+        off = run_scaled(frame, spec, Params(10, 2.0, 0.0), Ladder((0.5, 0.5), (99.0,), (99.0,)))
+        assert off["positions"].iloc[0]["n_tranches"] == 1 and "n_close_rung_fills" not in off["summary"]
+        quiet = run_scaled(
+            frame, spec, Params(10, 2.0, 0.0),
+            Ladder((0.5, 0.5), (99.0,), (99.0,), close_rung_minutes=10, close_rung_z=5.0),
+        )
+        assert quiet["positions"].iloc[0]["n_tranches"] == 1, "a z of 5 must keep the close rung silent"
+        try:
+            Ladder((0.5, 0.5), (99.0,), (99.0,), close_rung_z=1.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("close_rung_z without close_rung_minutes must be refused")
+
     print("scaled-engine self-tests:")
     check("no-rung run is bit-identical to engine.py (plain and session thresholds)", test_gate_synthetic)
     check("largest-remainder allocation and per-session tranche plans", test_allocation)
@@ -825,6 +897,7 @@ def self_test() -> None:
     check("addon sizing and capital scaling", test_addon_sizing)
     check("time fallback fires the next rung after T minutes", test_time_fallback)
     check("funding charges only the tranches open at each settlement", test_funding_across_tranches)
+    check("close rung: fires in the close window while the signal is on, silent otherwise", test_close_rung)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -854,11 +927,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--mean-kind", choices=list(MEAN_KINDS), default="sma")
     parser.add_argument("--sigma-kind", choices=list(SIGMA_KINDS), default="sma")
     parser.add_argument("--sigma-window", type=int, default=None, help="bars; default --window")
+    parser.add_argument("--mean-sessions", type=int, default=None, help="sessions behind a session_close / session_mean mean")
+    parser.add_argument("--open-minutes", type=float, default=None)
+    parser.add_argument("--open-entry-z", type=float, default=None)
+    parser.add_argument("--close-minutes", type=float, default=None)
+    parser.add_argument("--close-entry-z", type=float, default=None)
     parser.add_argument("--weights", default="1", help="per tranche incl. the first, e.g. 0.5,0.5")
     parser.add_argument("--day-rungs", default="", help="frozen-delta thresholds, e.g. 0.5,1.0")
     parser.add_argument("--night-rungs", default="", help="frozen-delta thresholds, e.g. 0.5")
     parser.add_argument("--mode", choices=["split", "addon"], default="split")
     parser.add_argument("--time-fallback-minutes", type=float, default=None)
+    parser.add_argument("--close-rung-minutes", type=float, default=None, help="the next rung also fires in the last N minutes of a session while the entry condition is on")
+    parser.add_argument("--close-rung-z", type=float, default=None, help="threshold for that condition (default: the bar's entry threshold)")
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument("--tag", default=None)
     return parser.parse_args(argv)
@@ -875,6 +955,9 @@ def main(argv: list[str]) -> int:
     params = Params(
         args.window, args.entry_z, args.exit_z, args.night_entry_z, args.night_exit_z,
         args.mean_kind, args.sigma_kind, args.sigma_window,
+        mean_sessions=args.mean_sessions,
+        open_minutes=args.open_minutes, open_entry_z=args.open_entry_z,
+        close_minutes=args.close_minutes, close_entry_z=args.close_entry_z,
     )
     ladder = Ladder(
         parse_floats(args.weights),
@@ -882,6 +965,8 @@ def main(argv: list[str]) -> int:
         parse_floats(args.night_rungs),
         args.mode,
         args.time_fallback_minutes,
+        close_rung_minutes=args.close_rung_minutes,
+        close_rung_z=args.close_rung_z,
     )
     frame = load_spread_frame(args.spread_file or paths.feature(spec.name, "spread_1m"), spec)
     gate = gate_against_engine(frame, spec, params)
@@ -895,6 +980,7 @@ def main(argv: list[str]) -> int:
         + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + params.estimator_label()
+        + params.phase_label()
         + f"_{ladder.label()}"
     )
     out_dir = paths.run_dir(tag)

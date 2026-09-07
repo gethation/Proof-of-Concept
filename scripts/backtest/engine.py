@@ -28,7 +28,13 @@ Other rules carried from the measured system (see docs and lib.pairs):
   than the widest legitimate weekend is invalid and takes no entries.
 * The mean and sigma behind the z-score are pluggable (``Params.mean_kind``,
   ``sigma_kind``, ``sigma_window``); the defaults are the original rolling
-  mean and sample std over ``window``, bit for bit.
+  mean and sample std over ``window``, bit for bit. The session-anchored
+  means (``session_close`` / ``session_mean`` over ``mean_sessions``) hold
+  one level for a whole session, built from completed sessions only.
+* The entry threshold can depend on the phase of the session
+  (``open_minutes`` / ``open_entry_z`` for the first minutes, ``close_minutes``
+  / ``close_entry_z`` for the last); None inherits, so the default is the
+  previous engine bit for bit.
 * Session masks are derived here from lib.pairs, not read from data files.
   For a pair whose overseas leg trades through a TAIFEX halt (qff_tsm), the
   last session before any halt longer than ``halt_gap_hours`` takes no new
@@ -114,9 +120,15 @@ class Params:
     #                "session_rms"    RMS of (spread - mean) over the last sigma_window
     #                                 bars OF THE SAME TAIFEX SESSION TYPE (day/night)
     #   sigma_window bars for the sigma estimator; None inherits window
+    #   mean_kind    "session_close"  average of the previous mean_sessions COMPLETED
+    #                                 sessions' closing spreads, held for the whole
+    #                                 current session
+    #                "session_mean"   the same over every bar of those sessions
+    #   mean_sessions  sessions for the two session-anchored means; None otherwise
     mean_kind: str = "sma"
     sigma_kind: str = "sma"
     sigma_window: int | None = None
+    mean_sessions: int | None = None
     # A counterfactual multiplier on the pair's measured book width. 1.0 is the
     # measured book, and the default path bit for bit. Displacement is a
     # percentage of a price -- a fixed TWD tick over the price level -- so
@@ -129,10 +141,34 @@ class Params:
     # off path is bit-identical. Leaving it off is knowingly understating
     # cost; see docs in load_funding and --funding.
     funding: bool = False
+    # Phase thresholds: an entry threshold for the first ``open_minutes`` of
+    # every session and for the last ``close_minutes`` of one. None inherits
+    # entry_z (or night_entry_z on a TAIFEX night bar), so all-None is the
+    # previous engine bit for bit; where both apply, the phase wins over the
+    # night rule. Minutes count from the session's first bar and to its last
+    # bar -- the latter is an exchange-calendar fact (early closes), known in
+    # advance, not a lookahead.
+    open_minutes: float | None = None
+    open_entry_z: float | None = None
+    close_minutes: float | None = None
+    close_entry_z: float | None = None
 
     @property
     def session_specific(self) -> bool:
         return self.night_entry_z is not None or self.night_exit_z is not None
+
+    @property
+    def phase_specific(self) -> bool:
+        return self.open_entry_z is not None or self.close_entry_z is not None
+
+    def phase_label(self) -> str:
+        """Tag suffix for phase thresholds, e.g. ``_o15z2_c60z1``; '' when none."""
+        parts = []
+        if self.open_entry_z is not None:
+            parts.append(f"o{self.open_minutes:g}z{self.open_entry_z:g}")
+        if self.close_entry_z is not None:
+            parts.append(f"c{self.close_minutes:g}z{self.close_entry_z:g}")
+        return "".join(f"_{p}" for p in parts)
 
     @property
     def sigma_bars(self) -> int:
@@ -150,14 +186,32 @@ class Params:
         """Tag suffix for a non-default estimator, e.g. ``_mewm_sdev_ewm780``; '' on the default path."""
         parts = []
         if self.mean_kind != "sma":
-            parts.append(f"m{self.mean_kind}")
+            sessions = "" if self.mean_sessions is None else f"{self.mean_sessions}"
+            parts.append(f"m{self.mean_kind}{sessions}")
         if self.sigma_kind != "sma" or self.sigma_bars != self.window:
             parts.append(f"s{self.sigma_kind}{self.sigma_bars}")
         return "".join(f"_{p}" for p in parts)
 
 
-MEAN_KINDS = ("sma", "ewm")
+SESSION_MEAN_KINDS = ("session_close", "session_mean")
+MEAN_KINDS = ("sma", "ewm") + SESSION_MEAN_KINDS
 SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
+
+
+def recorded_extras(params: Params) -> dict:
+    """Params fields recorded in a summary only when in use, so every run that
+    predates them keeps its summary byte for byte."""
+    out: dict = {}
+    if params.mean_sessions is not None:
+        out["mean_sessions"] = params.mean_sessions
+    if params.phase_specific:
+        out["phase"] = {
+            "open_minutes": params.open_minutes,
+            "open_entry_z": params.open_entry_z,
+            "close_minutes": params.close_minutes,
+            "close_entry_z": params.close_entry_z,
+        }
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -321,6 +375,57 @@ def build_masks(
     return session_id, entry_allowed, close_allowed, force_close, is_halt
 
 
+def session_bounds(session_id: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(first bar, last bar) of every session, by session number."""
+    n = len(session_id)
+    starts = np.flatnonzero(np.r_[True, session_id[1:] != session_id[:-1]])
+    ends = np.r_[starts[1:] - 1, n - 1]
+    return starts, ends
+
+
+def session_phase_minutes(
+    index: pd.DatetimeIndex, session_id: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per bar: minutes since the session's first bar, and minutes to its last."""
+    ts = asi8_ns(index)
+    starts, ends = session_bounds(session_id)
+    return (ts - ts[starts[session_id]]) / 60e9, (ts[ends[session_id]] - ts) / 60e9
+
+
+def entry_thresholds(
+    params: Params,
+    spec: PairSpec,
+    index: pd.DatetimeIndex,
+    session_id: np.ndarray,
+    is_night: np.ndarray,
+) -> np.ndarray:
+    """The per-bar entry threshold: entry_z, the night rule on TAIFEX night
+    bars, then the phase thresholds on top of either."""
+    if params.session_specific and spec.session_model != "taifex_grid":
+        raise RuntimeError(
+            "night_entry_z / night_exit_z refer to the TAIFEX clock, which has "
+            f"no overlap with the {spec.session_model} trading window"
+        )
+    for minutes, z, name in (
+        (params.open_minutes, params.open_entry_z, "open"),
+        (params.close_minutes, params.close_entry_z, "close"),
+    ):
+        if (z is None) != (minutes is None):
+            raise ValueError(f"{name}_minutes and {name}_entry_z must be given together")
+        if minutes is not None and not minutes > 0:
+            raise ValueError(f"{name}_minutes must be positive")
+    thr = np.full(len(index), float(params.entry_z))
+    if params.night_entry_z is not None:
+        thr[is_night] = float(params.night_entry_z)
+    if params.phase_specific:
+        from_open, to_close = session_phase_minutes(index, session_id)
+        if params.open_entry_z is not None:
+            thr[from_open < params.open_minutes] = float(params.open_entry_z)
+        if params.close_entry_z is not None:
+            thr[to_close < params.close_minutes] = float(params.close_entry_z)
+    return thr
+
+
 # --------------------------------------------------------------------------
 # signals
 # --------------------------------------------------------------------------
@@ -339,18 +444,52 @@ def resolve_regimes(
     return disp, ref, tick
 
 
+def session_level(
+    spread: np.ndarray, index: pd.DatetimeIndex, spec: PairSpec, kind: str, sessions: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """(level, first_used) per bar for the session-anchored means.
+
+    The level at any bar of session s is the average of sessions s-k .. s-1
+    -- their closing spreads (``session_close``) or all their bars
+    (``session_mean``) -- so it is fixed for the whole of session s and uses
+    completed sessions only. ``first_used`` is the first bar of session s-k,
+    or -1 while fewer than k sessions have completed.
+    """
+    n = len(spread)
+    session_id = build_masks(spec, index)[0]
+    starts, ends = session_bounds(session_id)
+    n_sess = len(starts)
+    s = np.arange(n_sess)
+    level_s = np.full(n_sess, np.nan)
+    ok = s >= sessions
+    if kind == "session_close":
+        csum = np.concatenate([[0.0], np.cumsum(spread[ends])])
+        level_s[ok] = (csum[s[ok]] - csum[s[ok] - sessions]) / sessions
+    else:
+        csum = np.concatenate([[0.0], np.cumsum(np.add.reduceat(spread, starts))])
+        ccount = np.concatenate([[0], np.cumsum(ends - starts + 1)])
+        level_s[ok] = (csum[s[ok]] - csum[s[ok] - sessions]) / (
+            ccount[s[ok]] - ccount[s[ok] - sessions]
+        )
+    first_s = session_id - sessions
+    first_used = np.where(first_s >= 0, starts[np.maximum(first_s, 0)], -1)
+    return level_s[session_id], first_used
+
+
 def signal_stats(
     spread: np.ndarray, index: pd.DatetimeIndex, spec: PairSpec, params: Params
-) -> tuple[np.ndarray, np.ndarray, int]:
-    """(mean, sigma, footprint) per bar for the configured estimators.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(mean, sigma, first_used) per bar for the configured estimators.
 
     The default pair -- rolling mean and sample std of the spread over
     ``window`` -- is the original engine's exact call. Every other kind keeps
     the z-score's units and changes only how the statistics are estimated;
-    all are causal (bar i uses bars <= i). The footprint is how many trailing
-    bars the statistics reach over, for the hole rule in compute_signals: a
-    ``dev_*`` sigma at bar i is built from deviations whose own means reach
-    ``window`` bars further back, so it spans ``window + sigma_window - 1``.
+    all are causal (bar i uses bars <= i). ``first_used[i]`` is the earliest
+    bar the two statistics at bar i reach back to, or -1 while they are not
+    yet defined; the hole rule in compute_signals invalidates any bar whose
+    reach straddles a data hole. A ``dev_*`` sigma at bar i is built from
+    deviations whose own means reach further back, so its reach is the
+    mean's reach at bar ``i - sigma_window + 1``.
     """
     n = len(spread)
     w = params.window
@@ -363,28 +502,42 @@ def signal_stats(
         raise ValueError("sigma_window must be at least 2 bars")
     if sw > n:
         raise ValueError(f"sigma_window {sw} exceeds {n} available bars")
+    session_kind = params.mean_kind in SESSION_MEAN_KINDS
+    if session_kind and (params.mean_sessions is None or params.mean_sessions < 1):
+        raise ValueError(f"mean_kind={params.mean_kind!r} needs mean_sessions >= 1")
+    if not session_kind and params.mean_sessions is not None:
+        raise ValueError("mean_sessions applies to the session-anchored means only")
 
+    position = np.arange(n)
     series = pd.Series(spread)
     if params.mean_kind == "sma":
         mean = series.rolling(w, min_periods=w).mean().to_numpy()
-    else:
+        mean_first = np.where(position >= w - 1, position - w + 1, -1)
+    elif params.mean_kind == "ewm":
         mean = series.ewm(span=w, min_periods=w, adjust=True).mean().to_numpy()
+        mean_first = np.where(position >= w - 1, position - w + 1, -1)
+    else:
+        mean, mean_first = session_level(spread, index, spec, params.mean_kind, params.mean_sessions)
 
     if params.sigma_kind == "sma":
         std = series.rolling(sw, min_periods=sw).std(ddof=1).to_numpy()
-        return mean, std, max(w, sw)
+        sigma_first = np.where(position >= sw - 1, position - sw + 1, -1)
+        first_used = np.where((mean_first >= 0) & (sigma_first >= 0), np.minimum(mean_first, sigma_first), -1)
+        return mean, std, first_used
 
     dev2 = pd.Series((spread - mean) ** 2)
-    footprint = w + sw - 1
+    # the deviations a dev_* sigma uses at bar i start at bar i - sw + 1
+    oldest = position - sw + 1
+    first_used = np.where(oldest >= 0, mean_first[np.maximum(oldest, 0)], -1)
     if params.sigma_kind == "dev_rms":
         var = dev2.rolling(sw, min_periods=sw).mean().to_numpy()
     elif params.sigma_kind == "dev_ewm":
         var = dev2.ewm(span=sw, min_periods=sw, adjust=True).mean().to_numpy()
     elif params.sigma_kind == "dev_expanding":
         # Anchored at the start of the data: this estimate is meant to span
-        # everything, so only the mean's footprint counts toward the hole rule.
+        # everything, so only the mean's reach counts toward the hole rule.
         var = dev2.expanding(min_periods=sw).mean().to_numpy()
-        footprint = w
+        first_used = mean_first
     else:  # session_rms: the last sw bars of the SAME session type
         if spec.session_model != "taifex_grid":
             raise RuntimeError("sigma_kind='session_rms' refers to the TAIFEX clock")
@@ -393,7 +546,7 @@ def signal_stats(
         for mask in (night, ~night):
             if mask.any():
                 var[mask] = dev2[mask].rolling(sw, min_periods=sw).mean().to_numpy()
-    return mean, np.sqrt(var), footprint
+    return mean, np.sqrt(var), first_used
 
 
 def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
@@ -406,13 +559,14 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     if params.window > n:
         raise ValueError(f"window {params.window} exceeds {n} available bars")
 
-    mean, std, footprint = signal_stats(spread, index, spec, params)
-    if footprint > n:
-        raise ValueError(f"estimator footprint {footprint} exceeds {n} available bars")
+    mean, std, first_used = signal_stats(spread, index, spec, params)
+    defined = first_used >= 0
+    if not defined.any():
+        raise ValueError(f"the estimators' footprint exceeds the {n} available bars")
 
     # A rolling window counts bars, not time. Any window that straddles a hole
     # wider than the widest legitimate weekend averages across a market that
-    # did not exist, so it is invalid for entries. The footprint is the window
+    # did not exist, so it is invalid for entries. The reach is the window
     # itself on the default path and the estimators' combined reach otherwise.
     ts_ns = asi8_ns(index)
     hole = np.zeros(n, dtype=bool)
@@ -420,10 +574,9 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     hole[1:] = np.diff(ts_ns) > max_gap_ns
     hole_cum = np.cumsum(hole)
     spans_hole = np.zeros(n, dtype=bool)
-    w = footprint
-    # window at bar i covers rows [i-w+1, i]; the gaps inside it are
-    # hole[i-w+2 .. i], i.e. hole_cum[i] - hole_cum[i-w+1]
-    spans_hole[w - 1 :] = (hole_cum[w - 1 :] - hole_cum[: n - w + 1]) > 0
+    # the statistics at bar i cover rows [first_used[i], i]; the gaps inside
+    # are hole[first_used+1 .. i], i.e. hole_cum[i] - hole_cum[first_used]
+    spans_hole[defined] = (hole_cum[defined] - hole_cum[first_used[defined]]) > 0
 
     with np.errstate(invalid="ignore", divide="ignore"):
         z = (spread - mean) / std
@@ -623,23 +776,16 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
 
-    # Session-specific thresholds: the entry threshold is per bar; the exit
-    # threshold is resolved once, at open, from the SIGNAL bar's session.
-    if params.session_specific and spec.session_model != "taifex_grid":
-        raise RuntimeError(
-            "night_entry_z / night_exit_z refer to the TAIFEX clock, which has "
-            f"no overlap with the {spec.session_model} trading window"
-        )
-    # The night mask is always real on the TAIFEX clock (it labels every
-    # trade's entry_session); only the thresholds depend on the params.
+    # Session-specific and phase thresholds: the entry threshold is per bar;
+    # the exit threshold is resolved once, at open, from the SIGNAL bar's
+    # session. The night mask is always real on the TAIFEX clock (it labels
+    # every trade's entry_session); only the thresholds depend on the params.
     is_night = (
         taifex_night_bars(index)
         if spec.session_model == "taifex_grid"
         else np.zeros(n, dtype=bool)
     )
-    entry_thr = np.full(n, float(params.entry_z))
-    if params.night_entry_z is not None:
-        entry_thr[is_night] = float(params.night_entry_z)
+    entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
 
     if params.funding and spec.funding_bars is None:
         raise RuntimeError(
@@ -977,6 +1123,17 @@ def summarise(
         "cancelled_exits_window": cancelled_exits,
         "displacement_provenance": spec.displacement_provenance,
     }
+    summary["params"].update(recorded_extras(params))
+    if params.phase_specific:
+        if n_trades:
+            from_open, to_close = session_phase_minutes(index, session_id)
+            at = index.get_indexer(pd.DatetimeIndex(trades["entry_signal_ts"]))
+            phase = np.full(n_trades, "mid", dtype=object)
+            if params.close_entry_z is not None:
+                phase[to_close[at] < params.close_minutes] = "close"
+            if params.open_entry_z is not None:
+                phase[from_open[at] < params.open_minutes] = "open"
+            summary["entries_by_phase"] = pd.Series(phase).value_counts().to_dict()
     if n_trades == 0:
         summary.update(
             {
@@ -1888,6 +2045,115 @@ def self_test() -> None:
         else:
             raise AssertionError("--funding on a pair with no funding series must be refused")
 
+    def test_phase_thresholds():
+        # All-None and phase thresholds equal to entry_z are the previous
+        # engine bit for bit; a high open threshold blocks the open-window
+        # signal only; a low close threshold admits a late signal only.
+        spec = _synthetic_spec()  # us_rth: one session per calendar day
+        stamps = _minutes("2026-01-05 09:00", 120).append(_minutes("2026-01-06 09:00", 120))
+        s = _base_spread(len(stamps))
+        s[40:46] = 3.0  # mid-session spike on day 1
+        s[46:71] = -3.0  # its reversion
+        s[47:71:2] = -2.9
+        # day 1's last 10 minutes: z ~ 1.7, between 1.0 and 2.0; the plateau
+        # runs into day 2's first bars so the session boundary is not a jump
+        s[110:123] = 0.22
+        s[123:129] = 3.0  # day 2, minutes 3-8: an open-window spike
+        s[129:200] = -3.0
+        s[130:200:2] = -2.9
+        frame = _synthetic_frame(s, stamps)
+        base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+        same = run_backtest(
+            frame, spec,
+            Params(10, 2.0, 0.0, open_minutes=15, open_entry_z=2.0, close_minutes=15, close_entry_z=2.0),
+        )
+        assert base["trades"].equals(same["trades"]), "phase thresholds equal to entry_z changed a trade"
+        assert np.array_equal(base["equity"]["equity"].to_numpy(), same["equity"]["equity"].to_numpy())
+        signals = pd.DatetimeIndex(base["trades"]["entry_signal_ts"])
+        assert stamps[40] in signals and stamps[123] in signals, "base must take the mid and the open spike"
+        assert not ((signals >= stamps[110]) & (signals < stamps[120])).any(), "z~1.6 must not clear 2.0"
+        blocked = pd.DatetimeIndex(
+            run_backtest(frame, spec, Params(10, 2.0, 0.0, open_minutes=15, open_entry_z=10.0))["trades"]["entry_signal_ts"]
+        )
+        assert stamps[40] in blocked, "the mid-session spike is outside the open window"
+        assert not ((blocked >= stamps[120]) & (blocked < stamps[135])).any(), "open threshold 10 must block the open window"
+        loose = run_backtest(frame, spec, Params(10, 2.0, 0.0, close_minutes=15, close_entry_z=1.0))
+        late = pd.DatetimeIndex(loose["trades"]["entry_signal_ts"])
+        assert stamps[110] in late, "close threshold 1.0 must admit the late z~1.6 signal"
+        assert loose["summary"]["entries_by_phase"].get("close", 0) >= 1
+        assert loose["summary"]["params"]["phase"]["close_entry_z"] == 1.0
+        assert "phase" not in base["summary"]["params"], "the default run must not record a phase block"
+        assert Params(10, 2.0, 0.0, open_minutes=15, open_entry_z=2.5).phase_label() == "_o15z2.5"
+        for bad in (
+            Params(10, 2.0, 0.0, open_minutes=15),
+            Params(10, 2.0, 0.0, close_entry_z=1.0),
+            Params(10, 2.0, 0.0, open_minutes=-5, open_entry_z=1.0),
+        ):
+            try:
+                run_backtest(frame, spec, bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("phase fields must come in pairs with positive minutes")
+
+    def test_session_means_match_reference():
+        # The two session-anchored means against a plain loop, frozen within
+        # each session, defined only once k sessions have completed.
+        spec = _synthetic_spec()
+        pieces = [_minutes(f"2026-01-{d:02d} 09:00", 30) for d in range(5, 12)]
+        stamps = pieces[0].append(pieces[1:])
+        rng = np.random.default_rng(11)
+        s = rng.normal(0, 1, len(stamps)).cumsum() * 0.2 + rng.normal(0, 0.5, len(stamps))
+        n, k, w = len(s), 3, 20
+        position = np.arange(n)
+        for kind in ("session_close", "session_mean"):
+            mean, _, first_used = signal_stats(s, stamps, spec, Params(w, 2.0, 0.0, mean_kind=kind, mean_sessions=k))
+            ref = np.full(n, np.nan)
+            ref_first = np.full(n, -1)
+            for i in range(n):
+                sess = i // 30
+                if sess >= k:
+                    prev = [np.arange(30 * j, 30 * (j + 1)) for j in range(sess - k, sess)]
+                    ref[i] = (
+                        np.mean([s[r[-1]] for r in prev]) if kind == "session_close"
+                        else np.mean(np.concatenate([s[r] for r in prev]))
+                    )
+                    ref_first[i] = 30 * (sess - k)
+            assert np.allclose(mean, ref, equal_nan=True), f"{kind} level differs from the loop"
+            for j in range(k, 7):
+                assert np.ptp(mean[30 * j : 30 * (j + 1)]) == 0.0, f"{kind} must hold still within a session"
+            sigma_first = np.where(position >= w - 1, position - w + 1, -1)
+            expected = np.where((ref_first >= 0) & (sigma_first >= 0), np.minimum(ref_first, sigma_first), -1)
+            assert np.array_equal(first_used, expected), f"{kind} first_used differs from the loop"
+        assert Params(w, 2.0, 0.0, mean_kind="session_close", mean_sessions=4).estimator_label() == "_msession_close4"
+        for bad in (
+            Params(w, 2.0, 0.0, mean_kind="session_close"),
+            Params(w, 2.0, 0.0, mean_kind="session_mean", mean_sessions=0),
+            Params(w, 2.0, 0.0, mean_sessions=3),
+        ):
+            try:
+                signal_stats(s, stamps, spec, bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("mean_sessions must go with a session mean, and be >= 1")
+
+    def test_session_mean_reach_spans_hole():
+        # A session mean reaches back k completed sessions; if that reach
+        # straddles a data hole the bar is invalid, exactly like a window.
+        spec = _synthetic_spec()
+        days = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-19", "2026-01-20", "2026-01-21"]
+        pieces = [_minutes(f"{d} 09:00", 30) for d in days]
+        stamps = pieces[0].append(pieces[1:])
+        frame = _synthetic_frame(_base_spread(len(stamps)), stamps)
+        sig = compute_signals(frame, spec, Params(10, 2.0, 0.0, mean_kind="session_close", mean_sessions=2))
+        valid = sig["valid"]
+        sid = build_masks(spec, pd.DatetimeIndex(stamps))[0]
+        assert not valid[sid <= 1].any(), "no level before two sessions have completed"
+        assert valid[sid == 2].all(), "session 3 uses sessions 1-2, no hole between"
+        assert not valid[sid == 3].any() and not valid[sid == 4].any(), "a reach across the 12-day hole is invalid"
+        assert valid[sid == 5].all(), "session 6 uses sessions 4-5, both after the hole"
+
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
     check("displacement gates entry", test_displacement_gates_entry)
@@ -1915,6 +2181,9 @@ def self_test() -> None:
     check("a settlement between bars books at the later bar", test_funding_booked_at_next_bar)
     check("ledger identity survives funding; zero rate is free", test_funding_ledger_and_zero_rate)
     check("funding on a pair with no series is refused", test_funding_requires_a_series)
+    check("phase thresholds: None/equal inherit, open blocks, close admits", test_phase_thresholds)
+    check("session-anchored means match an independent loop", test_session_means_match_reference)
+    check("a session mean's reach across a hole takes no entries", test_session_mean_reach_spans_hole)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -1963,6 +2232,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Bars for the sigma estimator (default: --window).",
     )
+    parser.add_argument(
+        "--mean-sessions",
+        type=int,
+        default=None,
+        help="Completed sessions behind a session_close / session_mean mean.",
+    )
+    parser.add_argument("--open-minutes", type=float, default=None, help="Length of the open phase, minutes from the session's first bar.")
+    parser.add_argument("--open-entry-z", type=float, default=None, help="Entry threshold inside the open phase (default: --entry-z).")
+    parser.add_argument("--close-minutes", type=float, default=None, help="Length of the close phase, minutes to the session's last bar.")
+    parser.add_argument("--close-entry-z", type=float, default=None, help="Entry threshold inside the close phase (default: --entry-z).")
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
@@ -2046,8 +2325,13 @@ def main(argv: list[str]) -> int:
         mean_kind=args.mean_kind,
         sigma_kind=args.sigma_kind,
         sigma_window=args.sigma_window,
+        mean_sessions=args.mean_sessions,
         displacement_scale=args.displacement_scale,
         funding=args.funding,
+        open_minutes=args.open_minutes,
+        open_entry_z=args.open_entry_z,
+        close_minutes=args.close_minutes,
+        close_entry_z=args.close_entry_z,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -2065,6 +2349,7 @@ def main(argv: list[str]) -> int:
         + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + params.estimator_label()
+        + params.phase_label()
         + ("_funding" if params.funding else "")
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
