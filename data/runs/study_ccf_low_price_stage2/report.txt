@@ -1,0 +1,218 @@
+base B1t on ccf_umc_tiered: low region Sharpe 1.81 net 103,400 25 trades ann 15.3%; low blocks [1.59, 1.02, -0.33, 4.56]; high blocks [8.54, 8.09, 6.4, 15.84]
+candidate bar: >= 3/4 low blocks ahead, >= 3/4 leave-one-out folds ahead, low net >= 0.8 x base (82,720)
+
+====================================================================================================
+H1 bar/exit
+====================================================================================================
+         variant  low_sharpe   low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                     blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+   w1560 e1.5/x0        2.38 121847.59          33     0.82              2.80              17.63               0  [1.22, 10.43, 0.65, 4.67]                 3           3       1.18         7.75 371897.76                  1       True
+w1560 e1.5/x0.25        2.33 124248.15          29     0.83              3.95              24.47               0  [1.63, 8.52, -0.04, 4.46]                 3           3       1.20         7.42 383072.24                  0       True
+ w1560 e1.5/x0.5        1.81 103399.58          25     0.68              3.58              48.07               0  [1.59, 1.02, -0.33, 4.56]                 0           0       1.00         8.11 425575.63                  0      False
+     w1560 e2/x0        2.69  92530.28          18     0.78              4.36              27.37               0 [-0.23, 8.86, -0.34, 5.61]                 2           4       0.89         6.49 272933.46                  0      False
+  w1560 e2/x0.25        2.77  98054.02          17     0.82              4.78              47.63               0   [0.3, 5.57, -0.69, 6.12]                 2           3       0.95         5.73 251257.23                  0      False
+   w1560 e2/x0.5        2.64 103616.12          16     0.81              4.60              48.05               0  [0.26, 1.47, -0.05, 6.37]                 3           3       1.00         6.12 274896.92                  0       True
+   w1560 e2.5/x0        2.80  92576.02          13     0.85              5.12              24.30               0  [-0.21, 7.75, -0.05, 6.0]                 3           4       0.90         3.25 108486.90                  0       True
+w1560 e2.5/x0.25        3.08 103803.70          13     0.92              5.12              30.30               0   [0.32, 7.86, -0.4, 6.36]                 2           4       1.00         3.17 116900.87                  0      False
+ w1560 e2.5/x0.5        2.76 103916.49          12     0.83              5.54              46.34               0    [0.28, 2.61, 0.1, 6.19]                 3           3       1.00         3.36 127647.37                  0       True
+  w1560 e2/x0                              cohorts: shared   n   3  net    17,234  win  67%  median/contract    234  median net bps   20.4   (base on the same entries: net 17,562) | added    n  15  net    75,296  win  80%  median/contract    880  median net bps   68.6 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  w1560 e2/x0.25                           cohorts: shared   n   3  net    14,766  win  67%  median/contract     25  median net bps    1.9   (base on the same entries: net 17,562) | added    n  14  net    83,288  win  86%  median/contract  1,092  median net bps   79.4 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  w1560 e2.5/x0.25                         cohorts: shared   n   3  net    14,766  win  67%  median/contract     25  median net bps    1.9   (base on the same entries: net 17,562) | added    n  10  net    89,037  win 100%  median/contract  1,126  median net bps   87.0 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  CANDIDATE w1560 e1.5/x0:
+     shared   n  25  net    81,844  win  76%  median/contract    507  median net bps   36.8   (base on the same entries: net 103,400)
+     added    n   8  net    40,003  win 100%  median/contract    729  median net bps   60.3
+     removed  n   0
+  CANDIDATE w1560 e1.5/x0.25:
+     shared   n  25  net   102,173  win  80%  median/contract    791  median net bps   48.5   (base on the same entries: net 103,400)
+     added    n   4  net    22,075  win 100%  median/contract    710  median net bps   50.7
+     removed  n   0
+  CANDIDATE w1560 e2/x0.5:
+     shared   n   3  net    17,562  win  33%  median/contract     -1  median net bps   -0.0   (base on the same entries: net 17,562)
+     added    n  13  net    86,054  win  92%  median/contract  1,248  median net bps   85.9
+     removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  CANDIDATE w1560 e2.5/x0:
+     shared   n   3  net    17,234  win  67%  median/contract    234  median net bps   20.4   (base on the same entries: net 17,562)
+     added    n  10  net    75,342  win  90%  median/contract  1,062  median net bps   81.7
+     removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  CANDIDATE w1560 e2.5/x0.5:
+     shared   n   3  net    17,562  win  33%  median/contract     -1  median net bps   -0.0   (base on the same entries: net 17,562)
+     added    n   9  net    86,355  win 100%  median/contract  1,214  median net bps   99.1
+     removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  forward-only: [('Feb', 'w1560 e1.5/x0.25', 32446, 6748), ('Mar', 'w1560 e1.5/x0.25', -645, -4304), ('Apr-May8', 'w1560 e1.5/x0', 58553, 68017)]  -> stitched net 90,353 vs base 70,461
+
+====================================================================================================
+H2 window
+====================================================================================================
+         variant  low_sharpe   low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                    blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+w1560 e1.5/x0.25        2.33 124248.15          29     0.83              3.95              24.47               0 [1.63, 8.52, -0.04, 4.46]                 3           3       1.20         7.42 383072.24                  0       True
+ w1560 e1.5/x0.5        1.81 103399.58          25     0.68              3.58              48.07               0 [1.59, 1.02, -0.33, 4.56]                 0           0       1.00         8.11 425575.63                  0      False
+  w1560 e2/x0.25        2.77  98054.02          17     0.82              4.78              47.63               0  [0.3, 5.57, -0.69, 6.12]                 2           3       0.95         5.73 251257.23                  0      False
+   w1560 e2/x0.5        2.64 103616.12          16     0.81              4.60              48.05               0 [0.26, 1.47, -0.05, 6.37]                 3           3       1.00         6.12 274896.92                  0       True
+w2500 e1.5/x0.25        2.04  82530.00          14     0.79              4.56              71.47               0 [0.89, 1.02, -1.01, 6.07]                 2           3       0.80         5.36 205588.63                  0      False
+ w2500 e1.5/x0.5        2.60 106825.83          13     0.92              6.03              73.10               0 [1.08, 1.29, -0.35, 6.77]                 2           3       1.03         5.46 219377.36                  0      False
+  w2500 e2/x0.25        2.21  87112.34          11     0.91              5.41              72.72               0   [0.89, 1.41, -1.2, 5.6]                 2           3       0.84         4.35 128127.37                  0      False
+   w2500 e2/x0.5        2.57 105142.18          11     1.00              6.38              73.10               0 [1.08, 1.68, -1.25, 6.24]                 2           3       1.02         4.64 138980.29                  0      False
+w3120 e1.5/x0.25        2.52  87846.25          10     0.90              4.08              71.34               0  [3.74, 1.39, -1.2, 6.02]                 3           3       0.85         5.74 189170.70                  1       True
+ w3120 e1.5/x0.5        2.70  92430.74           9     1.00              5.30              95.98               0 [3.74, 1.26, -0.49, 5.77]                 3           3       0.89         3.64 138409.74                  0       True
+  w3120 e2/x0.25        2.04  53361.02           6     1.00              5.29              61.63               0  [nan, 0.98, -0.44, 6.13]                 1           3       0.52         5.62 150965.02                  0      False
+   w3120 e2/x0.5        2.53  64568.17           6     1.00              5.51              84.38               0   [nan, 1.08, 1.34, 5.83]                 3           4       0.62         3.84 135550.36                  0      False
+w3900 e1.5/x0.25        2.75  71251.45           9     1.00              4.02              69.67               0   [nan, 1.08, 2.46, 6.11]                 3           4       0.69         3.13 110934.29                  1      False
+ w3900 e1.5/x0.5        3.00  78859.52           8     1.00              5.02              80.68               0    [nan, 1.0, 2.91, 6.39]                 2           4       0.76         2.86 102003.82                  1      False
+  w3900 e2/x0.25        3.71  66704.73           6     1.00              6.19              45.91               0      [nan, nan, 2.3, 6.9]                 2           4       0.65         3.69 128306.01                  0      False
+   w3900 e2/x0.5        3.93  72052.06           5     1.00              7.05              49.33               0    [nan, nan, 2.46, 7.11]                 2           4       0.70         3.75 132823.90                  0      False
+  w1560 e2/x0.25                           cohorts: shared   n   3  net    14,766  win  67%  median/contract     25  median net bps    1.9   (base on the same entries: net 17,562) | added    n  14  net    83,288  win  86%  median/contract  1,092  median net bps   79.4 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  w2500 e1.5/x0.25                         cohorts: shared   n   5  net    24,600  win  80%  median/contract    139  median net bps   10.5   (base on the same entries: net 25,264) | added    n   9  net    57,930  win  78%  median/contract  1,206  median net bps   77.4 | removed  n  20  net    78,136  win  75%  median/contract    758  median net bps   52.6
+  w2500 e1.5/x0.5                          cohorts: shared   n   4  net    35,044  win 100%  median/contract  1,061  median net bps   71.3   (base on the same entries: net 25,376) | added    n   9  net    71,782  win  89%  median/contract  1,206  median net bps   86.2 | removed  n  21  net    78,024  win  71%  median/contract    716  median net bps   50.1
+  w2500 e2/x0.25                           cohorts: shared   n   3  net    15,873  win  67%  median/contract    139  median net bps   10.5   (base on the same entries: net 16,915) | added    n   8  net    71,239  win 100%  median/contract  1,410  median net bps   89.6 | removed  n  22  net    86,484  win  73%  median/contract    758  median net bps   52.6
+  w2500 e2/x0.5                            cohorts: shared   n   3  net    25,203  win 100%  median/contract    481  median net bps   42.0   (base on the same entries: net 16,915) | added    n   8  net    79,939  win 100%  median/contract  1,612  median net bps  104.8 | removed  n  22  net    86,484  win  73%  median/contract    758  median net bps   52.6
+  w3120 e2/x0.25                           cohorts: shared   n   0   (base on the same entries: net 0) | added    n   6  net    53,361  win 100%  median/contract  1,058  median net bps   83.1 | removed  n  25  net   103,400  win  68%  median/contract    716  median net bps   50.1
+  w3120 e2/x0.5                            cohorts: shared   n   0   (base on the same entries: net 0) | added    n   6  net    64,568  win 100%  median/contract  1,103  median net bps   90.3 | removed  n  25  net   103,400  win  68%  median/contract    716  median net bps   50.1
+  w3900 e1.5/x0.25                         cohorts: shared   n   1  net    10,601  win 100%  median/contract  1,767  median net bps  110.0   (base on the same entries: net 8,467) | added    n   8  net    60,650  win 100%  median/contract    775  median net bps   67.6 | removed  n  24  net    94,932  win  67%  median/contract    506  median net bps   38.3
+  w3900 e1.5/x0.5                          cohorts: shared   n   1  net    11,453  win 100%  median/contract  1,909  median net bps  118.9   (base on the same entries: net 8,467) | added    n   7  net    67,407  win 100%  median/contract    905  median net bps   74.9 | removed  n  24  net    94,932  win  67%  median/contract    506  median net bps   38.3
+  w3900 e2/x0.25                           cohorts: shared   n   0   (base on the same entries: net 0) | added    n   6  net    66,705  win 100%  median/contract  1,237  median net bps  105.7 | removed  n  25  net   103,400  win  68%  median/contract    716  median net bps   50.1
+  w3900 e2/x0.5                            cohorts: shared   n   0   (base on the same entries: net 0) | added    n   5  net    72,052  win 100%  median/contract  1,411  median net bps  124.4 | removed  n  25  net   103,400  win  68%  median/contract    716  median net bps   50.1
+  CANDIDATE w1560 e1.5/x0.25:
+     shared   n  25  net   102,173  win  80%  median/contract    791  median net bps   48.5   (base on the same entries: net 103,400)
+     added    n   4  net    22,075  win 100%  median/contract    710  median net bps   50.7
+     removed  n   0
+  CANDIDATE w1560 e2/x0.5:
+     shared   n   3  net    17,562  win  33%  median/contract     -1  median net bps   -0.0   (base on the same entries: net 17,562)
+     added    n  13  net    86,054  win  92%  median/contract  1,248  median net bps   85.9
+     removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  CANDIDATE w3120 e1.5/x0.25:
+     shared   n   1  net    -3,000  win   0%  median/contract   -375  median net bps  -30.8   (base on the same entries: net -112)
+     added    n   9  net    90,847  win 100%  median/contract    966  median net bps   60.0
+     removed  n  24  net   103,511  win  71%  median/contract    758  median net bps   52.6
+  CANDIDATE w3120 e1.5/x0.5:
+     shared   n   1  net     4,246  win 100%  median/contract    531  median net bps   43.6   (base on the same entries: net -112)
+     added    n   8  net    88,184  win 100%  median/contract  1,571  median net bps  100.4
+     removed  n  24  net   103,511  win  71%  median/contract    758  median net bps   52.6
+  forward-only: [('Feb', 'w1560 e1.5/x0.25', 32446, 6748), ('Mar', 'w1560 e1.5/x0.25', -645, -4304), ('Apr-May8', 'w1560 e1.5/x0.25', 58484, 68017)]  -> stitched net 90,284 vs base 70,461
+
+====================================================================================================
+H3a time stop
+====================================================================================================
+               variant  low_sharpe  low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                     blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+w1560 e1.5/x0.25 hold1        0.63 26713.88          40     0.60              1.12              23.68              28  [1.85, 5.14, -2.21, 0.48]                 2           0       0.26         2.57 184601.57                  0      False
+ w1560 e1.5/x0.5 hold1        0.02  -790.12          40     0.52              0.62              23.86              30 [1.91, -1.31, -2.44, 0.81]                 1           0      -0.01         2.44 180395.03                  0      False
+  w1560 e2/x0.25 hold1        0.96 36553.34          22     0.64              3.02              23.98              17 [-0.19, 2.04, -0.69, 2.41]                 1           0       0.35         2.32 130602.57                  0      False
+   w1560 e2/x0.5 hold1        1.13 45377.75          22     0.64              3.02              23.98              17 [-0.12, 1.87, -0.36, 2.62]                 1           0       0.44         2.53 145982.89                  0      False
+w1560 e1.5/x0.25 hold2        1.56 81577.03          33     0.79              3.78              23.85              12  [0.39, 8.39, -1.07, 3.39]                 1           2       0.79         4.38 261475.91                  0      False
+ w1560 e1.5/x0.5 hold2        0.91 49389.51          33     0.67              3.58              47.67              13 [0.43, -0.28, -1.22, 3.76]                 0           0       0.48         4.56 281291.99                  0      False
+  w1560 e2/x0.25 hold2        2.40 88053.19          19     0.84              5.02              45.50               7  [0.67, 5.81, -2.02, 5.18]                 2           3       0.85         4.13 192555.82                  0      False
+   w1560 e2/x0.5 hold2        2.41 94830.19          19     0.79              5.67              47.63               8  [0.73, 5.72, -1.38, 4.72]                 2           4       0.92         4.52 217949.84                  0      False
+  w1560 e1.5/x0.25 hold1                   cohorts: shared   n  23  net     5,765  win  65%  median/contract    219  median net bps   19.1   (base on the same entries: net 96,846) | added    n  17  net    20,948  win  53%  median/contract    265  median net bps   21.9 | removed  n   2  net     6,553  win 100%  median/contract    465  median net bps   31.8
+  w1560 e1.5/x0.5 hold1                    cohorts: shared   n  23  net   -10,650  win  57%  median/contract    164  median net bps   11.3   (base on the same entries: net 96,846) | added    n  17  net     9,860  win  47%  median/contract    -33  median net bps   -2.9 | removed  n   2  net     6,553  win 100%  median/contract    465  median net bps   31.8
+  w1560 e2/x0.25 hold1                     cohorts: shared   n   3  net    10,285  win  33%  median/contract   -111  median net bps   -9.7   (base on the same entries: net 17,562) | added    n  19  net    26,269  win  68%  median/contract    614  median net bps   49.3 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  w1560 e2/x0.5 hold1                      cohorts: shared   n   3  net    12,812  win  33%  median/contract   -111  median net bps   -9.7   (base on the same entries: net 17,562) | added    n  19  net    32,566  win  68%  median/contract    614  median net bps   49.3 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  w1560 e1.5/x0.25 hold2                   cohorts: shared   n  25  net    21,952  win  72%  median/contract    648  median net bps   48.5   (base on the same entries: net 103,400) | added    n   8  net    59,625  win 100%  median/contract    810  median net bps   68.1 | removed  n   0
+  w1560 e1.5/x0.5 hold2                    cohorts: shared   n  25  net     7,872  win  64%  median/contract    648  median net bps   50.1   (base on the same entries: net 103,400) | added    n   8  net    41,518  win  75%  median/contract    835  median net bps   70.4 | removed  n   0
+  w1560 e2/x0.25 hold2                     cohorts: shared   n   3  net    11,971  win  67%  median/contract  1,004  median net bps   75.9   (base on the same entries: net 17,562) | added    n  16  net    76,083  win  88%  median/contract  1,092  median net bps   77.5 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  w1560 e2/x0.5 hold2                      cohorts: shared   n   3  net    14,498  win  67%  median/contract  1,004  median net bps   75.9   (base on the same entries: net 17,562) | added    n  16  net    80,332  win  81%  median/contract  1,182  median net bps   81.1 | removed  n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  forward-only: [('Feb', 'w1560 e1.5/x0.5 hold1', -8619, 6748), ('Mar', 'w1560 e1.5/x0.25 hold1', -23624, -4304), ('Apr-May8', 'w1560 e2/x0.5 hold2', 73397, 68017)]  -> stitched net 41,154 vs base 70,461
+
+====================================================================================================
+H3b late entry
+====================================================================================================
+                           variant  low_sharpe   low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                      blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+         w1560 e1.5/x0.5 close60z1        1.65  92106.71          26     0.69              3.21              47.89               0     [1.4, 1.02, 0.17, 4.09]                 2           1       0.89         6.97 359402.24                  0      False
+   w1560 e1.5/x0.5 close60z1 hold1       -1.15 -55863.05          45     0.49             -0.16              23.70              35 [1.61, -3.85, -2.46, -1.49]                 1           0      -0.54         1.59 114641.27                  0      False
+       w1560 e1.5/x0.5 close60z1.5        1.81 103399.58          25     0.68              3.58              48.07               0   [1.59, 1.02, -0.33, 4.56]                 0           0       1.00         8.11 425575.63                  0      False
+ w1560 e1.5/x0.5 close60z1.5 hold1        0.02   -790.12          40     0.52              0.62              23.86              30  [1.91, -1.31, -2.44, 0.81]                 1           0      -0.01         2.44 180395.03                  0      False
+        w1560 e1.5/x0.5 close120z1        1.64  91374.02          26     0.69              3.00              47.89               0     [1.4, 1.02, 0.11, 4.09]                 2           1       0.88         6.94 355830.88                  0      False
+  w1560 e1.5/x0.5 close120z1 hold1       -1.22 -59382.76          45     0.47             -0.41              23.70              35 [1.61, -3.85, -2.75, -1.49]                 1           0      -0.57         1.48 105987.79                  0      False
+      w1560 e1.5/x0.5 close120z1.5        1.81 103399.58          25     0.68              3.58              48.07               0   [1.59, 1.02, -0.33, 4.56]                 0           0       1.00         8.11 425575.63                  0      False
+w1560 e1.5/x0.5 close120z1.5 hold1        0.02   -790.12          40     0.52              0.62              23.86              30  [1.91, -1.31, -2.44, 0.81]                 1           0      -0.01         2.44 180395.03                  0      False
+  w1560 e1.5/x0.5 close60z1                cohorts: shared   n  22  net    76,460  win  68%  median/contract    506  median net bps   38.3   (base on the same entries: net 76,460) | added    n   4  net    15,647  win  75%  median/contract    641  median net bps   49.6 | removed  n   3  net    26,939  win  67%  median/contract  2,248  median net bps  141.8
+  w1560 e1.5/x0.5 close60z1 hold1          cohorts: shared   n  21  net    -6,338  win  57%  median/contract    164  median net bps   11.3   (base on the same entries: net 87,713) | added    n  24  net   -49,525  win  42%  median/contract   -353  median net bps  -28.9 | removed  n   4  net    15,687  win  75%  median/contract    465  median net bps   31.8
+  w1560 e1.5/x0.5 close60z1.5              cohorts: shared   n  25  net   103,400  win  68%  median/contract    716  median net bps   50.1   (base on the same entries: net 103,400) | added    n   0 | removed  n   0
+  w1560 e1.5/x0.5 close60z1.5 hold1        cohorts: shared   n  23  net   -10,650  win  57%  median/contract    164  median net bps   11.3   (base on the same entries: net 96,846) | added    n  17  net     9,860  win  47%  median/contract    -33  median net bps   -2.9 | removed  n   2  net     6,553  win 100%  median/contract    465  median net bps   31.8
+  w1560 e1.5/x0.5 close120z1               cohorts: shared   n  22  net    76,460  win  68%  median/contract    506  median net bps   38.3   (base on the same entries: net 76,460) | added    n   4  net    14,914  win  75%  median/contract    600  median net bps   46.0 | removed  n   3  net    26,939  win  67%  median/contract  2,248  median net bps  141.8
+  w1560 e1.5/x0.5 close120z1 hold1         cohorts: shared   n  21  net    -6,338  win  57%  median/contract    164  median net bps   11.3   (base on the same entries: net 87,713) | added    n  24  net   -53,045  win  38%  median/contract   -351  median net bps  -28.8 | removed  n   4  net    15,687  win  75%  median/contract    465  median net bps   31.8
+  w1560 e1.5/x0.5 close120z1.5             cohorts: shared   n  25  net   103,400  win  68%  median/contract    716  median net bps   50.1   (base on the same entries: net 103,400) | added    n   0 | removed  n   0
+  w1560 e1.5/x0.5 close120z1.5 hold1       cohorts: shared   n  23  net   -10,650  win  57%  median/contract    164  median net bps   11.3   (base on the same entries: net 96,846) | added    n  17  net     9,860  win  47%  median/contract    -33  median net bps   -2.9 | removed  n   2  net     6,553  win 100%  median/contract    465  median net bps   31.8
+  forward-only: [('Feb', 'w1560 e1.5/x0.5 close60z1.5 hold1', -8619, 6748), ('Mar', 'w1560 e1.5/x0.5 close60z1.5', -4304, -4304), ('Apr-May8', 'w1560 e1.5/x0.5 close60z1', 54580, 68017)]  -> stitched net 41,657 vs base 70,461
+
+====================================================================================================
+H3c open block
+====================================================================================================
+                   variant  low_sharpe   low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                    blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+w1560 e1.5/x0.5 open30z2.5        1.97 113455.36          25     0.76              2.43              47.50               0   [1.7, 0.9, -0.18, 4.91]                 3           4       1.10         7.78 367458.25                  2       True
+  w1560 e1.5/x0.5 open30z3        1.93 107454.19          24     0.75              2.42              47.77               0  [1.51, 0.9, -0.18, 4.91]                 2           3       1.04         7.64 351741.80                  2      False
+w1560 e1.5/x0.5 open60z2.5        1.91 109335.25          25     0.76              2.43              47.00               0 [1.73, 0.74, -0.53, 4.91]                 2           4       1.06         7.66 381211.05                  2      False
+  w1560 e1.5/x0.5 open60z3        1.87 103334.08          24     0.75              2.42              47.52               0 [1.54, 0.74, -0.53, 4.91]                 1           3       1.00         7.55 368571.60                  2      False
+  w1560 e1.5/x0.5 open30z3                 cohorts: shared   n  15  net    93,943  win  73%  median/contract  1,077  median net bps   85.4   (base on the same entries: net 93,943) | added    n   9  net    13,511  win  78%  median/contract    203  median net bps   16.1 | removed  n  10  net     9,456  win  60%  median/contract     58  median net bps    4.9
+  w1560 e1.5/x0.5 open60z2.5               cohorts: shared   n  15  net    81,326  win  73%  median/contract    944  median net bps   77.9   (base on the same entries: net 81,326) | added    n  10  net    28,010  win  80%  median/contract    245  median net bps   19.9 | removed  n  10  net    22,074  win  60%  median/contract    186  median net bps   15.5
+  w1560 e1.5/x0.5 open60z3                 cohorts: shared   n  14  net    81,149  win  71%  median/contract  1,011  median net bps   81.7   (base on the same entries: net 81,149) | added    n  10  net    22,185  win  80%  median/contract    245  median net bps   19.9 | removed  n  11  net    22,250  win  64%  median/contract     97  median net bps    8.0
+  CANDIDATE w1560 e1.5/x0.5 open30z2.5:
+     shared   n  16  net    94,119  win  75%  median/contract  1,011  median net bps   81.7   (base on the same entries: net 94,119)
+     added    n   9  net    19,336  win  78%  median/contract    203  median net bps   16.1
+     removed  n   9  net     9,280  win  56%  median/contract     97  median net bps    8.0
+  forward-only: [('Feb', 'w1560 e1.5/x0.5 open60z2.5', 4737, 6748), ('Mar', 'w1560 e1.5/x0.5 open30z2.5', -2373, -4304), ('Apr-May8', 'w1560 e1.5/x0.5 open30z2.5', 73790, 68017)]  -> stitched net 76,155 vs base 70,461
+
+====================================================================================================
+H4 session level
+====================================================================================================
+                       variant  low_sharpe   low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                     blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+ w1560 e1.5/x0.5 session_mean4        1.93 115691.60          25     0.68              3.99              48.07               0  [2.23, 0.01, -0.24, 4.78]                 3           3       1.12         7.53 380669.15                  1       True
+ w1560 e1.5/x0.5 session_mean6        1.72  83817.25          17     0.76              2.73              72.38               0 [-0.72, 0.19, -0.34, 7.14]                 1           2       0.81         6.09 277217.60                  1      False
+w1560 e1.5/x0.5 session_close4        1.69  86395.18          21     0.67              2.01              71.13               0 [1.29, -0.08, -0.52, 4.76]                 1           1       0.84         5.68 322928.97                  0      False
+w1560 e1.5/x0.5 session_close6        1.74  85816.94          19     0.74              2.92              71.98               0  [-0.84, 0.33, 0.73, 6.98]                 2           2       0.83         6.39 296183.93                  1      False
+  w1560 e1.5/x0.5 session_mean6            cohorts: shared   n   4  net    33,808  win 100%  median/contract  1,058  median net bps   70.9   (base on the same entries: net 25,142) | added    n  13  net    50,009  win  69%  median/contract    546  median net bps   50.4 | removed  n  21  net    78,258  win  71%  median/contract    716  median net bps   50.1
+  w1560 e1.5/x0.5 session_close4           cohorts: shared   n   9  net    44,521  win  67%  median/contract    857  median net bps   55.2   (base on the same entries: net 62,579) | added    n  12  net    41,875  win  67%  median/contract    384  median net bps   33.0 | removed  n  16  net    40,821  win  62%  median/contract    197  median net bps   17.3
+  w1560 e1.5/x0.5 session_close6           cohorts: shared   n   5  net    29,459  win  60%  median/contract  1,171  median net bps   86.4   (base on the same entries: net 37,168) | added    n  14  net    56,358  win  79%  median/contract    550  median net bps   45.8 | removed  n  20  net    66,232  win  70%  median/contract    506  median net bps   38.3
+  CANDIDATE w1560 e1.5/x0.5 session_mean4:
+     shared   n  18  net    64,609  win  61%  median/contract    422  median net bps   31.6   (base on the same entries: net 59,586)
+     added    n   7  net    51,083  win  86%  median/contract  1,155  median net bps   97.1
+     removed  n   7  net    43,814  win  86%  median/contract    911  median net bps   61.9
+  forward-only: [('Feb', 'w1560 e1.5/x0.5 session_mean4', -512, 6748), ('Mar', 'w1560 e1.5/x0.5 session_mean4', -3331, -4304), ('Apr-May8', 'w1560 e1.5/x0.5 session_mean4', 75020, 68017)]  -> stitched net 71,176 vs base 70,461
+
+====================================================================================================
+H5 combinations of the families' best candidates
+====================================================================================================
+best candidate per family: H1: w1560 e2.5/x0, H2: w3120 e1.5/x0.5, H3: w1560 e1.5/x0.5 open30z2.5
+                   variant  low_sharpe  low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                    blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+             w3120 e2.5/x0        2.02 52328.21           5     1.00              4.40              73.08               0   [nan, 0.9, -0.39, 5.81]                 1           3       0.51         4.04  88852.20                  0      False
+  w1560 e2.5/x0 open30z2.5        2.80 92576.02          13     0.85              5.12              24.30               0 [-0.21, 7.75, -0.05, 6.0]                 3           4       0.90         3.25 108486.90                  0       True
+w3120 e1.5/x0.5 open30z2.5        2.66 90556.80           9     1.00              6.29              95.50               0 [3.74, 1.26, -0.28, 5.91]                 4           3       0.88         3.55 126692.34                  0       True
+  w3120 e2.5/x0 open30z2.5        2.02 52328.21           5     1.00              4.40              73.08               0   [nan, 0.9, -0.39, 5.81]                 1           3       0.51         4.04  88852.20                  0      False
+  w3120 e2.5/x0                                      vs w1560 e2.5/x0: ahead 0/4 blocks, net x0.57 -> adds nothing
+  w1560 e2.5/x0 open30z2.5                           vs w1560 e2.5/x0: ahead 0/4 blocks, net x1.00 -> adds nothing
+  w3120 e1.5/x0.5 open30z2.5                         vs w3120 e1.5/x0.5: ahead 4/4 blocks, net x0.98 -> carried
+  w3120 e2.5/x0 open30z2.5                           vs w1560 e2.5/x0: ahead 0/4 blocks, net x0.57 -> adds nothing
+
+====================================================================================================
+E  post hoc (not preregistered; excluded from the verdicts): the net-best exit with the weak passes
+====================================================================================================
+                                  variant  low_sharpe   low_net  low_trades  low_win  low_median_ticks  low_median_hold_h  low_time_exits                    blocks  low_blocks_ahead  lomo_ahead  net_ratio  high_sharpe  high_net  high_blocks_ahead  candidate
+              w1560 e1.5/x0.25 open30z2.5        2.36 128216.43          28     0.82              3.24              23.98               0  [1.74, 6.11, 0.16, 4.85]                 4           4       1.24         7.06 330442.28                  0       True
+           w1560 e1.5/x0.25 session_mean4        1.76  99275.02          27     0.70              3.99              48.00               0 [1.91, 1.26, -0.86, 4.32]                 2           2       0.96         7.35 370261.38                  1      False
+w1560 e1.5/x0.25 session_mean4 open30z2.5        1.93 108494.23          27     0.70              3.10              47.50               0 [1.92, 1.26, -0.55, 4.64]                 3           3       1.05         6.77 305159.15                  0       True
+  w1560 e1.5/x0.25 open30z2.5                        cohorts: shared   n  16  net    91,929  win  88%  median/contract    930  median net bps   62.1   (base on the same entries: net 94,119) | added    n  12  net    36,288  win  75%  median/contract    227  median net bps   18.9 | removed  n   9  net     9,280  win  56%  median/contract     97  median net bps    8.0
+  w1560 e1.5/x0.25 session_mean4                     cohorts: shared   n  18  net    44,621  win  67%  median/contract    210  median net bps   18.2   (base on the same entries: net 59,586) | added    n   9  net    54,654  win  78%  median/contract  1,119  median net bps   90.0 | removed  n   7  net    43,814  win  86%  median/contract    911  median net bps   61.9
+  w1560 e1.5/x0.25 session_mean4 open30z2.5          cohorts: shared   n  12  net    48,511  win  75%  median/contract    871  median net bps   63.6   (base on the same entries: net 58,338) | added    n  15  net    59,983  win  67%  median/contract    485  median net bps   31.2 | removed  n  13  net    45,061  win  69%  median/contract    296  median net bps   26.6
+
+====================================================================================================
+verdicts
+====================================================================================================
+13 candidate(s) of 52 preregistered variants:
+  H1 bar/exit      w1560 e1.5/x0                                 low Sharpe 2.38 (base 1.81) net 121,848 blocks 3/4 lomo 3/4 | high: Sharpe 7.75 (base 8.11) blocks ahead 1/4 -> low-region specific
+  H1 bar/exit      w1560 e1.5/x0.25                              low Sharpe 2.33 (base 1.81) net 124,248 blocks 3/4 lomo 3/4 | high: Sharpe 7.42 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H1 bar/exit      w1560 e2/x0.5                                 low Sharpe 2.64 (base 1.81) net 103,616 blocks 3/4 lomo 3/4 | high: Sharpe 6.12 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H1 bar/exit      w1560 e2.5/x0                                 low Sharpe 2.80 (base 1.81) net 92,576 blocks 3/4 lomo 4/4 | high: Sharpe 3.25 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H1 bar/exit      w1560 e2.5/x0.5                               low Sharpe 2.76 (base 1.81) net 103,916 blocks 3/4 lomo 3/4 | high: Sharpe 3.36 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H2 window        w1560 e1.5/x0.25                              low Sharpe 2.33 (base 1.81) net 124,248 blocks 3/4 lomo 3/4 | high: Sharpe 7.42 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H2 window        w1560 e2/x0.5                                 low Sharpe 2.64 (base 1.81) net 103,616 blocks 3/4 lomo 3/4 | high: Sharpe 6.12 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H2 window        w3120 e1.5/x0.25                              low Sharpe 2.52 (base 1.81) net 87,846 blocks 3/4 lomo 3/4 | high: Sharpe 5.74 (base 8.11) blocks ahead 1/4 -> low-region specific
+  H2 window        w3120 e1.5/x0.5                               low Sharpe 2.70 (base 1.81) net 92,431 blocks 3/4 lomo 3/4 | high: Sharpe 3.64 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H3c open block   w1560 e1.5/x0.5 open30z2.5                    low Sharpe 1.97 (base 1.81) net 113,455 blocks 3/4 lomo 4/4 | high: Sharpe 7.78 (base 8.11) blocks ahead 2/4 -> mixed above 100
+  H4 session level w1560 e1.5/x0.5 session_mean4                 low Sharpe 1.93 (base 1.81) net 115,692 blocks 3/4 lomo 3/4 | high: Sharpe 7.53 (base 8.11) blocks ahead 1/4 -> low-region specific
+  H5 H1+H3         w1560 e2.5/x0 open30z2.5                      low Sharpe 2.80 (base 1.81) net 92,576 blocks 3/4 lomo 4/4 | high: Sharpe 3.25 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H5 H2+H3         w3120 e1.5/x0.5 open30z2.5                    low Sharpe 2.66 (base 1.81) net 90,557 blocks 4/4 lomo 3/4 | high: Sharpe 3.55 (base 8.11) blocks ahead 0/4 -> low-region specific
+  H1 bar/exit      candidates 5/9; best low Sharpe 3.08 (w1560 e2.5/x0.25); max blocks ahead 3/4
+  H2 window        candidates 4/16; best low Sharpe 3.93 (w3900 e2/x0.5); max blocks ahead 3/4
+  H3a time stop    candidates 0/8; best low Sharpe 2.41 (w1560 e2/x0.5 hold2); max blocks ahead 2/4
+  H3b late entry   candidates 0/8; best low Sharpe 1.81 (w1560 e1.5/x0.5 close60z1.5); max blocks ahead 2/4
+  H3c open block   candidates 1/4; best low Sharpe 1.97 (w1560 e1.5/x0.5 open30z2.5); max blocks ahead 3/4
+  H4 session level candidates 1/4; best low Sharpe 1.93 (w1560 e1.5/x0.5 session_mean4); max blocks ahead 3/4
+
+wrote C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\ccf-low-price\data\runs\study_ccf_low_price_stage2
