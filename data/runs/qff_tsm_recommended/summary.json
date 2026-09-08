@@ -14,11 +14,11 @@
     "sigma_window": 995,
     "funding": false
   },
-  "bars": 116950,
-  "sessions": 235,
+  "bars": 117946,
+  "sessions": 237,
   "period_start": "2026-03-12 00:00:00+08:00",
-  "period_end": "2026-09-05 05:00:00+08:00",
-  "period_days": 177.20833333333334,
+  "period_end": "2026-09-08 13:44:00+08:00",
+  "period_days": 180.57222222222222,
   "n_trades": 51,
   "cancelled_entries_delay": 3,
   "cancelled_entries_size": 0,
@@ -39,14 +39,13 @@
   "median_ticks": 4.148292195094395,
   "mean_ticks": 6.025280504501211,
   "pct_trades_under_1_tick": 0.23529411764705882,
-  "sharpe_session": 3.5665288058741034,
+  "sharpe_session": 3.550686212038123,
   "max_drawdown": -0.021213723685728648,
   "tw_entry_fill_close_basis": 0.0196078431372549,
   "tw_exit_fill_close_basis": 0.13725490196078433,
   "exit_reasons": {
     "signal": 46,
-    "halt": 4,
-    "end_of_data": 1
+    "halt": 5
   },
   "entries_by_session": {
     "day": 40,
