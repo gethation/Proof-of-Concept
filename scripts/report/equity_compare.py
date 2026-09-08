@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from lib import paths  # noqa: E402
@@ -178,6 +179,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--run", action="append", required=True, help="TAG[=LABEL]; first is emphasised")
     ap.add_argument("--title", default=None)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--start", default=None, help="Taipei time; draw and score only bars at or after it")
+    ap.add_argument("--end", default=None, help="Taipei time; draw and score only bars at or before it")
     args = ap.parse_args(argv)
 
     runs = []
@@ -195,6 +198,39 @@ def main(argv: list[str]) -> int:
         merged = merged.merge(eq[["timestamp", "equity"]].rename(columns={"equity": f"e{k}"}), on="timestamp", how="inner")
     if merged.empty:
         raise SystemExit("runs share no timestamps -- are they from the same spread frame?")
+    # A window draws a slice and RE-SCORES it: the summary's figures are the
+    # whole run's and would be wrong for the slice, so net, return, drawdown,
+    # trade count and the session Sharpe are recomputed on the bars kept.
+    windowed = args.start is not None or args.end is not None
+    if windowed:
+        lo = pd.Timestamp(args.start, tz="Asia/Taipei") if args.start else merged["timestamp"].iloc[0]
+        hi = pd.Timestamp(args.end, tz="Asia/Taipei") if args.end else merged["timestamp"].iloc[-1]
+        merged = merged[(merged["timestamp"] >= lo) & (merged["timestamp"] <= hi)].reset_index(drop=True)
+        if merged.empty:
+            raise SystemExit("the window keeps no bars")
+    window_stats = {}
+    if windowed:
+        from backtest.engine import TRADING_DAYS_PER_YEAR, build_masks
+
+        index = pd.DatetimeIndex(merged["timestamp"])
+        session_id = build_masks(spec, index)[0]
+        last = np.zeros(len(index), dtype=bool)
+        last[:-1] = session_id[1:] != session_id[:-1]
+        last[-1] = True
+        for k, (_, _, summary) in enumerate(runs):
+            e = merged[f"e{k}"].to_numpy(dtype=float)
+            start_eq = capital if index[0] == runs[k][1]["timestamp"].iloc[0] else float(e[0])
+            se = np.concatenate([[start_eq], e[last]])
+            r = np.diff(se) / se[:-1]
+            sharpe = float(r.mean() / r.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR)) if len(r) > 1 and r.std(ddof=1) > 0 else float("nan")
+            running = np.maximum.accumulate(np.concatenate([[start_eq], e]))
+            dd = float(((np.concatenate([[start_eq], e]) - running) / running).min())
+            tag = args.run[k].partition("=")[0]
+            trades = pd.read_csv(paths.run_dir(tag) / "trades.csv")
+            exits = pd.to_datetime(trades["exit_ts"], utc=True).dt.tz_convert("Asia/Taipei")
+            n = int(((exits >= index[0]) & (exits <= index[-1])).sum())
+            window_stats[k] = {"net_pnl_twd": float(e[-1] - start_eq), "period_return": float((e[-1] - start_eq) / start_eq),
+                               "max_drawdown": dd, "n_trades": n, "sharpe_session": sharpe}
     bucket = merged["timestamp"].dt.floor("30min")
     keep = merged.groupby(bucket, sort=False).tail(1).index
     for k in range(len(runs)):
@@ -212,6 +248,8 @@ def main(argv: list[str]) -> int:
         color = COLORS[k % len(COLORS)]
         series.append({"label": label, "color": color, "emph": k == 0,
                        "e": [round(float(v), 2) for v in ds[f"e{k}"]]})
+        if windowed:
+            summary = {**summary, **window_stats[k]}
         net = summary.get("net_pnl_twd", 0.0)
         ret = summary.get("period_return", 0.0)
         cls = "up" if net >= 0 else "down"
@@ -227,7 +265,8 @@ def main(argv: list[str]) -> int:
 
     title = args.title or f"{pair} 權益曲線比較"
     subtitle = (f"{ds['timestamp'].iloc[0]:%Y-%m-%d} → {ds['timestamp'].iloc[-1]:%Y-%m-%d} · "
-                f"起始資金 {capital:,.0f} TWD · 每 30 分鐘取最後值")
+                f"起始資金 {capital:,.0f} TWD · 每 30 分鐘取最後值"
+                + ("（區間切片：表中數字以此區間重算）" if windowed else ""))
     footnote = FOOTNOTES[spec.session_model]
     if "INHERITED" in spec.displacement_provenance:
         footnote += "displacement 為 Binance 簿上量測的繼承值，OKX 簿較薄，成本可能低估。"

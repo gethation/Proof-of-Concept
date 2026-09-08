@@ -1,0 +1,85 @@
+{
+  "pair": "ccf_umc_tiered",
+  "entry_sessions": "all",
+  "exit_sessions": "all",
+  "overseas_fee_model": "ibkr_adr",
+  "params": {
+    "window": 1560,
+    "entry_z": 1.5,
+    "exit_z": 0.25,
+    "night_entry_z": null,
+    "night_exit_z": null,
+    "mean_kind": "sma",
+    "sigma_kind": "sma",
+    "sigma_window": 1560,
+    "funding": false
+  },
+  "bars": 60682,
+  "sessions": 156,
+  "period_start": "2026-01-06 22:30:00+08:00",
+  "period_end": "2026-09-05 03:59:00+08:00",
+  "period_days": 241.22847222222222,
+  "n_trades": 63,
+  "cancelled_entries_delay": 4,
+  "cancelled_entries_size": 0,
+  "cancelled_exits_window": 0,
+  "displacement_provenance": "the >= 100 TWD tier is ccf_umc's measured book (2,618 live CCF quote bars at 121.50); every other tier is that book's rule at its own tick -- half-tick plus the ADR's half-cent -- derived, not measured",
+  "tick_schedule": [
+    {
+      "price_floor": 10.0,
+      "tick_size_twd": 0.05,
+      "displacement": 0.1255900000000001,
+      "displacement_ref_price": 45.0
+    },
+    {
+      "price_floor": 50.0,
+      "tick_size_twd": 0.1,
+      "displacement": 0.1358591666666667,
+      "displacement_ref_price": 60.0
+    },
+    {
+      "price_floor": 100.0,
+      "tick_size_twd": 0.5,
+      "displacement": 0.2317,
+      "displacement_ref_price": 121.5
+    },
+    {
+      "price_floor": 500.0,
+      "tick_size_twd": 1.0,
+      "displacement": 0.08858591666666667,
+      "displacement_ref_price": 600.0
+    },
+    {
+      "price_floor": 1000.0,
+      "tick_size_twd": 5.0,
+      "displacement": 0.21095962500000004,
+      "displacement_ref_price": 1200.0
+    }
+  ],
+  "net_pnl_twd": 507320.38264403754,
+  "gross_pnl_twd": 839142.0436766682,
+  "total_costs_twd": 331821.6610326304,
+  "fill_costs_twd": 331821.6610326304,
+  "funding_twd": 0.0,
+  "funding_settlements": 0,
+  "funding_trades": 0,
+  "funding_paid_twd": 0.0,
+  "funding_received_twd": -0.0,
+  "crossing_cost_share": 0.6627050365418297,
+  "period_return": 0.2536601913220188,
+  "win_rate": 0.873015873015873,
+  "median_ticks": 3.2846808361607835,
+  "mean_ticks": 2.9692095961427163,
+  "pct_trades_under_1_tick": 0.19047619047619047,
+  "sharpe_session": 4.633829604075531,
+  "max_drawdown": -0.030081791426826297,
+  "tw_entry_fill_close_basis": 0.19047619047619047,
+  "tw_exit_fill_close_basis": 0.25396825396825395,
+  "exit_reasons": {
+    "signal": 63
+  },
+  "entries_by_session": {
+    "rth": 63
+  },
+  "median_entry_delay_minutes": 1.0
+}
