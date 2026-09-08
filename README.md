@@ -15,20 +15,42 @@ believe any edge smaller than the cost of crossing two order books.
 | `ccf_umc` | TAIFEX CCF (2,000 sh/contract) | NYSE:UMC ADR (=5 sh) | FX_IDC USDTWD splice | NYSE RTH |
 | `qff_tsm` | TAIFEX QFF (100 sh/contract) | OKX TSM-USDT perp (=5 sh) | BitoPro USDT/TWD 1m | TAIFEX clock |
 
-## Branches
+## Branches and tags
 
-`main` carries the engine and everything every variant needs: the pair
-registry, the ingest and feature pipeline, the engine and its scaled-entry
-sibling, the reports, and the research tools (`walk_forward.py` above all --
-no strategy claim in this repo should be made without it). Every knob added
-here defaults to the previous behaviour and is pinned by a self-test that
-proves the default path is bit-identical, so `main` can absorb capability
-without changing any result. Fixes and core work land here.
+`main` carries the core and nothing beyond it: the pair registry, the ingest
+and feature pipeline, the engine and its scaled-entry sibling, the reports,
+and `walk_forward.py` -- no strategy claim in this repo should be made
+without it. Every knob added here defaults to the previous behaviour and is
+pinned by a self-test that proves the default path is bit-identical, so
+`main` can absorb capability without changing any result.
+
+The only runs tracked here are the three that are configuration:
+
+| run | pair | what it is |
+|---|---|---|
+| `qff_tsm_recommended` | qff_tsm | the adopted configuration: w2340, 1.5 / 0.25, night 2.5, deviation-EWMA sigma at span 995 |
+| `qff_tsm_best` | qff_tsm | the baseline -- the same shape as ccf_umc's (one threshold pair, level sigma, no night rule) at qff's own parameters |
+| `ccf_umc_best` | ccf_umc | ccf_umc's configuration, unchanged since it was first found and still the best measured |
 
 A strategy variant gets its own branch off `main`. What makes it an
 experiment is the parameters it runs and the conclusion it reaches, not new
 core code; if it needs an engine capability, that capability belongs on
 `main` behind a default-off switch and the branch merely turns it on.
+
+When the experiment reaches its answer, the answer comes back here -- as
+configuration, or as a row in `docs/index.md` -- and the branch is frozen as
+an annotated tag and deleted. The tag's message says what was asked, what was
+answered, and which data vintage it was measured on, because a study's number
+is only comparable to the bars it ran on:
+
+```
+git tag -n99 -l 'study/*'      # what each study asked, and what it answered
+git show study/qff-signal-sigma:scripts/research/sigma_estimators.py
+```
+
+`archive/main-2026-09-08` is `main` as it stood before it was trimmed to this
+shape: every grid, sweep and study run that used to be tracked here, each at
+its original path.
 
 ## Running
 
@@ -43,19 +65,22 @@ conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm   # d
 conda run -n ConceptProof python scripts/features/spread.py --pair ccf_umc
 ```
 
-Per-run `equity.csv` and the EV study's `bars.csv` come back by re-running
-the run or study that made them; every `summary.json` beside them is
-tracked, so the numbers are checkable without rebuilding anything.
+Per-run `equity.csv` comes back by re-running the run that made it; every
+`summary.json` beside it is tracked, so the numbers are checkable without
+rebuilding anything.
 
 ```
 conda run -n ConceptProof python scripts/backtest/engine.py --self-test
-conda run -n ConceptProof python scripts/backtest/engine.py --pair ccf_umc --window 1950 --entry-z 2 --exit-z 0.25
+conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
+conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
 conda run -n ConceptProof python scripts/update_data.py            # refresh bars + rebuild spreads
 ```
 
 Single runs and grids write to `data/runs/<tag>/` (trades.csv, equity.csv,
-summary.json / grid.csv, survivors.csv).
+summary.json / grid.csv, survivors.csv). `reproduce.py --list` prints the
+exact command behind each tracked run, read back out of the run's own output
+rather than from a hand-written table.
 
 ## Layout
 
@@ -82,29 +107,26 @@ scripts/
   report/     grid.py (parameter sweep + tick-based screen)
               equity_chart.py / equity_compare.py (one run, or several runs
               overlaid on one interactive chart)
-  research/   ev_table.py (second-tranche expected value by frozen-frame
-              state: what one more contract nets, added at each point of a
-              baseline trade; the pre-check for any scaled-entry rule)
-              session_params.py (day x night threshold sweep: does each
-              session want its own entry / exit z? diagonal = ordinary grid)
-              scaled_sweep.py (ladders vs the plain engine on the same
-              thresholds: Sharpe, drawdown, monthly record, 70/30 time split)
+  research/   walk_forward.py (block walk-forward over a whole selection
+              pipeline -- choose on one block, score on the next -- so a rule
+              that only fits its sample says so. The study tools that used to
+              sit beside it went with their studies; see docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte      tracked
   bars/       canonical 1m series per venue, append-merged        tracked
   features/   spread files (pure function of bars)                rebuilt
-  runs/       trades, fills, summaries, grids, reports            tracked
-              equity.csv and the EV study's bars.csv              rebuilt
+  runs/       the three configuration runs above                 tracked
+              their equity.csv                                    rebuilt
 ```
 
 Tracked or not follows one question: can this be got back? `data/raw` and
 `data/bars` cannot — TAIFEX publishes 30 trading days, tvdatafeed's
 anonymous endpoint about 19, OKX not much more — so they are source, and
 history exists only because the updaters run on a schedule and append-merge.
-Everything under `data/features`, plus the two per-bar dumps in `data/runs`,
-is a pure function of the above and of parameters that are themselves
-recorded, so it is rebuilt on demand.
+Everything under `data/features`, plus each run's `equity.csv`, is a pure
+function of the above and of parameters that are themselves recorded, so it
+is rebuilt on demand.
 
 Ordinary Git holds all of it; Git LFS was tried and reverted. The bar series
 are the case LFS is worst at: an append-merge rewrites the whole file, but
@@ -168,7 +190,7 @@ series is neither.
   qff_tsm); if it does not, suspect the displacement is not reaching the
   fills.
 
-## Current qff_tsm configuration (adopted 2026-09-03; the 2026-09-02 configuration is the reference)
+## Current qff_tsm configuration (adopted 2026-09-03)
 
 ```
 conda run -n ConceptProof python scripts/backtest/engine.py --pair qff_tsm \
@@ -185,12 +207,14 @@ selection pipeline as a whole scored below the fixed original out of
 sample. Second, the z-score's sigma is an EWMA RMS of the deviation from
 the rolling mean, span one TAIFEX trading day (995 bars), instead of the
 sample std of the spread over the window. The search that found it and the
-second round that tried to break it are an experiment and live on the
-`qff-signal-variants` branch (`sigma_estimators.py`, `sigma_validation.py`,
+second round that tried to break it are an experiment and are frozen in the
+tag `study/qff-signal-sigma` (`sigma_estimators.py`, `sigma_validation.py`,
 and the `study_sigma_*` runs); what belongs here is the conclusion and the
-configuration it changed. Against the 2026-09-02 configuration at the same
-thresholds
-(`data/runs/qff_tsm_recommended_2026-09-02`): Sharpe 3.91 vs 2.85, net 344k
+configuration it changed. The 2026-09-02 configuration is the same command
+with `--sigma-kind` left at its default, so the comparison is one run away;
+the run directory it was measured in is kept at
+`archive/main-2026-09-08:data/runs/qff_tsm_recommended_2026-09-02`. Against
+it at the same thresholds: Sharpe 3.91 vs 2.85, net 344k
 vs 277k, drawdown -2.1% vs -2.7%, 49 trades vs 60 (11 night vs 19), 20% under
 one tick vs 28%; ahead in all 8 held-out blocks (three two-month, five
 monthly; minimum +0.41); ahead 4 of 4 months when the span is chosen
@@ -218,12 +242,13 @@ against the 2026-09-02 configuration on the September-October sessions --
 which no part of this search has seen -- and re-measure OKX's book before
 trading it.
 
-The halt/weekend rule stays on. `scripts/research/weekend_rule.py` measures
-what it costs: turning it off is worth about +32k net and +0.4 Sharpe on the
-2026-09-02 configuration, consistently across every block. Re-measured on the
-adopted sigma it is smaller -- about +12k and +0.31 -- because the deviation
-scale already declines most of the trades the rule would have blocked; that
-re-measurement is on the `qff-signal-variants` branch. Either way it is among
+The halt/weekend rule stays on. `weekend_rule.py`, in the tag
+`study/qff-signal-sigma`, measures what it costs: turning it off is worth
+about +32k net and +0.4 Sharpe on the 2026-09-02 configuration, consistently
+across every block. Re-measured on the adopted sigma it is smaller --
++11,993 and +0.29 on the 2026-09-06 data -- because the deviation scale
+already declines most of the trades the rule would have blocked, and the
+rule-off run carries a position through 5 halts rather than 11. Either way it is among
 the steadiest improvements anyone has found here. It is still not taken,
 because
 the frame has **no bars inside a halt**: the run holding through gaps of up
@@ -241,9 +266,9 @@ deviation EWMA; ccf_umc runs the sample std of the level, and moving it loses
 0.7 to 1.5 Sharpe at that pair's own best cell.
 
 Two studies asked why, independently and with different methods --
-`ccf-sigma-transfer` (five hypotheses written down first, both pairs side by
-side) and `codex/ccf-sigma-diagnostics` (six preregistered hypotheses, 38
-controlled interventions). **They agree on the mechanism.** Both locate it at
+`study/ccf-sigma-transfer` (five hypotheses written down first, both pairs
+side by side) and `study/ccf-sigma-diagnostics` (six preregistered
+hypotheses, 38 controlled interventions). **They agree on the mechanism.** Both locate it at
 entry selection rather than exits: the two configurations share only 11 of 43
 ccf entries, and a 2x2 that assigns old and new sigma to entry and exit
 separately puts +26,673 TWD on the entry side against -22,866 on the exit.

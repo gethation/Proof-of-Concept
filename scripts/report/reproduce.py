@@ -2,7 +2,7 @@
 
     python scripts/report/reproduce.py --list          # show what it would run
     python scripts/report/reproduce.py                 # run everything, then diff
-    python scripts/report/reproduce.py --only grid_    # one family at a time
+    python scripts/report/reproduce.py --only qff_     # one family at a time
 
 Every output here is deterministic (no timestamps in summary.json; every
 resample is seeded) and everything but equity.csv and the EV study's bars.csv
@@ -14,10 +14,14 @@ names the run and the line.
 **The invocation is reconstructed from each run's own recorded output**, never
 from a hand-written table, which would rot the first time a study's parameters
 changed and fail silently by reproducing the wrong thing. A run records its
-pair and Params; a scaled sweep records each ladder, and its --config order
-survives as grid.csv's row order; a grid's swept axes are the distinct values
-in its own table. Only GRID_FLAGS is guessed -- the five grids' session and fee
-flags are recorded nowhere but their tag names.
+pair and Params; a grid's swept axes are the distinct values in its own
+table. Only GRID_FLAGS is guessed -- a grid's session and fee flags are
+recorded nowhere but its tag name.
+
+main tracks the three runs that are configuration and nothing else, so what
+this script reconstructs today is three engine invocations. The study
+reconstructions went with the scripts they called, to the tag
+archive/main-2026-09-08.
 
 Two failure modes are worth naming. A dirty diff on anything in
 RECONSTRUCTION_GUESSED is more likely a wrong command than a code regression:
@@ -56,9 +60,6 @@ GRID_FLAGS = {
     "grid_qff_tsm_night_feeibkr": ["--entry-sessions", "night", "--exit-sessions", "night",
                                    "--overseas-fee", "ibkr"],
 }
-
-# Reference rows the sweep adds by itself; they are not --config arguments.
-SCALED_REFERENCE_DIRS = {"B0_plain_w2340_e1.5-x0.25", "B1_plain__same_thresholds"}
 
 # summary.json names the fee model; the CLI takes a shorter choice.
 FEE_MODEL_TO_FLAG = {"bps": "bps", "ibkr_adr": "ibkr"}
@@ -132,43 +133,9 @@ def parse_grid_axes(path: Path) -> dict[str, list[str]]:
     return axes
 
 
-def scaled_label_order(grid_csv: Path) -> list[str]:
-    """The --config order the sweep was given, read back from its own table."""
-    import csv
-
-    if not grid_csv.exists():
-        return []
-    with grid_csv.open(newline="", encoding="utf-8") as fh:
-        labels = [row["label"] for row in csv.DictReader(fh)]
-    return [ln for ln in labels if not ln.startswith(("B0 ", "B1 "))]
-
-
-def ladder_config(label: str, summary: dict) -> str:
-    """Rebuild one --config string from the ladder the run recorded."""
-    lad = summary["ladder"]
-    weights = ",".join(fmt(w) for w in lad.get("weights") or [])
-    day = ",".join(fmt(r) for r in lad.get("day_rungs") or [])
-    night = ",".join(fmt(r) for r in lad.get("night_rungs") or [])
-    spec = f"{lad.get('mode', 'split')}:{weights}:{day}:{night}"
-    # scaled.py does not serialise Ladder.time_fallback_minutes into the ladder
-    # dict -- the only surviving trace is the "_t<minutes>" suffix its derived
-    # label carries. Read it back from there rather than guessing from the tag,
-    # and note that a run whose label loses that suffix stops being reproducible.
-    fallback = lad.get("time_fallback_minutes")
-    if fallback is None:
-        head, sep, tail = str(lad.get("label", "")).rpartition("_t")
-        if sep and tail.replace(".", "", 1).isdigit():
-            fallback = float(tail)
-    if fallback is not None:
-        spec += f":{fmt(fallback)}"
-    return f"{label}={spec}"
-
-
 def classify(tag: str, d: Path) -> tuple[str, list[str] | None, str]:
     """Return (kind, argv, note). argv None means it cannot be reproduced."""
     summary_path = d / "summary.json"
-    sub_summaries = sorted(p for p in d.glob("*/summary.json"))
-
     if tag in GRID_FLAGS and (d / "grid.csv").exists() and not summary_path.exists():
         pair = "ccf_umc" if "ccf_umc" in tag else "qff_tsm"
         axes = parse_grid_axes(d / "grid.csv")
@@ -179,60 +146,12 @@ def classify(tag: str, d: Path) -> tuple[str, list[str] | None, str]:
                 *GRID_FLAGS[tag], "--tag", tag]
         return "grid", argv, "axes read from grid.csv; flags from tag name"
 
-    if tag == "study_weekend_rule":
-        return "weekend_rule", ["scripts/research/weekend_rule.py", "--pair", "qff_tsm"], ""
-
     if tag.startswith("study_walk_forward_"):
         scheme = tag.rsplit("_", 1)[-1]
         return "walk_forward", ["scripts/research/walk_forward.py", "--scheme", scheme], ""
 
-    # A scaled sweep: per-config subdirectories, each recording its ladder.
-    if sub_summaries and not summary_path.exists():
-        by_dir, base = {}, None
-        for p in sub_summaries:
-            s = read_json(p)
-            if "ladder" not in s:
-                return "unknown", None, f"{p.parent.name}/summary.json has no ladder"
-            if p.parent.name in SCALED_REFERENCE_DIRS:
-                if p.parent.name == "B1_plain__same_thresholds":
-                    base = s
-                continue
-            by_dir[p.parent.name] = s
-        if base is None:
-            return "unknown", None, "no B1 reference to read thresholds from"
-        argv = ["scripts/research/scaled_sweep.py", "--pair", base["pair"],
-                *threshold_args(base["params"])]
-        # --config order sets the row order of grid.csv and monthly.csv, and is
-        # recorded nowhere else -- so read it back out of grid.csv's own label
-        # column. Sorting the subdirectories instead reproduces every number and
-        # still fails the diff, on row order alone.
-        for label in scaled_label_order(d / "grid.csv"):
-            if label in by_dir:
-                argv += ["--config", ladder_config(label, by_dir.pop(label))]
-        for label, s in by_dir.items():  # any config absent from grid.csv
-            argv += ["--config", ladder_config(label, s)]
-        # capital = 2 x leg notional, so a --leg-notional-twd override shows up
-        # in the plain reference's recorded capital.
-        leg = base.get("capital_twd_for_returns", 2_000_000.0) / 2
-        if abs(leg - 1_000_000.0) > 1e-6:
-            argv += ["--leg-notional-twd", fmt(leg)]
-        # scaled_sweep writes to study_scaled_<tag>, so the flag takes the tail.
-        argv += ["--tag", tag[len("study_scaled_"):]]
-        return "scaled_sweep", argv, "thresholds and notional from B1; ladders and order from the run"
-
     if summary_path.exists():
         s = read_json(summary_path)
-        if "windows" in s and "cells" in s:
-            argv = ["scripts/research/session_params.py", "--pair", s["pair"],
-                    "--windows", ",".join(str(int(w)) for w in s["windows"]),
-                    "--entry-z", ",".join(fmt(z) for z in s["entry_z"]),
-                    "--exit-z", ",".join(fmt(z) for z in s["exit_z"]),
-                    "--tag", tag]
-            return "session_params", argv, ""
-        if "params" in s and ("delta_edges" in s or "d_cap" in s):
-            argv = ["scripts/research/ev_table.py", "--pair", s["pair"],
-                    *threshold_args(s["params"]), *session_args(s), "--tag", tag]
-            return "ev_table", argv, ""
         if "params" in s and (d / "trades.csv").exists():
             argv = ["scripts/backtest/engine.py", "--pair", s["pair"],
                     *threshold_args(s["params"]), *session_args(s), "--tag", tag]

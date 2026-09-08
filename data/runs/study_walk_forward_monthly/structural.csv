@@ -1,6 +1,0 @@
-block,day_exit_0_best,day_exit_order,day_entry_order,night_entry_1.5_worst,night_entry_order,night_exit_order,off_diag_best_minus_diag_best
-Mar-Apr,True,0 > 0.25 > 0.5,1.5 > 3 > 2.5 > 2,True,2 > 3 > 2.5 > 1.5,0 > 0.25 > 0.5,0.9151983122468352
-May,False,0.25 > 0 > 0.5,2 > 1.5 > 2.5 > 3,True,2.5 > 2 > 3 > 1.5,0.25 > 0.5 > 0,1.60597283985937
-Jun,False,0.5 > 0.25 > 0,3 > 2.5 > 2 > 1.5,False,2.5 > 3 > 1.5 > 2,0 > 0.25 > 0.5,-0.00016401776751528985
-Jul,False,0.5 > 0.25 > 0,1.5 > 2 > 2.5 > 3,True,3 > 2.5 > 2 > 1.5,0.25 > 0 > 0.5,3.221060544511545e-05
-Aug,True,0 > 0.25 > 0.5,2.5 > 1.5 > 3 > 2,False,2 > 1.5 > 2.5 > 3,0 > 0.25 > 0.5,0.23365851130539372

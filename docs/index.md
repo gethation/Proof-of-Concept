@@ -1,47 +1,62 @@
 # Experiments
 
-`main` carries the engine, the registry, the ingest and the current
-configuration. Every experiment is a branch: what makes it one is the
-parameters it runs and the conclusion it reaches, not new core code. This is
-the map — one line of question, one of answer, and where to read the rest.
+`main` carries the core and the three runs that are configuration. Every
+experiment that has reached an answer is frozen as an annotated tag and its
+branch is gone. This is the map — one line of question, one of answer, and
+the tag to read the rest from.
 
-Reproduce any run on any branch with `scripts/report/reproduce.py`, which
-re-runs it and lets `git status data/runs/` say whether anything moved.
+A study's numbers belong to the bars it ran on, so each row names them.
+`main` moves forward with every data refresh; a figure measured on older bars
+is not comparable to a current run byte for byte, and the ones below were
+measured before the refresh that follows them.
 
-| experiment | branch | question | answer |
-|---|---|---|---|
-| **Signal sigma** | `qff-signal-variants` | Which mean and sigma should the z-score use? | An EWMA RMS of the deviation, span one trading day (995 bars). Adopted for qff_tsm 2026-09-03. Ahead in 8 of 8 held-out blocks, 4 of 4 forward-only months, bootstrap P=0.92. |
-| **Sigma transfer** | `ccf-sigma-transfer` | Why does that sigma fail on ccf_umc? | A patience premium ccf cannot pay: its deviation is 60% gone by the close, so the raised bar abandons trades that never come back. `sigma_kind` is per-pair. |
-| **Sigma diagnosis** | `codex/ccf-sigma-diagnostics` | Same question, preregistered and independently. | Entry selection, not exits. But "permanently unsuitable" overstates it — January is 86.3% of the variance increase and the bootstrap spans zero. |
-| **Perpetual funding** | `worktree-perp-funding` | What does the perp's funding cost, and does it change the halt-rule decision? | Weak on the spread's level, deterministic on its side: every long-spread trade paid, 35 of 35. The apparent Binance cost is one settlement. Charged by `--funding`, off by default. |
-| **CCF price crossover** | `ccf-price-crossover` | At what CCF price does ccf_umc's return pass qff_tsm's? | About 68 TWD against the frozen configuration, 78 against the adopted one; observed median is 118. The curve is a knee, not a slope — it saturates above ~120. |
-| **Scaled entry** | on `main` | Does splitting the entry into tranches beat one? | Only the night-only two-tranche split, and its gain reverses in August. A candidate, not part of the configuration. |
-| **Session thresholds** | on `main` | Does each session want its own entry/exit z? | Only the night entry rule (2.5) held its direction out of sample. The rest of the pipeline scored below the fixed original. |
+| experiment | tag | bars | question | answer |
+|---|---|---|---|---|
+| **Signal sigma** | `study/qff-signal-sigma` | to 2026-09-05 | Which mean and sigma should the z-score use? | An EWMA RMS of the deviation, span one trading day (995 bars). Adopted for qff_tsm 2026-09-03. Ahead in 8 of 8 held-out blocks, 4 of 4 forward-only months, bootstrap P=0.907. |
+| **Sigma transfer** | `study/ccf-sigma-transfer` | to 2026-08-31 | Why does that sigma fail on ccf_umc? | A patience premium ccf cannot pay: its deviation is 60% gone by the close, so the raised bar abandons trades that never come back. `sigma_kind` is per-pair. |
+| **Sigma diagnosis** | `study/ccf-sigma-diagnostics` | to 2026-08-31 | Same question, preregistered and independently. | Entry selection, not exits. But "permanently unsuitable" overstates it — January is 86.3% of the variance increase and the bootstrap spans zero. |
+| **Perpetual funding** | `study/perp-funding` | to 2026-08-31 | What does the perp's funding cost, and does it change the halt-rule decision? | Weak on the spread's level, deterministic on its side: every long-spread trade paid, 35 of 35. The apparent Binance cost is one settlement. Charged by `--funding`, off by default. |
+| **CCF price crossover** | `study/ccf-price-crossover` | to 2026-09-05 | At what CCF price does ccf_umc's return pass qff_tsm's? | About 68 TWD against the frozen configuration, 78 against the adopted one; observed median is 118. The curve is a knee, not a slope — it saturates above ~120. |
+| **CCF session structure** | `study/ccf-session-structure` | to 2026-09-05 | Does ccf_umc's signal want a phase-dependent threshold, a session-anchored level, or a second tranche at the close? | No, no and no: six preregistered hypotheses, all rejected on 14 blocks and leave-one-month-out. Every entry rule removes a cohort that was winning or adds sub-tick trades; frozen levels lose the rolling mean's adaptation. The engine kept the three capabilities, all default-off. |
+| **Scaled entry** | `archive/main-2026-09-08` | to 2026-09-05 | Does splitting the entry into tranches beat one? | Only the night-only two-tranche split, and its gain reverses in August. A candidate, not part of the configuration. |
+| **Session thresholds** | `archive/main-2026-09-08` | to 2026-09-05 | Does each session want its own entry/exit z? | Only the night entry rule (2.5) held its direction out of sample. The rest of the pipeline scored below the fixed original. |
+| **Halt/weekend rule** | `archive/main-2026-09-08` | to 2026-09-05 | What does the rule cost, and what does dropping it hide? | +11,993 net and +0.29 Sharpe to drop it on the adopted sigma — but the frame has no bars inside a halt, so the rule-off drawdown is understated by construction. Stays on. |
 
 ## Where a report lives
 
-The narrative is in the commit message that produced it — that is the repo's
-habit and the commit messages are written for it. Longer write-ups sit in the
-branch's own `docs/`, and the machine output is always under
-`data/runs/study_*/`: `report.txt` where a study prints one, otherwise the
-csv and json beside it.
+Inside its tag. The narrative is in the commit message that produced it —
+that is the repo's habit and the commit messages are written for it — longer
+write-ups sit in that tree's own `docs/`, and the machine output is under
+`data/runs/study_*/`.
+
+```
+git tag -n99 -l 'study/*'                                    # every question and answer
+git log --oneline main..study/ccf-session-structure          # what that study did
+git show study/ccf-session-structure:docs/ccf_session_structure.md
+git show archive/main-2026-09-08:data/runs/study_weekend_rule/comparison.csv
+```
 
 The two conclusions that are configuration rather than experiment — the
 adopted sigma, and ccf_umc keeping the level sigma — are in the README,
 because that is where a reader looks for what is in force.
 
-## Two runs that cannot be reproduced
+## What `archive/main-2026-09-08` holds
 
-`reproduce.py` re-runs 29 of the 31 tracked run directories byte for byte.
-The other two are recorded here rather than left to be rediscovered:
+`main` was trimmed to the core on 2026-09-08: from 31 tracked run directories
+to the three that are configuration, and from five research scripts to
+`walk_forward.py` alone. Nothing was lost — that tag is `main` as it stood
+the moment before, so every grid, sweep and study run is still at its
+original path. `git show archive/main-2026-09-08:<path>` retrieves any of
+them, and the tag's own message lists what it holds.
+
+Two directories in it were already known not to reproduce, and were retired
+there rather than carried forward:
 
 - **`qff_tsm_final_nightladder`** — its `summary.json` records results but no
-  invocation, and its shape matches no current script.
+  invocation, and its shape matches no script that ever existed here.
 - **`study_price_vs_edge`** — no `summary.json`, and no script in the repo
-  produces it (`git grep price_vs_edge -- scripts/` finds nothing). The
-  finding it supported, that crossing cost scales as 1/price, was later shown
-  to be confounded with the calendar and is superseded by the price-crossover
-  study above.
+  produced it. The finding it supported, that crossing cost scales as
+  1/price, was later shown to be confounded with the calendar and is
+  superseded by `study/ccf-price-crossover`.
 
-Neither should be trusted as a current result. They need either a
-reconstructed invocation or deletion; until then they are history, not record.
+Neither is a current result. They are history, not record.
