@@ -32,6 +32,13 @@ The only runs tracked here are the three that are configuration:
 | `qff_tsm_best` | qff_tsm | the baseline -- the same shape as ccf_umc's (one threshold pair, level sigma, no night rule) at qff's own parameters |
 | `ccf_umc_best` | ccf_umc | ccf_umc's configuration, unchanged since it was first found and still the best measured |
 
+`docs/strategy_report.html` draws all three and puts their numbers in one
+table — trades, net, return, drawdown, Sharpe, win rate, median ticks, the
+share under one tick, and the share of cost that is crossing. It is tracked,
+and `scripts/report/strategy_report.py` rebuilds it from the runs after any
+change that moves them. The pairs get separate panels because their trading
+clocks are different and a shared x-axis would be a lie.
+
 A strategy variant gets its own branch off `main`. What makes it an
 experiment is the parameters it runs and the conclusion it reaches, not new
 core code; if it needs an engine capability, that capability belongs on
@@ -74,6 +81,7 @@ conda run -n ConceptProof python scripts/backtest/engine.py --self-test
 conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
 conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
+conda run -n ConceptProof python scripts/report/strategy_report.py # -> docs/strategy_report.html
 conda run -n ConceptProof python scripts/update_data.py            # refresh bars + rebuild spreads
 ```
 

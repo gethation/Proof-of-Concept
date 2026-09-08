@@ -5,6 +5,11 @@ experiment that has reached an answer is frozen as an annotated tag and its
 branch is gone. This is the map — one line of question, one of answer, and
 the tag to read the rest from.
 
+What the three configurations themselves do — curves and figures on one page
+— is [strategy_report.html](strategy_report.html), rebuilt by
+`scripts/report/strategy_report.py`. This file is about the questions that
+were asked around them.
+
 A study's numbers belong to the bars it ran on, so each row names them.
 `main` moves forward with every data refresh; a figure measured on older bars
 is not comparable to a current run byte for byte, and the ones below were
