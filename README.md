@@ -308,6 +308,15 @@ new months can still move it. Neither study is superseded by the other.
 - **qff_tsm displacement is inherited, not observed**: measured on Binance's
   book, applied to OKX data (thinner). Costs are probably understated until
   re-measured; every report carries this note.
+- **ccf_umc's tick is wrong below 100 TWD.** TAIFEX's stock-futures tick
+  steps by price (0.1 TWD from 50 to 100, 0.5 above), and `ccf_umc` carries
+  the 0.5-tier book for every bar, so the first half of the sample
+  (2026-01-06 → 05-08, CCF at 49–99) is charged about three times the
+  market's half-width. `ccf_umc_tiered` is the same pair under the schedule
+  TAIFEX applies (`PairSpec.price_tiers`); `ccf_umc_best` has deliberately
+  not been moved to it — see `docs/ccf_low_price.md` for what the
+  correction changes (+61k net, the low region's Sharpe 1.0 → 1.8) and what
+  it does not (the low region stays a different regime).
 - The spread files' credibility rests on `validate.py`'s raw-bar re-derivation,
   not on agreement with the old repo. (For the record, a one-off diff at
   rebuild time found qff_tsm identical and ccf_umc differing only where
