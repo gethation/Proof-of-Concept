@@ -7,7 +7,8 @@ in [ccf_low_price_plan.md](ccf_low_price_plan.md), and committed before any
 of them ran. Script: `scripts/research/ccf_low_price.py` (about 60
 backtests plus one pass over 160 days of TAIFEX time & sales). Machine
 output under `data/runs/study_ccf_low_price/`; `report.txt` there is the
-console record and every table below is read from it.
+console record and every table below is read from it. 中文版：
+[ccf_low_price.zh-TW.md](ccf_low_price.zh-TW.md).
 
 This is stage one of the user's question — *why* the region fails. A
 strategy for it is stage two and is not designed here; the last section
