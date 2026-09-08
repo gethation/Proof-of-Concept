@@ -1,0 +1,196 @@
+==============================================================================
+S0  sample and the tier line
+==============================================================================
+bars 60,682  sessions 156  2026-01-06 -> 2026-09-04
+low region (session opens below 100): 75 sessions, last 2026-05-08; high: 81 sessions from 2026-05-11
+  low  CCF price median   61.8  min   49.2  max   99.2  spread std 1.343  tw forward-filled 63%
+  high CCF price median  128.5  min   97.6  max  185.0  spread std 1.539  tw forward-filled 40%
+blocks: ['Jan', 'Feb', 'Mar', 'Apr-May8', 'May9-Jun', 'Jul', 'Aug', 'Sep']  sessions per block: [18, 12, 21, 24, 35, 21, 21, 4]
+  native closes in [50,100): n 10,939  on 0.1 grid 100.0%  on 0.5 grid 20.5%
+  native closes in [100,500): n 18,734  on 0.1 grid 100.0%  on 0.5 grid 100.0%
+  ccf_umc         median displacement (spread units) low 0.453 high 0.219 | median gap_z low 0.704 high 0.261 | effective entry z low 2.20 high 1.76
+  ccf_umc_tiered  median displacement (spread units) low 0.131 high 0.217 | median gap_z low 0.204 high 0.261 | effective entry z low 1.70 high 1.76
+
+==============================================================================
+S1  the CCF book and its liquidity, front-month time & sales, RTH minutes only
+==============================================================================
+  month  trades  median_price  tick  same_price  one_tick  two_tick  three_plus  roll_half_ticks  roll_half_twd  rth_minutes  minutes_traded  vol_per_rth_minute  vol_per_traded_minute  vol_p90_minute
+2026-01   13555          66.0   0.1       0.777     0.924     0.058       0.018            0.233          0.023         7018           0.369               3.583                    3.0            23.0
+2026-02    6007          62.8   0.1       0.793     0.940     0.051       0.010            0.128          0.013         4680           0.359               2.170                    3.0            14.0
+2026-03    5558          60.4   0.1       0.750     0.898     0.077       0.025            0.164          0.016         7950           0.241               1.106                    2.0            10.0
+2026-04   14187          77.3   0.1       0.782     0.942     0.049       0.009            0.150          0.015         7410           0.391               3.200                    3.0            19.0
+2026-05   39350         102.5   0.5       0.876     0.964     0.028       0.006            0.094          0.047         7650           0.599              10.161                    6.0            45.0
+2026-06   69409         161.5   0.5       0.911     0.992     0.004       0.003            0.159          0.080         7950           0.689              22.128                   12.0            86.0
+2026-07   48789         135.0   0.5       0.917     0.995     0.001       0.004            0.142          0.071         8190           0.557              16.870                   11.0            82.0
+2026-08   28928         123.0   0.5       0.937     0.989     0.001       0.010            0.132          0.066         8111           0.475               9.607                    5.0            59.0
+2026-09    4334         131.5   0.5       0.928     0.987     0.003       0.010            0.132          0.066         1723           0.454               8.039                    5.0            50.0
+
+tier                        ge100      lt100
+trades                 173958.000  56159.000
+median_price              133.500     74.800
+tick                        0.500      0.100
+same_price                  0.919      0.787
+one_tick                    0.992      0.935
+two_tick                    0.003      0.052
+three_plus                  0.005      0.012
+roll_half_ticks             0.146      0.173
+roll_half_twd               0.073      0.017
+rth_minutes             31052.000  29630.000
+minutes_traded              0.562      0.368
+vol_per_rth_minute         14.722      3.180
+vol_per_traded_minute       8.000      3.000
+vol_p90_minute             72.000     20.000
+
+H1 premise: below 100 the one-tick share is 93.5% (bar >= 95%), two-tick 5.2%, Roll half-spread 0.17 ticks (bar <= 1). Plan rule max(tick/2, Roll half) = 0.050 TWD -> the half-tick; the registry charges 0.282 TWD per share there.
+
+==============================================================================
+S2  the baseline's trades as recorded (registry), by region and month
+==============================================================================
+         n        net   win   price  contracts  gross_bps  cost_bps  net_bps  per_contract  ticks
+region                                                                                           
+high    34  425575.63  0.91  127.00        4.0     177.33     57.07   123.18       3506.22   3.51
+low     14   42140.29  0.64   64.65        8.0     165.26    111.38    47.69        559.79   0.56
+
+          n        net   win   price  contracts  gross_bps  cost_bps  net_bps  per_contract  ticks
+month                                                                                             
+2026-01   3   -2935.06  0.33   66.10        8.0      90.84    108.65   -41.97       -454.14  -0.45
+2026-02   1   -5149.29  0.00   63.00        8.0      63.11    114.20   -51.08       -643.66  -0.64
+2026-03   3    4055.66  0.67   57.40        9.0     160.98    125.24    34.41        391.62   0.39
+2026-04   6   37419.07  0.83   77.95        6.0     171.11     92.53    72.00       1029.10   1.03
+2026-05   5   80267.30  1.00  109.50        5.0     237.74     66.24   175.32       4067.49   4.07
+2026-06  10  150382.26  0.90  143.50        3.0     206.31     50.70   152.90       4422.22   4.42
+2026-07   6   89930.97  1.00  137.00        4.0     163.03     53.10   115.66       3563.72   3.56
+2026-08  12   96754.34  0.83  122.75        4.0     130.96     58.98    75.96       1939.09   1.94
+2026-09   2   16990.67  1.00  130.00        4.0     138.00     55.76    82.24       2123.83   2.12
+  low  cost shares: crossing 78%  taifex fee 12%  tax 0%  ibkr 9%   median round trip 111 bps
+  high cost shares: crossing 78%  taifex fee 12%  tax 1%  ibkr 9%   median round trip 57 bps
+
+==============================================================================
+S3  the same low-region fills, re-priced at the tier-correct cost (H2, H3)
+==============================================================================
+ side  price  contracts   gross  cost_registry  net_registry  cost_tiered  net_tiered  crossing_tiered  taifex_fee  taifex_tax   ibkr  per_contract_tiered  ticks_0.1  cost_bps_tiered
+short   54.1          9  8846.2        12933.5       -4087.3       5733.5      3112.7           2934.6      1584.0          36 1179.0                345.9        1.7             58.9
+short   73.2          7 17627.4        10070.0        7557.4       4470.0     13157.4           2282.4      1232.0          42  913.6               1879.6        9.4             43.6
+short   66.1          8  5085.7        11490.9       -6405.2       5090.9        -5.2           2608.5      1408.0          40 1034.4                 -0.6       -0.0             48.1
+ long   63.0          8  6361.8        11511.1       -5149.3       5111.1      1250.7           2608.5      1408.0          48 1046.6                156.3        0.8             50.7
+short   57.4          9  7647.7        12940.3       -5292.6       5740.3      1907.4           2934.6      1584.0          36 1185.7                211.9        1.1             55.6
+ long   59.7          8 17341.0        11517.3        5823.7       5117.3     12223.7           2608.5      1408.0          32 1068.8               1528.0        7.6             53.6
+ long   56.9          9 16487.5        12962.9        3524.6       5762.9     10724.6           2934.6      1584.0          36 1208.3               1191.6        6.0             56.3
+short   61.0          8 17813.4        11504.2        6309.2       5104.2     12709.2           2608.5      1408.0          40 1047.7               1588.6        7.9             52.3
+ long   63.2          8 10235.7        11538.7       -1303.0       5138.7      5097.0           2608.5      1408.0          48 1074.2                637.1        3.2             50.8
+short   77.0          6 10191.7         8643.6        1548.1       3843.6      6348.1           1956.4      1056.0          36  795.2               1058.0        5.3             41.6
+ long   78.9          6 23542.3         8665.3       14877.1       3865.3     19677.1           1956.4      1056.0          36  816.9               3279.5       16.4             40.8
+short   82.1          6 17012.4         8642.0        8370.4       3842.0     13170.4           1956.4      1056.0          36  793.7               2195.1       11.0             39.0
+ long   80.0          6 16275.4         8658.1        7617.3       3858.1     12417.3           1956.4      1056.0          36  809.8               2069.6       10.3             40.2
+short   80.5          6 17388.8         8638.9        8749.9       3838.9     13549.9           1956.4      1056.0          36  790.5               2258.3       11.3             39.7
+
+low-region cohort, same 14 fills: net as recorded   42,140  ->  re-priced  125,340; win 64% -> 93%; median per contract 1,360 TWD = 6.80 ticks of 0.1 (bar: net > 0 and median > 1 tick = 200 TWD)
+H3: tier-correct low-region cost shares: crossing 51%  taifex fee 28%  tax 1%  ibkr 21%  -> flat fees 48% (bar < 25%); median round trip 49 bps against 57 bps in the high region as recorded
+
+==============================================================================
+S4  B1 on the tiered schedule (H1 consequence, H5 added cohort)
+==============================================================================
+  registry               trades  48  net   467,716  Sharpe 4.67  maxDD -2.24%  median ticks 2.33  under 1 tick 25%
+  tiered                 trades  59  net   528,975  Sharpe 4.54  maxDD -3.03%  median ticks 3.53  under 1 tick 22%
+  tiered, 2-tick book    trades  54  net   477,011  Sharpe 3.86  maxDD -3.39%  median ticks 3.38  under 1 tick 22%
+
+   block region  sessions  registry_sharpe  registry_net  registry_trades  tiered_sharpe  tiered_net  tiered_trades  twotick_sharpe  twotick_net
+     Jan    low        18            -0.62      -7489.67                2           1.59    32938.23              8           -0.54    -16310.85
+     Feb    low        12            -0.03       -594.68                2           1.02     6747.90              2            0.74      4731.93
+     Mar    low        21            -1.70     -13252.94                2          -0.33    -4303.80              6           -0.70     -5934.08
+Apr-May8    low        24             4.68      63477.57                8           4.56    68017.26              9            4.67     68948.71
+May9-Jun   high        35             8.54     206804.87               13           8.54   206804.87             13            8.54    206804.87
+     Jul   high        21             8.09     102995.05                7           8.09   102995.05              7            8.09    102995.05
+     Aug   high        21             6.40      90627.18               11           6.40    90627.18             11            6.40     90627.18
+     Sep   high         4            15.84      25148.54                3          15.84    25148.54              3           15.84     25148.54
+  low  region: registry Sharpe  1.03 net   42,140 ann   6.3% 14 trades | tiered  1.81  103,400  15.3% 25 | 2-tick  0.86   51,436   7.6% 20
+  high region: registry Sharpe  8.11 net  425,576 ann  66.4% 34 trades | tiered  8.11  425,576  66.4% 34 | 2-tick  8.11  425,576  66.4% 34
+H1: tiered ahead in 3 of 4 low blocks (bar >= 3); 2-tick book ahead in 3 of 4. High region identical: True
+low-region entry cohorts (tiered against registry):
+  shared   n   3  net    17,562  win  33%  median/contract     -1  median net bps   -0.0
+  added    n  22  net    85,838  win  73%  median/contract    758  median net bps   52.6
+  removed  n  11  net    38,961  win  73%  median/contract    728  median net bps   61.0
+H5: added cohort net 85,838, win 73% (bar: net > 0, win >= 60%)
+
+ window  entry  exit  low_registry_sharpe  low_registry_net  low_registry_trades  low_tiered_sharpe  low_tiered_net  low_tiered_trades  high_sharpe  high_net  high_trades  low_blocks_ahead
+    780    1.0  0.25                -2.30        -142843.71                   31              -0.44       -33244.53                 66         6.09 344984.37           90                 4
+    780    1.0  0.50                -1.92        -125999.13                   30              -0.27       -22502.85                 57         6.81 427562.93           76                 4
+    780    1.5  0.25                -1.47         -93672.97                   26               0.52        29925.84                 47         7.22 366288.24           64                 4
+    780    1.5  0.50                -1.24         -83910.80                   25               0.58        34819.41                 44         7.51 435615.62           59                 4
+    780    2.0  0.25                -0.25         -14149.43                   17               1.68       107105.35                 38         6.09 313395.00           45                 4
+    780    2.0  0.50                 0.01          -1893.05                   17               1.51       100470.11                 37         6.28 360136.80           43                 4
+   1560    1.0  0.25                -0.45         -32498.64                   21               2.07       104338.40                 37         6.62 388061.01           50                 4
+   1560    1.0  0.50                 0.30          15245.24                   20               1.69        94320.21                 32         6.65 403513.20           45                 3
+   1560    1.5  0.25                 0.55          21127.66                   14               2.33       124248.15                 29         7.42 383072.24           34                 4
+   1560    1.5  0.50                 1.03          42140.29                   14               1.81       103399.58                 25         8.11 425575.63           34                 3
+   1560    2.0  0.25                 1.02          37759.40                   10               2.77        98054.02                 17         5.73 251257.23           18                 4
+   1560    2.0  0.50                 1.41          54562.32                   10               2.64       103616.12                 16         6.12 274896.92           18                 3
+   2500    1.0  0.25                 0.81          29808.16                   12               1.42        79840.76                 21         6.93 312985.02           32                 3
+   2500    1.0  0.50                 1.23          45960.20                   12               2.11       121047.12                 20         6.96 324476.35           28                 4
+   2500    1.5  0.25                 1.40          51453.02                   11               2.04        82530.00                 14         5.36 205588.63           18                 4
+   2500    1.5  0.50                 1.82          68309.32                   11               2.60       106825.83                 13         5.46 219377.36           17                 4
+   2500    2.0  0.25                 1.60          55404.85                    8               2.21        87112.34                 11         4.35 128127.37           10                 4
+   2500    2.0  0.50                 1.94          68161.05                    8               2.57       105142.18                 11         4.64 138980.29           10                 3
+grid: tiered low-region Sharpe ahead of registry in 18 of 18 cells; low-region Sharpe > 0 in 16 tiered cells vs 12 registry; median low-region Sharpe tiered 1.93 vs registry 0.68 vs high region 6.45
+
+==============================================================================
+S5  the scale sweep on the tiered schedule: both regions at matched cost (H4a)
+==============================================================================
+ scale region  sharpe        net  trades  ann_return  median_round_trip_bps  median_gross_bps   win
+  0.50    low   2.807 158906.953      28       0.236                 38.931            90.647 0.893
+  0.50   high   8.170 457937.063      37       0.714                 35.037           149.878 0.919
+  0.75    low   1.977 113920.442      25       0.169                 45.793            84.899 0.760
+  0.75   high   7.999 435923.339      34       0.680                 45.987           160.450 0.941
+  1.00    low   1.814 103399.581      25       0.153                 52.485            94.927 0.680
+  1.00   high   8.112 425575.635      34       0.664                 57.072           177.331 0.912
+  1.50    low   0.719  43083.807      21       0.064                 64.650            96.396 0.571
+  1.50   high   6.377 296539.771      24       0.463                 80.848           203.653 0.875
+  2.00    low   0.593  35015.614      19       0.052                 76.551           104.329 0.579
+  2.00   high   5.469 217835.746      20       0.340                101.291           221.951 0.850
+  3.00    low   1.275  52807.102      16       0.078                102.419           157.500 0.750
+  3.00   high   3.261 118261.552      14       0.184                136.179           278.067 0.786
+H4a: high minus low Sharpe at each scale: [5.36, 6.02, 6.3, 5.66, 4.88, 1.99] (H4 predicts > 1.0 everywhere; falsified if within +-1.0 or the ordering flips)
+
+==============================================================================
+S6  the deviation's life cycle by region, against B1's own mean and sigma (H4b)
+==============================================================================
+                               low    high
+sessions                    71.000  81.000
+ar1_phi                      0.996   0.982
+half_life_bars             155.775  38.154
+median_abs_dev               0.557   0.711
+median_sigma                 0.632   0.775
+median_abs_dev_over_sigma    0.829   0.936
+open_step_median             0.708   0.839
+overnight_slope             -0.483  -0.341
+overnight_corr              -0.476  -0.248
+intraday_slope              -0.414  -0.564
+n_open_gt_1.5sig            21.000  24.000
+reverted_by_close_median     0.335   0.596
+n_close_gt_1.5sig           19.000  13.000
+reverted_over_gap_median     0.785   0.356
+
+==============================================================================
+S7  the high region degraded to 1/2.2 of its price, the low region raised 2.2x (H4c)
+==============================================================================
+               case  sharpe        net  trades  ann_return  median_entry_price  median_contracts  median_round_trip_bps  median_gross_bps   win             blocks_sharpe  region_price_median
+        high actual   8.112 425575.635      34       0.664               127.0               4.0                 57.072           177.331 0.912  [8.54, 8.09, 6.4, 15.84]                128.5
+high at 1/2.2 price   6.755 374571.783      35       0.584                58.0               9.0                 55.101           158.415 0.914   [7.8, 6.99, 4.67, 8.39]                 58.4
+         low actual   1.814 103399.581      25       0.153                60.9               8.0                 52.485            94.927 0.680 [1.59, 1.02, -0.33, 4.56]                 61.8
+  low at 2.2x price   1.839 111028.027      23       0.165               135.0               4.0                 53.633           104.557 0.696  [1.12, 0.18, 0.19, 4.84]                136.0
+H4c: high region at 1/2.2 price: Sharpe -1.36 against itself (H4 predicts within +-0.5); low region at 2.2x price: +0.02 (the raise cannot un-quantise: it removes cost and contracts only)
+
+==============================================================================
+verdicts against the preregistered bars
+==============================================================================
+H1 premise  one-tick share 93.5% vs 95%, Roll half 0.17 ticks vs <= 1, book >= 5 ticks? no
+H1 outcome  tiered ahead 3/4 low blocks (>= 3), low net 42,140 -> 103,400
+H2          re-priced cohort net 125,340 (> 0), median 6.80 ticks of 0.1 (> 1)
+H3          flat fees 48% of tier-correct low-region cost (< 25%)
+H4a         high - low Sharpe at matched cost: [5.36, 6.02, 6.3, 5.66, 4.88, 1.99] (> 1.0 everywhere for H4)
+H4b         half-life bars low 156 vs high 38; overnight slope low -0.48 vs high -0.34
+H4c         degraded high region Sharpe -1.36 vs itself (within +-0.5 for H4)
+H5          gap_z median registry low 0.70 vs high 0.26 (>= 1.5x); added cohort net 85,838, win 73%
+H6          low contracts/trade 8 vs volume/RTH-minute 3.2 -> participation 250%; high contracts/trade 4 vs volume/RTH-minute 10.2 -> participation 39% (liquidity fine if < 30%)
+
+wrote C:\Users\huang\workplace\Proof of Concept\.claude\worktrees\ccf-low-price\data\runs\study_ccf_low_price
