@@ -209,6 +209,11 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         raise RuntimeError(
             f"--funding was asked for but {spec.name} declares no funding series."
         )
+    if params.max_hold_sessions is not None:
+        raise NotImplementedError(
+            "max_hold_sessions is engine.py's time stop; the scaled engine does not "
+            "carry one, and ignoring it would price a rule it did not trade"
+        )
     funding = load_funding(spec, index) if params.funding else None
 
     positions: list[dict] = []

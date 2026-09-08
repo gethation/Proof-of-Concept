@@ -45,6 +45,10 @@ Other rules carried from the measured system (see docs and lib.pairs):
   tier holding each bar's own TW close then decides that bar's tick and
   book, because TAIFEX's stock-futures tick steps by price, not by date.
   Empty by default, which is the date schedule bit for bit.
+* A time stop in sessions (``Params.max_hold_sessions``): the position is
+  closed at the open of the first bar of the session that many sessions
+  after its entry session, labelled ``time``, unless a signal exit fired
+  first. None by default, which is the previous engine bit for bit.
 * Results are reported in ticks per contract, using the tick in force at the
   trade's ENTRY time.
 """
@@ -156,6 +160,11 @@ class Params:
     open_entry_z: float | None = None
     close_minutes: float | None = None
     close_entry_z: float | None = None
+    # A time stop in sessions: a position is closed at the open of the first
+    # bar of the session this many sessions after the one it was opened in,
+    # unless a signal exit fired first. Known at entry, so no lookahead. None
+    # (the default) is the previous engine bit for bit.
+    max_hold_sessions: int | None = None
 
     @property
     def session_specific(self) -> bool:
@@ -208,6 +217,8 @@ def recorded_extras(params: Params) -> dict:
     out: dict = {}
     if params.mean_sessions is not None:
         out["mean_sessions"] = params.mean_sessions
+    if params.max_hold_sessions is not None:
+        out["max_hold_sessions"] = params.max_hold_sessions
     if params.phase_specific:
         out["phase"] = {
             "open_minutes": params.open_minutes,
@@ -795,6 +806,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     session_id, entry_allowed, close_allowed, force_close, force_is_halt = build_masks(
         spec, index
     )
+    hold_limit = params.max_hold_sessions
+    if hold_limit is not None and (int(hold_limit) != hold_limit or hold_limit < 1):
+        raise ValueError("max_hold_sessions must be a positive integer or None")
 
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
@@ -862,6 +876,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "side": side,
             "signal_i": signal_i,
             "entry_i": i,
+            "entry_session": int(session_id[i]),
             "entry_night": bool(is_night[signal_i]),
             "exit_z": (
                 float(params.night_exit_z)
@@ -1016,6 +1031,21 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             elif (ts_ns[i] - ts_ns[pending_exit["signal_i"]]) > max_delay_ns:
                 pending_exit = None
                 cancelled_exits += 1
+
+        # 1b. the time stop: a position that has reached the session
+        # max_hold_sessions after its entry session closes at this bar's
+        # open -- the first bar of that session where a close can fill. The
+        # date was known at entry, so there is no lookahead; a signal exit
+        # that fired first has already closed it above.
+        if (
+            position is not None
+            and hold_limit is not None
+            and session_id[i] - position["entry_session"] >= hold_limit
+            and close_allowed[i]
+        ):
+            close_position(position, i, at_close=False, reason="time", exit_signal_i=None)
+            position = None
+            pending_exit = None
 
         # 2. fill or cancel a pending entry at this bar's open
         if pending_entry is not None:
@@ -1281,7 +1311,9 @@ def audit_trades(
         exit_i = index.get_loc(trade["exit_ts"])
 
         tw_entry, entry_basis, os_entry, fx_entry = fill_prices(arrays, entry_i)
-        if trade["exit_reason"] == "signal":
+        # signal and time exits fill at the bar's open; halts and the end of
+        # the data close at the bar's close
+        if trade["exit_reason"] in ("signal", "time"):
             tw_exit, exit_basis, os_exit, fx_exit = fill_prices(arrays, exit_i)
         else:
             tw_exit, exit_basis = float(arrays["tw_close_filled"][exit_i]), "close"
@@ -1722,6 +1754,43 @@ def self_test() -> None:
             pass
         else:
             raise AssertionError("a price schedule beside two date regimes must be refused")
+
+    def test_time_stop_at_next_open():
+        # Two us_rth sessions a day apart. The spread jumps in the first and
+        # stays there, so no signal exit fires before the session ends; with
+        # max_hold_sessions=1 the position closes at the OPEN of the next
+        # session's first bar, labelled "time"; without it, it rides on and
+        # closes on the signal one bar later. A signal exit inside the entry
+        # session still wins, and None is the previous engine bit for bit.
+        spec = _synthetic_spec()
+        first = _base_spread(60)
+        first[30:] = 3.0
+        s = np.concatenate([first, _base_spread(60)])
+        stamps = _minutes("2026-01-05 22:30", 60).append(_minutes("2026-01-06 22:30", 60))
+        frame = _synthetic_frame(s, stamps)
+        held = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        stopped = run_backtest(frame, spec, Params(10, 2.0, 0.0, max_hold_sessions=1))["trades"]
+        # the stopped run is flat again at the next session's first close,
+        # where the same tape signals a new entry -- so it may hold a second
+        # trade; the stop is judged on the first
+        assert len(held) == 1 and len(stopped) >= 1
+        assert stopped.iloc[0]["exit_reason"] == "time"
+        assert stopped.iloc[0]["exit_ts"] == stamps[60], "the first bar of the next session"
+        assert stopped.iloc[0]["tw_exit_basis"] == "open", "a time stop fills at the open"
+        assert pd.isna(stopped.iloc[0]["exit_signal_ts"])
+        assert held.iloc[0]["exit_reason"] == "signal" and held.iloc[0]["exit_ts"] > stamps[60]
+        audit_trades(frame, spec, stopped)
+        # two sessions of patience: the stop is past the end of this tape,
+        # so the signal exit is what closes it, exactly as with None
+        two = run_backtest(frame, spec, Params(10, 2.0, 0.0, max_hold_sessions=2))["trades"]
+        pd.testing.assert_frame_equal(two, held)
+        # a signal exit inside the entry session wins over the stop
+        quick = _base_spread(60)
+        quick[30:36] = 3.0
+        quick[36:] = -3.0
+        frame_q = _synthetic_frame(np.concatenate([quick, _base_spread(60)]), stamps)
+        q = run_backtest(frame_q, spec, Params(10, 2.0, 0.0, max_hold_sessions=1))["trades"]
+        assert q.iloc[0]["exit_reason"] == "signal" and q.iloc[0]["exit_ts"] < stamps[60]
 
     def test_window_hole_invalidates():
         spec = _synthetic_spec()
@@ -2292,6 +2361,7 @@ def self_test() -> None:
     check("tick regime resolved at entry", test_tick_regime_at_entry)
     check("price tiers: a one-tier schedule is the date path bit for bit", test_price_tiers_empty_is_default)
     check("price tiers follow the bar's own price", test_price_tiers_follow_the_bar_price)
+    check("time stop closes at the next session's open; None is the default path", test_time_stop_at_next_open)
     check("window spanning a hole takes no entries", test_window_hole_invalidates)
     check("day-only entries: night signal cancels, day fills", test_day_only_entries)
     check("night-only trading: day exit waits for the night session", test_night_only_trading)
@@ -2422,6 +2492,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "the price'."
         ),
     )
+    parser.add_argument(
+        "--max-hold-sessions",
+        type=int,
+        default=None,
+        help="Time stop: close at the open of the first bar this many sessions "
+        "after the entry session, unless the signal exit fired first (default: none).",
+    )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
 
@@ -2462,6 +2539,7 @@ def main(argv: list[str]) -> int:
         open_entry_z=args.open_entry_z,
         close_minutes=args.close_minutes,
         close_entry_z=args.close_entry_z,
+        max_hold_sessions=args.max_hold_sessions,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -2480,6 +2558,7 @@ def main(argv: list[str]) -> int:
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + params.estimator_label()
         + params.phase_label()
+        + (f"_h{params.max_hold_sessions}" if params.max_hold_sessions is not None else "")
         + ("_funding" if params.funding else "")
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")

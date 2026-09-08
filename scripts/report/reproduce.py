@@ -101,6 +101,17 @@ def threshold_args(params: dict) -> list[str]:
             out += ["--sigma-window", str(int(params["sigma_window"]))]
     if params.get("displacement_scale", 1.0) != 1.0:
         out += ["--displacement-scale", fmt(params["displacement_scale"])]
+    # Knobs a summary records only while they are in use (recorded_extras):
+    # the session-anchored mean's span, the phase thresholds, the time stop.
+    if params.get("mean_sessions") is not None:
+        out += ["--mean-sessions", str(int(params["mean_sessions"]))]
+    phase = params.get("phase") or {}
+    for key, flag in (("open_minutes", "--open-minutes"), ("open_entry_z", "--open-entry-z"),
+                      ("close_minutes", "--close-minutes"), ("close_entry_z", "--close-entry-z")):
+        if phase.get(key) is not None:
+            out += [flag, fmt(phase[key])]
+    if params.get("max_hold_sessions") is not None:
+        out += ["--max-hold-sessions", str(int(params["max_hold_sessions"]))]
     return out
 
 
@@ -149,6 +160,14 @@ def classify(tag: str, d: Path) -> tuple[str, list[str] | None, str]:
     if tag.startswith("study_walk_forward_"):
         scheme = tag.rsplit("_", 1)[-1]
         return "walk_forward", ["scripts/research/walk_forward.py", "--scheme", scheme], ""
+
+    # The low-price studies take no arguments: everything they sweep is fixed
+    # in the script, which is what the preregistered plan requires.
+    if tag == "study_ccf_low_price":
+        return "study", ["scripts/research/ccf_low_price.py"], (
+            "re-reads 160 days of TAIFEX time & sales from data/raw on a cold cache")
+    if tag == "study_ccf_low_price_stage2":
+        return "study", ["scripts/research/ccf_low_price_stage2.py"], ""
 
     if summary_path.exists():
         s = read_json(summary_path)
