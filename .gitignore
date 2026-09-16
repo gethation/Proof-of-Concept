@@ -17,5 +17,14 @@ data/features/
 data/runs/**/equity.csv
 data/runs/**/bars.csv
 
+# The close-volume study's own bar files. data/bars is tracked because OKX,
+# tvdatafeed and TAIFEX all serve a rolling window and a day not captured is
+# gone -- but IBKR is not one of those feeds: it serves years of 1m history on
+# demand, so these ~66 MB pass the "can this be got back?" test and are rebuilt
+# rather than kept:
+#   python scripts/research/close_volume_fetch.py --symbols UMC --years 5 --daily
+#   python scripts/research/close_volume_fetch.py --symbols TSM,ASX,SPY --years 2 --daily
+data/bars/nyse/study_close/
+
 __pycache__/
 *.pyc

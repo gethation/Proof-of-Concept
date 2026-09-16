@@ -310,8 +310,10 @@ def spread_windows(pair: str = "ccf_umc") -> pd.DataFrame:
         rows[f"spread_{name}"] = edge["spread"]
     first = frame.groupby("date").first()
     rows["spread_open"] = first["spread"]
+    # The close of the session's 15th bar, matching close_volume.session_table's
+    # close_f15 -- cumcount is 0-based, so the 15th bar is 14.
     rows["spread_f15"] = frame[
-        frame.groupby("date").cumcount() == 15
+        frame.groupby("date").cumcount() == 14
     ].set_index("date")["spread"]
     rows = rows.reset_index()
     rows["date"] = pd.to_datetime(rows["date"])
