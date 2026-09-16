@@ -235,6 +235,14 @@ def build_joint(umc: pd.DataFrame, ccf: pd.DataFrame) -> tuple[pd.DataFrame, dic
     table["ccf_ramp_volume"] = ccf_window_volume(
         ccf, table["ts_pre15"], table["ts_close"]
     )
+    # The whole TAIFEX night session the US close sits inside: 17:25 the
+    # previous Taipei evening to 05:00. 695 minutes, so a 15-minute window is
+    # 2.16% of it if CCF trades evenly through the night.
+    night_start = (
+        table["ts_close"].dt.normalize() - pd.Timedelta(days=1)
+    ) + pd.Timedelta(hours=17, minutes=25)
+    night_end = table["ts_close"].dt.normalize() + pd.Timedelta(hours=5)
+    table["ccf_night_volume"] = ccf_window_volume(ccf, night_start, night_end)
 
     # The TAIFEX day session that follows this US close is the first one on or
     # after the Taipei date the close fell on.
@@ -316,6 +324,18 @@ def spread_windows(pair: str = "ccf_umc") -> pd.DataFrame:
     for offset, name in ((0, "close"), (15, "pre15"), (30, "pre30"), (45, "pre45")):
         edge = at(offset)
         rows[f"spread_{name}"] = edge["spread"]
+    # How old the TAIFEX price in the closing row is. The us_rth spread aligns
+    # CCF as-of, so if CCF has not printed for minutes then the closing spread
+    # is UMC moving against a frozen number, and part of any measured
+    # "dislocation" is that staleness rather than a price anyone could hit.
+    if "tw_staleness_minutes" in frame.columns:
+        rows["stale_close"] = (
+            frame[frame["from_end"] == 0].set_index("date")["tw_staleness_minutes"]
+        )
+        rows["stale_pre15"] = (
+            frame[frame["from_end"] == 15].set_index("date")["tw_staleness_minutes"]
+        )
+        rows["stale_session"] = frame.groupby("date")["tw_staleness_minutes"].median()
     first = frame.groupby("date").first()
     rows["spread_open"] = first["spread"]
     # The close of the session's 15th bar, matching close_volume.session_table's
@@ -598,14 +618,18 @@ def main(argv: list[str]) -> int:
     print(ccf_table.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
 
     # Does CCF's own book surge in the same minutes?
-    night = joint.dropna(subset=["ccf_ramp_volume"])
+    night = joint[joint["ccf_night_volume"] > 0]
     if not night.empty:
-        ratio = night["ccf_ramp_volume"] / night["ccf_day_volume"]
+        of_night = night["ccf_ramp_volume"] / night["ccf_night_volume"]
+        of_day = night["ccf_ramp_volume"] / night["ccf_day_volume"]
         print(
-            f"\n  CCF traded in the 15 minutes around the US close: median "
-            f"{night['ccf_ramp_volume'].median():,.0f} contracts, "
-            f"{ratio.median():.1%} of the following day session's volume "
-            f"(n={len(night)})"
+            f"\n  CCF in the same 15 minutes (n={len(night)}): median "
+            f"{night['ccf_ramp_volume'].median():,.0f} contracts -- "
+            f"{of_night.median():.2%} of its own night session against the "
+            f"{15 / 695:.2%} an even night would put there, and "
+            f"{of_day.median():.2%} of the day session that follows. "
+            f"Night session median {night['ccf_night_volume'].median():,.0f} "
+            f"vs day session {night['ccf_day_volume'].median():,.0f}."
         )
 
     # ---- C. the spread -----------------------------------------------------
@@ -651,6 +675,13 @@ def main(argv: list[str]) -> int:
         f"previous 15m {spread['d_pre1'].abs().median():.4f}, "
         f"overnight gap {spread['d_gap'].abs().median():.4f}"
     )
+    if "stale_close" in spread.columns:
+        print(
+            "  how old the CCF print in each row is (minutes, median): "
+            f"closing row {spread['stale_close'].median():.1f}, "
+            f"15-from-the-end row {spread['stale_pre15'].median():.1f}, "
+            f"session {spread['stale_session'].median():.1f}"
+        )
     print(economics(spread, args.pair).to_string(
         index=False, float_format=lambda v: f"{v:,.4f}"
     ))

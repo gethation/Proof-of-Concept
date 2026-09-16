@@ -293,6 +293,12 @@ def calendar_effects(table: pd.DataFrame) -> pd.DataFrame:
                 "share_l15": float(hit["share_l15"].median()),
                 "share_l15_other": float(rest["share_l15"].median()),
                 "diff": float(hit["share_l15"].median() - rest["share_l15"].median()),
+                # Both, deliberately. share_l15 is a ratio, so a busy day can
+                # cut it while trading far more shares at the close than usual;
+                # only the pair of columns says which of the two happened.
+                "close_volume_x": float(
+                    hit["vol_l15"].median() / rest["vol_l15"].median()
+                ),
                 "volume_x": float(hit["volume"].median() / rest["volume"].median()),
             }
         )
@@ -304,6 +310,26 @@ def calendar_effects(table: pd.DataFrame) -> pd.DataFrame:
     add("|day move| top quartile", full["abs_day_ret"] >= full["abs_day_ret"].quantile(0.75))
     add("volume top quartile", full["volume"] >= full["volume"].quantile(0.75))
     return pd.DataFrame(rows)
+
+
+def co_movement(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Do the symbols have heavy closes on the *same days*?
+
+    The level comparison says whether UMC is unusual. This says whether the
+    thing driving it is shared: if one day's index-fund pressure lifts every
+    symbol's close at once, the daily shares move together, and a UMC-specific
+    story has to explain why they do.
+    """
+    frames = {
+        symbol: table[table["is_full"]].set_index("date")["share_l15"]
+        for symbol, table in tables.items()
+    }
+    joined = pd.DataFrame(frames).dropna()
+    if len(joined) < 20:
+        return pd.DataFrame()
+    correlation = joined.corr(method="spearman")
+    correlation.insert(0, "overlapping_sessions", len(joined))
+    return correlation.reset_index(names="symbol")
 
 
 def daily_ratio(symbol: str, table: pd.DataFrame, bars_dir: Path) -> str:
@@ -384,9 +410,11 @@ def main(argv: list[str]) -> int:
     rng = np.random.default_rng(SEED)
     summaries = []
     coverage = []
+    tables: dict[str, pd.DataFrame] = {}
     for symbol in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
         frame = read_study_bars(symbol, args.bars_dir)
         table = session_table(frame)
+        tables[symbol] = table
         months = monthly(table)
         table.to_csv(args.out / f"sessions_{symbol.lower()}.csv", index=False)
         months.to_csv(args.out / f"monthly_{symbol.lower()}.csv", index=False)
@@ -418,6 +446,22 @@ def main(argv: list[str]) -> int:
              "break_month", "break_gap", "break_p"]
         ].to_string(index=False, float_format=lambda v: f"{v:,.4f}")
     )
+    together = co_movement(tables)
+    if not together.empty:
+        together.to_csv(args.out / "co_movement.csv", index=False)
+        print("\nDo they have heavy closes on the same days? "
+              "(Spearman on daily share_l15)\n")
+        print(together.to_string(index=False,
+                                 float_format=lambda v: f"{v:,.3f}"))
+
+    if "UMC" in tables:
+        print("\nWhere UMC's heavy closes fall:\n")
+        print(
+            calendar_effects(tables["UMC"]).to_string(
+                index=False, float_format=lambda v: f"{v:,.4f}"
+            )
+        )
+
     print("\nTape coverage:")
     for line in coverage:
         print(f"  {line}")
