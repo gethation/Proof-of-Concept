@@ -1,0 +1,566 @@
+"""What the close-of-session surge does -- to UMC's own price, and to CCF's.
+
+Question 2 of the close-volume study. `close_volume.py` establishes that the
+surge exists and how old it is; this asks whether it is worth anything.
+
+    python scripts/research/close_impact.py
+    python scripts/research/close_impact.py --self-test
+
+FOUR SAMPLES, THREE LENGTHS, AND THAT IS THE HONEST LIMIT OF THIS. UMC's own
+price is measured on the deep IBKR series (about five years). Everything with
+CCF in it is measured on the TAIFEX archive, which begins 2025-12-31 -- roughly
+170 sessions -- and the spread work on `data/features/ccf_umc/spread_1m.csv`,
+which begins 2026-01-06. A beta estimated on 170 overlapping sessions is not the
+same evidence as one estimated on 1,200, so every table prints its own n and a
+weekly-block bootstrap interval rather than a t-statistic that would pretend the
+sessions are independent.
+
+THE WINDOW IS THE LAST 15 BARS OF THE NYSE SESSION, in the exchange's clock.
+In Taipei that is 03:45-04:00 in US summer and 04:45-05:00 in US winter.
+
+WHAT CCF IS DOING AT THAT MOMENT MATTERS FOR HOW THE QUESTION IS ASKED. TAIFEX
+runs an after-hours session that covers the whole US day, so CCF is open during
+UMC's close and has already reacted to it before Taipei wakes up. "The next
+day's CCF price" therefore splits into three distinct things, and they are
+measured separately:
+
+    ccf_ramp   CCF's move over the same 15 minutes         (does it follow live?)
+    ccf_gap    CCF's day-session open vs its last night price (what survived
+               the four hours between the US close and TAIFEX's 08:45)
+    ccf_day    CCF's 08:45 -> 13:44 day session            (what Taipei then did)
+
+A CONTRACT ROLL IS NOT A RETURN. CCF prices are the front month; across a roll
+the level jumps for a reason that has nothing to do with UMC. Every CCF return
+here requires the same `contract_month` at both endpoints and is dropped
+otherwise, and the count of dropped pairs is printed.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from lib import paths  # noqa: E402
+from lib.timeutil import TAIPEI_TZ  # noqa: E402
+from research.close_volume import BARS_DIR, OUT, read_study_bars, session_table  # noqa: E402
+
+# TAIFEX equity-futures day session, Taipei minutes past midnight.
+DAY_START_MINUTE = 8 * 60 + 45
+DAY_END_MINUTE = 13 * 60 + 45
+# A CCF night price older than this at the moment of the US close is not a
+# price, it is a memory. Nights are thin; the count that fails is reported.
+MAX_CCF_STALENESS_MINUTES = 60.0
+BOOTSTRAP = 2_000
+SEED = 20260916
+
+
+# --------------------------------------------------------------------------
+# small statistics, kept explicit
+
+
+def ols(y: np.ndarray, columns: list[np.ndarray]) -> np.ndarray:
+    """Least squares with an intercept prepended. Returns [a, b1, b2, ...]."""
+    design = np.column_stack([np.ones(len(y))] + columns)
+    beta, *_ = np.linalg.lstsq(design, y, rcond=None)
+    return beta
+
+
+def r_squared(y: np.ndarray, columns: list[np.ndarray], beta: np.ndarray) -> float:
+    design = np.column_stack([np.ones(len(y))] + columns)
+    resid = y - design @ beta
+    total = ((y - y.mean()) ** 2).sum()
+    return float(1 - (resid**2).sum() / total) if total > 0 else np.nan
+
+
+def block_bootstrap_beta(
+    y: np.ndarray,
+    columns: list[np.ndarray],
+    blocks: np.ndarray,
+    which: int = 1,
+    draws: int = BOOTSTRAP,
+    seed: int = SEED,
+) -> tuple[float, float, float]:
+    """Percentile interval and P(beta<0) resampling whole weeks with replacement.
+
+    Sessions inside a week share a regime, an index event and a news cycle;
+    resampling single sessions would treat that shared structure as independent
+    evidence and shrink every interval.
+    """
+    rng = np.random.default_rng(seed)
+    keys = np.unique(blocks)
+    index_by_block = {key: np.flatnonzero(blocks == key) for key in keys}
+    draws_out = []
+    for _ in range(draws):
+        chosen = rng.choice(keys, size=len(keys), replace=True)
+        index = np.concatenate([index_by_block[key] for key in chosen])
+        if len(index) < len(columns) + 2:
+            continue
+        try:
+            beta = ols(y[index], [column[index] for column in columns])
+        except np.linalg.LinAlgError:
+            continue
+        draws_out.append(beta[which])
+    array = np.asarray(draws_out)
+    if array.size == 0:
+        return np.nan, np.nan, np.nan
+    return (
+        float(np.percentile(array, 2.5)),
+        float(np.percentile(array, 97.5)),
+        float((array < 0).mean()),
+    )
+
+
+def regression_row(
+    label: str,
+    frame: pd.DataFrame,
+    target: str,
+    drivers: list[str],
+    scale: float = 1.0,
+) -> dict[str, object]:
+    """One regression, reported as a row: beta on the first driver, and its CI."""
+    columns = [target, *drivers, "week"]
+    clean = frame.dropna(subset=columns)
+    if len(clean) < 20:
+        return {"relation": label, "n": int(len(clean)), "beta": np.nan}
+    y = clean[target].to_numpy() * scale
+    xs = [clean[name].to_numpy() for name in drivers]
+    beta = ols(y, xs)
+    low, high, p_negative = block_bootstrap_beta(
+        y, xs, clean["week"].to_numpy()
+    )
+    row = {
+        "relation": label,
+        "n": int(len(clean)),
+        "beta": float(beta[1]),
+        "ci_low": low,
+        "ci_high": high,
+        "p_beta_negative": p_negative,
+        "r2": r_squared(y, xs, beta),
+    }
+    for i, name in enumerate(drivers[1:], start=2):
+        row[f"beta_{name}"] = float(beta[i])
+    return row
+
+
+# --------------------------------------------------------------------------
+# CCF
+
+
+def read_ccf(path: Path) -> pd.DataFrame:
+    frame = pd.read_csv(path)
+    frame["timestamp"] = pd.to_datetime(
+        frame["timestamp"], utc=True, format="mixed"
+    ).dt.tz_convert(TAIPEI_TZ)
+    frame = frame.drop_duplicates(subset=["timestamp"]).sort_values("timestamp")
+    return frame.reset_index(drop=True)
+
+
+def ccf_day_sessions(ccf: pd.DataFrame) -> pd.DataFrame:
+    """One row per TAIFEX day session: its open, its close, its volume."""
+    minute = ccf["timestamp"].dt.hour * 60 + ccf["timestamp"].dt.minute
+    day = ccf[(minute >= DAY_START_MINUTE) & (minute < DAY_END_MINUTE)].copy()
+    day["date"] = day["timestamp"].dt.date
+    grouped = day.groupby("date")
+    out = pd.DataFrame(
+        {
+            "ccf_day_open": grouped["open"].first(),
+            "ccf_day_close": grouped["close"].last(),
+            "ccf_day_open_ts": grouped["timestamp"].first(),
+            "ccf_day_volume": grouped["volume"].sum(),
+            "ccf_day_month_first": grouped["contract_month"].first(),
+            "ccf_day_month_last": grouped["contract_month"].last(),
+        }
+    ).reset_index()
+    out["date"] = pd.to_datetime(out["date"])
+    return out.sort_values("date").reset_index(drop=True)
+
+
+def asof(ccf: pd.DataFrame, instants: pd.Series) -> pd.DataFrame:
+    """Last CCF trade at or before each instant, with its age and contract."""
+    left = pd.DataFrame({"timestamp": pd.DatetimeIndex(instants)}).sort_values(
+        "timestamp"
+    )
+    right = ccf[["timestamp", "close", "contract_month"]].rename(
+        columns={"timestamp": "ccf_ts", "close": "ccf_close"}
+    )
+    merged = pd.merge_asof(
+        left,
+        right.assign(timestamp=right["ccf_ts"]).sort_values("timestamp"),
+        on="timestamp",
+        direction="backward",
+    )
+    merged["age_minutes"] = (
+        merged["timestamp"] - merged["ccf_ts"]
+    ).dt.total_seconds() / 60.0
+    return merged.set_index("timestamp")
+
+
+def ccf_window_volume(ccf: pd.DataFrame, start: pd.Series, end: pd.Series) -> np.ndarray:
+    """CCF volume traded inside each [start, end] window, by direct search.
+
+    Windows are 15 minutes and sessions number in the hundreds, so a loop is
+    both fast enough and obviously right.
+    """
+    stamps = pd.DatetimeIndex(ccf["timestamp"])
+    volume = ccf["volume"].to_numpy()
+    left = stamps.searchsorted(pd.DatetimeIndex(start), side="left")
+    right = stamps.searchsorted(pd.DatetimeIndex(end), side="right")
+    cumulative = np.concatenate([[0.0], np.cumsum(volume)])
+    return cumulative[right] - cumulative[left]
+
+
+def build_joint(umc: pd.DataFrame, ccf: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """UMC sessions joined to what CCF did around and after each US close."""
+    table = umc[umc["is_full"]].copy()
+    table = table.dropna(subset=["ts_pre15", "ts_close"])
+
+    at_close = asof(ccf, table["ts_close"])
+    at_pre15 = asof(ccf, table["ts_pre15"])
+    table["ccf_close_px"] = at_close.loc[table["ts_close"], "ccf_close"].to_numpy()
+    table["ccf_close_age"] = at_close.loc[table["ts_close"], "age_minutes"].to_numpy()
+    table["ccf_close_month"] = at_close.loc[
+        table["ts_close"], "contract_month"
+    ].to_numpy()
+    table["ccf_pre15_px"] = at_pre15.loc[table["ts_pre15"], "ccf_close"].to_numpy()
+    table["ccf_pre15_age"] = at_pre15.loc[table["ts_pre15"], "age_minutes"].to_numpy()
+    table["ccf_pre15_month"] = at_pre15.loc[
+        table["ts_pre15"], "contract_month"
+    ].to_numpy()
+    table["ccf_ramp_volume"] = ccf_window_volume(
+        ccf, table["ts_pre15"], table["ts_close"]
+    )
+
+    # The TAIFEX day session that follows this US close is the first one on or
+    # after the Taipei date the close fell on.
+    days = ccf_day_sessions(ccf)
+    table["taipei_date"] = pd.to_datetime(table["ts_close"].dt.date)
+    table = pd.merge_asof(
+        table.sort_values("taipei_date"),
+        days.rename(columns={"date": "taipei_date"}).sort_values("taipei_date"),
+        on="taipei_date",
+        direction="forward",
+    )
+
+    fresh = (table["ccf_close_age"] <= MAX_CCF_STALENESS_MINUTES) & (
+        table["ccf_pre15_age"] <= MAX_CCF_STALENESS_MINUTES
+    )
+    same_ramp = table["ccf_close_month"] == table["ccf_pre15_month"]
+    same_gap = table["ccf_close_month"] == table["ccf_day_month_first"]
+    same_day = table["ccf_day_month_first"] == table["ccf_day_month_last"]
+
+    table["ccf_ramp_ret"] = np.where(
+        fresh & same_ramp,
+        np.log(table["ccf_close_px"] / table["ccf_pre15_px"]),
+        np.nan,
+    )
+    table["ccf_gap_ret"] = np.where(
+        fresh & same_gap,
+        np.log(table["ccf_day_open"] / table["ccf_close_px"]),
+        np.nan,
+    )
+    table["ccf_day_ret"] = np.where(
+        same_day, np.log(table["ccf_day_close"] / table["ccf_day_open"]), np.nan
+    )
+    table["week"] = table["date"].dt.to_period("W").astype(str)
+
+    dropped = {
+        "sessions": int(len(table)),
+        "stale_ccf": int((~fresh).sum()),
+        "roll_ramp": int((~same_ramp).sum()),
+        "roll_gap": int((~same_gap).sum()),
+        "roll_day": int((~same_day).sum()),
+        "median_ccf_close_age_min": float(table["ccf_close_age"].median()),
+    }
+    return table, dropped
+
+
+# --------------------------------------------------------------------------
+# the spread the pair actually trades
+
+
+def spread_windows(pair: str = "ccf_umc") -> pd.DataFrame:
+    """Per US session: what the spread did in the ramp, and afterwards.
+
+    Measured on the pair's own feature file, so this is the same series the
+    engine takes signals from -- not a re-derivation that could differ from it.
+    """
+    path = paths.feature(pair, "spread_1m")
+    frame = pd.read_csv(path)
+    frame["timestamp"] = pd.to_datetime(
+        frame["timestamp"], utc=True, format="mixed"
+    ).dt.tz_convert(TAIPEI_TZ)
+    frame["date"] = frame["timestamp"].dt.tz_convert("America/New_York").dt.date
+    frame = frame.sort_values("timestamp")
+    frame["from_end"] = frame.groupby("date").cumcount(ascending=False)
+
+    def at(offset: int) -> pd.DataFrame:
+        slice_ = frame[frame["from_end"] == offset]
+        return slice_.set_index("date")[["spread", "timestamp"]]
+
+    counts = frame.groupby("date").size()
+    rows = pd.DataFrame(index=counts.index)
+    rows["n_bars"] = counts
+    for offset, name in ((0, "close"), (15, "pre15"), (30, "pre30"), (45, "pre45")):
+        edge = at(offset)
+        rows[f"spread_{name}"] = edge["spread"]
+    first = frame.groupby("date").first()
+    rows["spread_open"] = first["spread"]
+    rows["spread_f15"] = frame[
+        frame.groupby("date").cumcount() == 15
+    ].set_index("date")["spread"]
+    rows = rows.reset_index()
+    rows["date"] = pd.to_datetime(rows["date"])
+    rows = rows.sort_values("date").reset_index(drop=True)
+
+    # The ramp's own move, the two 15-minute windows before it as a control,
+    # and what happens next: overnight to the following open, and that open's
+    # own first 15 minutes.
+    rows["d_ramp"] = rows["spread_close"] - rows["spread_pre15"]
+    rows["d_pre1"] = rows["spread_pre15"] - rows["spread_pre30"]
+    rows["d_pre2"] = rows["spread_pre30"] - rows["spread_pre45"]
+    rows["d_gap"] = rows["spread_open"].shift(-1) - rows["spread_close"]
+    rows["d_next_f15"] = rows["spread_f15"].shift(-1) - rows["spread_open"].shift(-1)
+    rows["d_gap_plus_f15"] = rows["d_gap"] + rows["d_next_f15"]
+    rows["week"] = rows["date"].dt.to_period("W").astype(str)
+    return rows
+
+
+def trade_timing(run: str = "ccf_umc_best") -> pd.DataFrame:
+    """Where in the session the tracked run's entries and exits actually are."""
+    path = paths.run_dir(run) / "trades.csv"
+    if not path.exists():
+        return pd.DataFrame()
+    trades = pd.read_csv(path)
+    for column in ("entry_signal_ts", "exit_signal_ts"):
+        trades[column] = pd.to_datetime(
+            trades[column], utc=True, format="mixed"
+        ).dt.tz_convert("America/New_York")
+    trades["entry_min_to_close"] = (
+        15 * 60 + 59 - (trades["entry_signal_ts"].dt.hour * 60
+                        + trades["entry_signal_ts"].dt.minute)
+    )
+    trades["exit_min_to_close"] = (
+        15 * 60 + 59 - (trades["exit_signal_ts"].dt.hour * 60
+                        + trades["exit_signal_ts"].dt.minute)
+    )
+    return trades
+
+
+# --------------------------------------------------------------------------
+
+
+def self_test() -> None:
+    """The regression plumbing, on data whose answer is known by construction."""
+    rng = np.random.default_rng(1)
+    x = rng.normal(size=400)
+    noise = rng.normal(size=400) * 0.1
+    y = 2.0 - 0.5 * x + noise
+    beta = ols(y, [x])
+    assert np.isclose(beta[0], 2.0, atol=0.05), beta
+    assert np.isclose(beta[1], -0.5, atol=0.05), beta
+    assert r_squared(y, [x], beta) > 0.9
+    weeks = np.repeat(np.arange(80), 5)
+    low, high, p_negative = block_bootstrap_beta(y, [x], weeks, draws=300)
+    assert low < -0.5 < high, (low, high)
+    assert p_negative > 0.99
+
+    # asof must take the last print at or before the instant, and age it.
+    ccf = pd.DataFrame(
+        {
+            "timestamp": pd.to_datetime(
+                ["2026-03-02 03:40", "2026-03-02 03:50"]
+            ).tz_localize(TAIPEI_TZ),
+            "close": [100.0, 101.0],
+            "contract_month": ["202603", "202603"],
+        }
+    )
+    wanted = pd.Series(
+        pd.to_datetime(["2026-03-02 03:59"]).tz_localize(TAIPEI_TZ)
+    )
+    got = asof(ccf, wanted)
+    assert float(got["ccf_close"].iloc[0]) == 101.0
+    assert np.isclose(float(got["age_minutes"].iloc[0]), 9.0)
+
+    volume = ccf_window_volume(
+        ccf.assign(volume=[5.0, 7.0]),
+        pd.Series(pd.to_datetime(["2026-03-02 03:45"]).tz_localize(TAIPEI_TZ)),
+        pd.Series(pd.to_datetime(["2026-03-02 03:59"]).tz_localize(TAIPEI_TZ)),
+    )
+    assert volume[0] == 7.0, volume
+    print("close_impact self-test: ok")
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--symbol", default="UMC")
+    p.add_argument("--pair", default="ccf_umc")
+    p.add_argument("--run", default="ccf_umc_best")
+    p.add_argument("--bars-dir", type=Path, default=BARS_DIR)
+    p.add_argument("--ccf", type=Path, default=paths.CCF1_1M)
+    p.add_argument("--out", type=Path, default=OUT)
+    p.add_argument("--self-test", action="store_true")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    if args.self_test:
+        self_test()
+        return 0
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    umc = session_table(read_study_bars(args.symbol, args.bars_dir))
+    umc["week"] = umc["date"].dt.to_period("W").astype(str)
+    full = umc[umc["is_full"]].copy()
+    full["share_q"] = pd.qcut(full["share_l15"], 4, labels=["q1", "q2", "q3", "q4"])
+
+    # ---- A. UMC's own price ------------------------------------------------
+    rows = [
+        regression_row("overnight ~ ramp", full, "overnight_ret", ["ramp_ret"]),
+        regression_row(
+            "overnight ~ ramp + day", full, "overnight_ret", ["ramp_ret", "day_ret"]
+        ),
+        regression_row(
+            "next first 15m ~ ramp", full, "next_first15_ret", ["ramp_ret"]
+        ),
+        regression_row(
+            "overnight+first15 ~ ramp",
+            full.assign(
+                reversal=full["overnight_ret"] + full["next_first15_ret"]
+            ),
+            "reversal",
+            ["ramp_ret"],
+        ),
+        regression_row("next close ~ ramp", full, "next_close_ret", ["ramp_ret"]),
+        regression_row("day move ~ ramp (placebo)", full, "day_ret", ["ramp_ret"]),
+    ]
+    for quartile in ("q1", "q2", "q3", "q4"):
+        subset = full[full["share_q"] == quartile]
+        rows.append(
+            regression_row(
+                f"overnight ~ ramp | share {quartile}",
+                subset,
+                "overnight_ret",
+                ["ramp_ret"],
+            )
+        )
+    own = pd.DataFrame(rows)
+    own.to_csv(args.out / "impact_umc.csv", index=False)
+
+    print("\n=== A. UMC's own price: does the ramp get given back? "
+          f"({int(full['ramp_ret'].notna().sum())} full sessions, "
+          f"{full['date'].min().date()} to {full['date'].max().date()})\n")
+    print(own.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
+
+    predict = pd.DataFrame(
+        [
+            regression_row("next range ~ share_l15", full, "next_range",
+                           ["share_l15"]),
+            regression_row("next volume ~ share_l15",
+                           full.assign(nv=np.log(full["volume"].shift(-1))),
+                           "nv", ["share_l15"]),
+            regression_row("range ~ share_l15 (same day)", full, "range",
+                           ["share_l15"]),
+        ]
+    )
+    predict.to_csv(args.out / "impact_umc_predict.csv", index=False)
+    print("\n  and does a heavy close say anything about tomorrow?\n")
+    print(predict.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
+
+    # ---- B. CCF ------------------------------------------------------------
+    ccf = read_ccf(args.ccf)
+    joint, dropped = build_joint(umc, ccf)
+    joint.to_csv(args.out / "joint_umc_ccf.csv", index=False)
+    print("\n=== B. CCF: what reaches Taipei\n")
+    print(f"  {dropped}")
+
+    ccf_rows = [
+        regression_row("ccf ramp ~ umc ramp", joint, "ccf_ramp_ret", ["ramp_ret"]),
+        regression_row("ccf gap ~ umc ramp", joint, "ccf_gap_ret", ["ramp_ret"]),
+        regression_row(
+            "ccf gap ~ umc ramp + umc day", joint, "ccf_gap_ret",
+            ["ramp_ret", "day_ret"],
+        ),
+        regression_row("ccf day ~ umc ramp", joint, "ccf_day_ret", ["ramp_ret"]),
+        regression_row(
+            "ccf day ~ umc ramp + umc day", joint, "ccf_day_ret",
+            ["ramp_ret", "day_ret"],
+        ),
+        regression_row("ccf day ~ umc day", joint, "ccf_day_ret", ["day_ret"]),
+        regression_row(
+            "ccf day ~ ccf gap", joint, "ccf_day_ret", ["ccf_gap_ret"]
+        ),
+    ]
+    ccf_table = pd.DataFrame(ccf_rows)
+    ccf_table.to_csv(args.out / "impact_ccf.csv", index=False)
+    print()
+    print(ccf_table.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
+
+    # Does CCF's own book surge in the same minutes?
+    night = joint.dropna(subset=["ccf_ramp_volume"])
+    if not night.empty:
+        ratio = night["ccf_ramp_volume"] / night["ccf_day_volume"]
+        print(
+            f"\n  CCF traded in the 15 minutes around the US close: median "
+            f"{night['ccf_ramp_volume'].median():,.0f} contracts, "
+            f"{ratio.median():.1%} of the following day session's volume "
+            f"(n={len(night)})"
+        )
+
+    # ---- C. the spread -----------------------------------------------------
+    spread = spread_windows(args.pair)
+    spread.to_csv(args.out / "spread_windows.csv", index=False)
+    spread_rows = [
+        regression_row("gap dspread ~ ramp dspread", spread, "d_gap", ["d_ramp"]),
+        regression_row(
+            "gap+first15 dspread ~ ramp dspread", spread, "d_gap_plus_f15",
+            ["d_ramp"],
+        ),
+        regression_row(
+            "ramp dspread ~ previous 15m (control)", spread, "d_ramp", ["d_pre1"]
+        ),
+        regression_row(
+            "previous 15m ~ the 15m before that (control)", spread, "d_pre1",
+            ["d_pre2"],
+        ),
+    ]
+    spread_table = pd.DataFrame(spread_rows)
+    spread_table.to_csv(args.out / "impact_spread.csv", index=False)
+    print(f"\n=== C. The spread the pair trades ({len(spread)} sessions, "
+          f"{spread['date'].min().date()} to {spread['date'].max().date()})\n")
+    print(spread_table.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
+    print(
+        "\n  spread move sizes (units, 1 ~= 1% of leg notional): "
+        f"ramp |d| median {spread['d_ramp'].abs().median():.4f}, "
+        f"previous 15m {spread['d_pre1'].abs().median():.4f}, "
+        f"overnight gap {spread['d_gap'].abs().median():.4f}"
+    )
+
+    # ---- D. the tracked run ------------------------------------------------
+    trades = trade_timing(args.run)
+    if not trades.empty:
+        in_ramp = trades["entry_min_to_close"] < 15
+        exit_ramp = trades["exit_min_to_close"] < 15
+        print(f"\n=== D. {args.run}: {len(trades)} trades")
+        print(
+            f"  entries signalled in the last 15 minutes: {int(in_ramp.sum())}; "
+            f"exits: {int(exit_ramp.sum())}"
+        )
+        if in_ramp.any():
+            print(
+                f"  ramp entries median ticks {trades.loc[in_ramp, 'ticks'].median():.2f} "
+                f"vs {trades.loc[~in_ramp, 'ticks'].median():.2f} for the rest"
+            )
+        trades.to_csv(args.out / "trade_timing.csv", index=False)
+
+    print(f"\nWrote tables to {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
