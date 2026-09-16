@@ -119,20 +119,32 @@ for (const panel of PANELS) {
   const IW = W - M.left - M.right, IH = H - M.top - M.bottom;
   const xs = panel.series.flatMap(s => s.x), ys = panel.series.flatMap(s => s.y);
   const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  // A volume profile spans two orders of magnitude -- 0.15% of the day in a
+  // quiet minute against 10% in the last one. On a linear axis the whole
+  // session is a flat line with one spike, which hides the only thing the
+  // panel is for: the shape. Log where the panel asks for it.
+  const f = panel.logy ? Math.log10 : (v => v);
+  const g = panel.logy ? (v => Math.pow(10, v)) : (v => v);
   let lo = Math.min(...ys), hi = Math.max(...ys);
-  if (panel.zero) lo = 0;
-  const pad = (hi - lo) * 0.08 || 1;
-  const yLo = lo - pad, yHi = hi + pad;
+  if (panel.zero && !panel.logy) lo = 0;
+  const fLo0 = f(lo), fHi0 = f(hi);
+  const pad = (fHi0 - fLo0) * 0.08 || 1;
+  // Padding below zero would print a negative share on the axis, which is not
+  // a thing a share can be.
+  const yLo = (panel.zero && !panel.logy) ? 0 : fLo0 - pad, yHi = fHi0 + pad;
   const X = v => M.left + ((v - x0) / (x1 - x0 || 1)) * IW;
-  const Y = v => M.top + (1 - (v - yLo) / (yHi - yLo)) * IH;
+  const Y = v => M.top + (1 - (f(v) - yLo) / (yHi - yLo)) * IH;
   for (let k = 0; k <= 4; k++) {
-    const v = yLo + (k / 4) * (yHi - yLo), yy = Y(v);
+    const v = g(yLo + (k / 4) * (yHi - yLo)), yy = Y(v);
     el('line', {x1: M.left, x2: W - M.right, y1: yy, y2: yy, class: 'gridline'}, svg);
     el('text', {x: M.left - 8, y: yy + 4, 'text-anchor': 'end', class: 'axis-label'},
-       svg).textContent = panel.yfmt === 'pct' ? (v * 100).toFixed(1) + '%'
-                                               : v.toFixed(2);
+       svg).textContent = panel.yfmt === 'pct'
+         ? (v * 100).toFixed(v < 0.01 ? 2 : 1) + '%' : v.toFixed(2);
   }
-  if (panel.rule !== undefined && panel.rule >= yLo && panel.rule <= yHi) {
+  // Compare in the TRANSFORMED coordinate: on a log panel yLo/yHi are
+  // log10 values and an untransformed rule is never inside them, which
+  // silently dropped the reference line.
+  if (panel.rule !== undefined && f(panel.rule) >= yLo && f(panel.rule) <= yHi) {
     el('line', {x1: M.left, x2: W - M.right, y1: Y(panel.rule), y2: Y(panel.rule),
                 class: 'baseline'}, svg);
   }
@@ -189,6 +201,7 @@ def profile_panel(runs: Path) -> tuple[dict, str]:
         "id": "profile",
         "height": 330,
         "zero": True,
+        "logy": True,
         "yfmt": "pct",
         "rule": 1 / 390,
         "xticks": [
@@ -229,6 +242,7 @@ def tail_panel(runs: Path, symbols: list[str]) -> tuple[dict, str]:
         "id": "tail",
         "height": 300,
         "zero": True,
+        "logy": True,
         "yfmt": "pct",
         "rule": 1 / 390,
         "xticks": [
@@ -255,10 +269,17 @@ def history_panel(runs: Path, symbols: list[str]) -> tuple[dict, str, list[str]]
         if not path.exists():
             continue
         frame = pd.read_csv(path)
+        # A six-month centred rolling median. The claim this panel carries is
+        # about the LEVEL and when it moved, and one month of medians is noisy
+        # enough to hide a step of three points. The raw monthly numbers are in
+        # monthly_<symbol>.csv; nothing is smoothed away, only drawn smoothed.
+        smooth = (
+            frame["share_l15"].rolling(6, center=True, min_periods=3).median()
+        )
         series.append(
             {
                 "x": [index[m] for m in frame["month"]],
-                "y": frame["share_l15"].tolist(),
+                "y": smooth.tolist(),
                 "color": COLORS[i % len(COLORS)],
             }
         )
@@ -353,7 +374,8 @@ def build(runs: Path, symbols: list[str], out: Path) -> None:
         CARD.replace("__H__", "這件事有多久了")
         .replace(
             "__SUB__",
-            "每月末 15 分鐘佔比的中位數。虛線是均勻分布的 15/390 = 3.85%。",
+            "每月末 15 分鐘佔比中位數的 6 個月置中滾動中位數（原始月值在 "
+            "monthly_&lt;symbol&gt;.csv）。虛線是均勻分布的 15/390 = 3.85%。",
         )
         .replace("__ID__", "history")
         .replace("__HEIGHT__", str(history["height"]))
