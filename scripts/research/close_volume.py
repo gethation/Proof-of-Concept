@@ -147,9 +147,12 @@ def session_table(frame: pd.DataFrame) -> pd.DataFrame:
     table["range"] = np.log(table["high"] / table["low"])
     table["is_full"] = table["n_bars"] == FULL_SESSION_BARS
     table["is_triple_witching"] = _triple_witching(table["date"])
+    # The last session of each calendar month. The final row has no successor,
+    # so the comparison would flag it whether or not the month has ended; it is
+    # excluded rather than counted.
     table["is_month_end"] = (
         table["date"].dt.to_period("M") != table["date"].shift(-1).dt.to_period("M")
-    )
+    ) & table["date"].shift(-1).notna()
     return table
 
 
@@ -266,8 +269,8 @@ def describe(symbol: str, table: pd.DataFrame, months: pd.DataFrame,
         "max_month": float(series.max()),
         "kendall_tau": tau,
         "kendall_p": tau_p,
-        "first_year_median": float(series[: min(12, len(series))].mean()),
-        "last_year_median": float(series[-min(12, len(series)) :].mean()),
+        "first_12m_mean": float(series[: min(12, len(series))].mean()),
+        "last_12m_mean": float(series[-min(12, len(series)) :].mean()),
         "break_month": months["month"].iloc[scan["break_index"]]
         if scan["break_index"]
         else None,
@@ -442,7 +445,7 @@ def main(argv: list[str]) -> int:
     print(
         summary[
             ["symbol", "months", "months_above_2x_uniform", "min_month", "max_month",
-             "first_year_median", "last_year_median", "kendall_tau", "kendall_p",
+             "first_12m_mean", "last_12m_mean", "kendall_tau", "kendall_p",
              "break_month", "break_gap", "break_p"]
         ].to_string(index=False, float_format=lambda v: f"{v:,.4f}")
     )
