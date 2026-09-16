@@ -375,6 +375,89 @@ def spread_windows(pair: str = "ccf_umc") -> pd.DataFrame:
     return rows
 
 
+def marking_the_close(full: pd.DataFrame) -> pd.DataFrame:
+    """Does the ramp look like someone pushing the print, or like liquidity?
+
+    Marking the close has a signature, and it is not "large volume at the
+    close" -- it is a price pushed in the final minutes that comes BACK when
+    the market reopens and the pressure is gone. So the test is the reversal,
+    measured where the incentive to mark is strongest: on the biggest ramps,
+    at month end when portfolios are valued, and on expiry when options settle.
+
+    `reversal` is signed so that positive means "given back": the ramp went up
+    and the next session opened lower, or the reverse. A manipulated close
+    shows a positive median reversal of the same order as the ramp itself.
+    """
+    work = full.dropna(subset=["ramp_ret", "overnight_ret", "next_first15_ret"]).copy()
+    work["reversal"] = -np.sign(work["ramp_ret"]) * (
+        work["overnight_ret"] + work["next_first15_ret"]
+    )
+    work["abs_ramp"] = work["ramp_ret"].abs()
+    big = work["abs_ramp"].quantile(0.9)
+
+    cohorts = [
+        ("all sessions", pd.Series(True, index=work.index)),
+        ("biggest 10% of ramps", work["abs_ramp"] >= big),
+        ("month end", work["is_month_end"]),
+        ("triple witching", work["is_triple_witching"]),
+        ("month end AND a big ramp", work["is_month_end"] & (work["abs_ramp"] >= big)),
+    ]
+    rows = []
+    for label, mask in cohorts:
+        part = work[mask]
+        if len(part) < 10:
+            continue
+        row = {
+            "cohort": label,
+            "n": int(len(part)),
+            "median_|ramp|_bp": float(part["abs_ramp"].median() * 1e4),
+            "median_reversal_bp": float(part["reversal"].median() * 1e4),
+            "share_given_back": float((part["reversal"] > 0).mean()),
+            "ramp_up_share": float((part["ramp_ret"] > 0).mean()),
+        }
+        if len(part) >= 30:
+            beta = ols(
+                part["overnight_ret"].to_numpy(), [part["ramp_ret"].to_numpy()]
+            )
+            low, high, _ = block_bootstrap_beta(
+                part["overnight_ret"].to_numpy(),
+                [part["ramp_ret"].to_numpy()],
+                part["week"].to_numpy(),
+            )
+            row |= {"beta_overnight": float(beta[1]), "ci_low": low, "ci_high": high}
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def impact_per_share(full: pd.DataFrame) -> pd.DataFrame:
+    """How much the price moves per unit of volume, ramp against the window
+    before it.
+
+    Five times the volume through the same book should move the price roughly
+    the square root of five times as far if it is ordinary directional trading.
+    Far less than that means the volume is being absorbed -- someone is
+    standing there wanting the other side.
+    """
+    work = full.dropna(subset=["ramp_ret", "pre_ret", "vol_l15", "vol_l30"]).copy()
+    # vol_l30 minus vol_l15 is the 15 minutes before the ramp.
+    work["vol_pre"] = work["vol_l30"] - work["vol_l15"]
+    work = work[work["vol_pre"] > 0]
+    return pd.DataFrame(
+        [
+            {
+                "window": "the ramp (last 15m)",
+                "median_volume": float(work["vol_l15"].median()),
+                "median_|return|_bp": float(work["ramp_ret"].abs().median() * 1e4),
+            },
+            {
+                "window": "the 15m before it",
+                "median_volume": float(work["vol_pre"].median()),
+                "median_|return|_bp": float(work["pre_ret"].abs().median() * 1e4),
+            },
+        ]
+    )
+
+
 def economics(spread: pd.DataFrame, pair: str) -> pd.DataFrame:
     """Is the reversal bigger than the cost of capturing it?
 
@@ -583,6 +666,16 @@ def main(argv: list[str]) -> int:
     predict.to_csv(args.out / "impact_umc_predict.csv", index=False)
     print("\n  and does a heavy close say anything about tomorrow?\n")
     print(predict.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
+
+    marking = marking_the_close(full)
+    marking.to_csv(args.out / "marking_the_close.csv", index=False)
+    per_share = impact_per_share(full)
+    per_share.to_csv(args.out / "impact_per_share.csv", index=False)
+    print("\n  is anyone pushing the print? (reversal signed so + means "
+          "'given back')\n")
+    print(marking.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
+    print("\n  price moved per unit of volume:\n")
+    print(per_share.to_string(index=False, float_format=lambda v: f"{v:,.1f}"))
 
     # ---- B. CCF ------------------------------------------------------------
     ccf = read_ccf(args.ccf)

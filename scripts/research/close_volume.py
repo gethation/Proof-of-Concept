@@ -133,6 +133,10 @@ def session_table(frame: pd.DataFrame) -> pd.DataFrame:
     table["month"] = table["date"].dt.to_period("M").astype(str)
     table["day_ret"] = np.log(table["close_pre15"] / table["open"])
     table["ramp_ret"] = np.log(table["close"] / table["close_pre15"])
+    # The 15 minutes immediately before the ramp: the same length of clock, a
+    # fifth of the volume. Comparing the two is how you tell a liquidity event
+    # from a price-impact one.
+    table["pre_ret"] = np.log(table["close_pre15"] / table["close_pre30"])
     table["session_ret"] = np.log(table["close"] / table["open"])
     table["overnight_ret"] = np.log(table["open"].shift(-1) / table["close"])
     # The next session's opening 15 minutes, which is where a reversal of the
