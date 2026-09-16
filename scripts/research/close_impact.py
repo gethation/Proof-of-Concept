@@ -533,7 +533,10 @@ def main(argv: list[str]) -> int:
             ["ramp_ret"],
         ),
         regression_row("next close ~ ramp", full, "next_close_ret", ["ramp_ret"]),
-        regression_row("day move ~ ramp (placebo)", full, "day_ret", ["ramp_ret"]),
+        # Not a placebo -- the ramp happens after the day, so this asks whether
+        # the closing flow continues the day's move or fades it. Rebalancing
+        # into a benchmark buys what went up; a liquidity provider sells it.
+        regression_row("ramp ~ the day before it", full, "ramp_ret", ["day_ret"]),
     ]
     for quartile in ("q1", "q2", "q3", "q4"):
         subset = full[full["share_q"] == quartile]

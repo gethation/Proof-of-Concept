@@ -16,6 +16,11 @@
 data/features/
 data/runs/**/equity.csv
 data/runs/**/bars.csv
+# Same rule, third case: the close-volume study's per-minute quote grid. 8,856
+# rows of intermediate, rebuilt in seconds from Project Lux's stores by
+# scripts/research/close_book.py. The windowed tables beside it are the finding
+# and are tracked.
+data/runs/study_umc_close/book_grid.csv
 
 # The close-volume study's own bar files. data/bars is tracked because OKX,
 # tvdatafeed and TAIFEX all serve a rolling window and a day not captured is
