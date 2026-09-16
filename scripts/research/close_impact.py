@@ -46,6 +46,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
+from lib.pairs import get_pair  # noqa: E402
 from lib.timeutil import TAIPEI_TZ  # noqa: E402
 from research.close_volume import BARS_DIR, OUT, read_study_bars, session_table  # noqa: E402
 
@@ -246,6 +247,13 @@ def build_joint(umc: pd.DataFrame, ccf: pd.DataFrame) -> tuple[pd.DataFrame, dic
         direction="forward",
     )
 
+    # UMC's series is years deep and CCF's begins 2025-12-31. Sessions before
+    # the TAIFEX archive starts are not stale quotes and not rolls -- they are
+    # absence -- and counting them as either would make the diagnostics below
+    # read like a data-quality problem instead of a shorter sample.
+    covered = table["ts_close"] >= ccf["timestamp"].min()
+    table = table[covered].reset_index(drop=True)
+
     fresh = (table["ccf_close_age"] <= MAX_CCF_STALENESS_MINUTES) & (
         table["ccf_pre15_age"] <= MAX_CCF_STALENESS_MINUTES
     )
@@ -315,6 +323,19 @@ def spread_windows(pair: str = "ccf_umc") -> pd.DataFrame:
     rows["spread_f15"] = frame[
         frame.groupby("date").cumcount() == 14
     ].set_index("date")["spread"]
+    # Three-bar averages at each edge, as the bounce control. A single closing
+    # print can land on the bid and the next session's first on the ask, which
+    # would manufacture a negative beta from nothing but the tick. Averaging
+    # three bars at each edge cannot do that, so if the reversal survives here
+    # it is not the bounce.
+    def mean_of(mask: pd.Series) -> pd.Series:
+        return frame[mask].groupby("date")["spread"].mean()
+
+    from_start = frame.groupby("date").cumcount()
+    rows["spread_close3"] = mean_of(frame["from_end"] < 3)
+    rows["spread_pre15_3"] = mean_of(frame["from_end"].between(15, 17))
+    rows["spread_open3"] = mean_of(from_start < 3)
+
     rows = rows.reset_index()
     rows["date"] = pd.to_datetime(rows["date"])
     rows = rows.sort_values("date").reset_index(drop=True)
@@ -328,8 +349,61 @@ def spread_windows(pair: str = "ccf_umc") -> pd.DataFrame:
     rows["d_gap"] = rows["spread_open"].shift(-1) - rows["spread_close"]
     rows["d_next_f15"] = rows["spread_f15"].shift(-1) - rows["spread_open"].shift(-1)
     rows["d_gap_plus_f15"] = rows["d_gap"] + rows["d_next_f15"]
+    rows["d_ramp3"] = rows["spread_close3"] - rows["spread_pre15_3"]
+    rows["d_gap3"] = rows["spread_open3"].shift(-1) - rows["spread_close3"]
     rows["week"] = rows["date"].dt.to_period("W").astype(str)
     return rows
+
+
+def economics(spread: pd.DataFrame, pair: str) -> pd.DataFrame:
+    """Is the reversal bigger than the cost of capturing it?
+
+    A statistically clean reversal that is smaller than a round trip is a fact
+    about the market and not a trade. The registry's displacement is charged
+    per side, so the bar is two of them.
+    """
+    regime = get_pair(pair).regimes[-1]
+    one_way = regime.displacement
+    round_trip = 2 * one_way
+    clean = spread.dropna(subset=["d_ramp", "d_gap_plus_f15"])
+    rows = []
+    for label, threshold in (
+        ("all sessions", 0.0),
+        ("ramp > 1 round trip", round_trip),
+        ("ramp > 1.5 round trips", 1.5 * round_trip),
+        ("ramp > 2 round trips", 2 * round_trip),
+    ):
+        part = clean[clean["d_ramp"].abs() >= threshold]
+        if part.empty:
+            continue
+        # What a trade taken against the ramp would have captured, split at the
+        # line that decides whether it is a trade at all. ccf_umc signals at a
+        # bar's close and fills at the NEXT TRADABLE bar's open -- and for this
+        # pair the next tradable bar is the next session, because both legs are
+        # shut in between. So `gap` is what happens while nobody can act and
+        # `f15` is the part a close-window rule could actually reach.
+        direction = -np.sign(part["d_ramp"])
+        captured = direction * part["d_gap_plus_f15"]
+        gap_part = direction * part["d_gap"]
+        tradable = direction * part["d_next_f15"]
+        rows.append(
+            {
+                "cohort": label,
+                "sessions": int(len(part)),
+                "median_|ramp|": float(part["d_ramp"].abs().median()),
+                "median_captured": float(captured.median()),
+                "median_in_the_gap": float(gap_part.median()),
+                "median_tradable": float(tradable.median()),
+                "share_positive": float((captured > 0).mean()),
+                "share_tradable_positive": float((tradable > 0).mean()),
+                "tradable_net_of_round_trip": float(
+                    tradable.median() - round_trip
+                ),
+            }
+        )
+    table = pd.DataFrame(rows)
+    table.attrs["round_trip"] = round_trip
+    return table
 
 
 def trade_timing(run: str = "ccf_umc_best") -> pd.DataFrame:
@@ -459,15 +533,28 @@ def main(argv: list[str]) -> int:
           f"{full['date'].min().date()} to {full['date'].max().date()})\n")
     print(own.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
 
+    # share_l15 is a RATIO, so a quiet day raises it without anything happening
+    # at the close. The absolute close volume is the same question without that
+    # artifact, and the same-day rows are printed so the artifact is visible
+    # rather than argued about.
+    with_volume = full.assign(
+        next_log_volume=np.log(full["volume"].shift(-1)),
+        log_vol_l15=np.log(full["vol_l15"]),
+        log_volume=np.log(full["volume"]),
+    )
     predict = pd.DataFrame(
         [
-            regression_row("next range ~ share_l15", full, "next_range",
+            regression_row("next range ~ share_l15", with_volume, "next_range",
                            ["share_l15"]),
-            regression_row("next volume ~ share_l15",
-                           full.assign(nv=np.log(full["volume"].shift(-1))),
-                           "nv", ["share_l15"]),
-            regression_row("range ~ share_l15 (same day)", full, "range",
+            regression_row("range ~ share_l15 (same day)", with_volume, "range",
                            ["share_l15"]),
+            regression_row("next volume ~ share_l15", with_volume,
+                           "next_log_volume", ["share_l15"]),
+            regression_row("next range ~ log close volume", with_volume,
+                           "next_range", ["log_vol_l15"]),
+            regression_row("next range ~ log close volume + log day volume",
+                           with_volume, "next_range",
+                           ["log_vol_l15", "log_volume"]),
         ]
     )
     predict.to_csv(args.out / "impact_umc_predict.csv", index=False)
@@ -481,8 +568,15 @@ def main(argv: list[str]) -> int:
     print("\n=== B. CCF: what reaches Taipei\n")
     print(f"  {dropped}")
 
+    # The sharpest form of the transmission question: not "does CCF follow the
+    # ramp" but "does CCF close the part of the ramp it did not follow".
+    joint["ccf_shortfall"] = joint["ramp_ret"] - joint["ccf_ramp_ret"]
     ccf_rows = [
         regression_row("ccf ramp ~ umc ramp", joint, "ccf_ramp_ret", ["ramp_ret"]),
+        regression_row(
+            "ccf gap ~ what CCF did not follow", joint, "ccf_gap_ret",
+            ["ccf_shortfall"],
+        ),
         regression_row("ccf gap ~ umc ramp", joint, "ccf_gap_ret", ["ramp_ret"]),
         regression_row(
             "ccf gap ~ umc ramp + umc day", joint, "ccf_gap_ret",
@@ -523,6 +617,20 @@ def main(argv: list[str]) -> int:
             "gap+first15 dspread ~ ramp dspread", spread, "d_gap_plus_f15",
             ["d_ramp"],
         ),
+        # Is it the RAMP that reverts, or just any late move? The 15 minutes
+        # before the ramp face the same overnight gap; if they predict it
+        # equally, there is nothing special about the close.
+        regression_row(
+            "gap dspread ~ the 15m BEFORE the ramp", spread, "d_gap", ["d_pre1"]
+        ),
+        regression_row(
+            "gap dspread ~ ramp + the 15m before it", spread, "d_gap",
+            ["d_ramp", "d_pre1"],
+        ),
+        # Bounce control: three-bar averages at both edges.
+        regression_row(
+            "gap dspread ~ ramp, 3-bar edges", spread, "d_gap3", ["d_ramp3"]
+        ),
         regression_row(
             "ramp dspread ~ previous 15m (control)", spread, "d_ramp", ["d_pre1"]
         ),
@@ -534,7 +642,8 @@ def main(argv: list[str]) -> int:
     spread_table = pd.DataFrame(spread_rows)
     spread_table.to_csv(args.out / "impact_spread.csv", index=False)
     print(f"\n=== C. The spread the pair trades ({len(spread)} sessions, "
-          f"{spread['date'].min().date()} to {spread['date'].max().date()})\n")
+          f"{spread['date'].min().date()} to {spread['date'].max().date()}, "
+          f"{int((spread['n_bars'] != 390).sum())} short)\n")
     print(spread_table.to_string(index=False, float_format=lambda v: f"{v:,.4f}"))
     print(
         "\n  spread move sizes (units, 1 ~= 1% of leg notional): "
@@ -542,6 +651,9 @@ def main(argv: list[str]) -> int:
         f"previous 15m {spread['d_pre1'].abs().median():.4f}, "
         f"overnight gap {spread['d_gap'].abs().median():.4f}"
     )
+    print(economics(spread, args.pair).to_string(
+        index=False, float_format=lambda v: f"{v:,.4f}"
+    ))
 
     # ---- D. the tracked run ------------------------------------------------
     trades = trade_timing(args.run)
