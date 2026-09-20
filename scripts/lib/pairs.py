@@ -81,11 +81,26 @@ class PairSpec:
     funding_bars: Path | None
 
     # costs
-    overseas_fee_model: str  # "ibkr_adr" | "bps"
+    overseas_fee_model: str  # "ibkr_adr" | "ibkr_cfd" | "bps"
     displacement_provenance: str
     taifex_fee_twd: float = 88.0  # per contract per side
     taifex_tax_rate: float = 2e-5  # round(price * multiplier * rate) per contract/side
     overseas_fee_bps: float = 5.0  # used when overseas_fee_model == "bps"
+    # Daily stock-loan borrow rates for a cash-equity overseas leg, or None.
+    # Needed by --carry ibkr_adr and --carry ibkr_cfd, which both charge the
+    # short side the day's measured rate; a perp leg declares None and the
+    # perp's own cost is --funding. Unlike funding_bars this defaults, because
+    # carry is a capability added after both pairs were written and every knob
+    # added here must leave the previous behaviour untouched.
+    borrow_bars: Path | None = None
+    # Half-spread crossed on the OVERSEAS leg, in bps of its notional, per
+    # fill. Zero by default and that is not a rounding-down: the ADR's book is
+    # a penny wide on a $24 share (about 2 bps) against a TAIFEX book measured
+    # at 23 bps, so the previous model folded it into noise. It stops being
+    # noise the moment the leg is quoted by someone other than the NBBO --
+    # which is exactly the open question about a CFD, and why this is a knob
+    # rather than a constant. UNMEASURED for the CFD as of 2026-09-20.
+    overseas_crossing_bps: float = 0.0
 
     # sessions
     weekend_force_close: bool = False
@@ -145,6 +160,10 @@ PAIRS: dict[str, PairSpec] = {
         fx_mode="splice",
         fx_bars=None,
         funding_bars=None,  # an NYSE ADR pays no funding
+        # ...but it does pay stock-loan fee on every day it is held SHORT,
+        # which is a different cost and was missing entirely until this series
+        # existed. See scripts/ingest/ibkr_borrow.py.
+        borrow_bars=paths.borrow("UMC"),
         overseas_fee_model="ibkr_adr",
         displacement_provenance=(
             "measured from 2,618 live CCF quote bars at ref price 121.50; "

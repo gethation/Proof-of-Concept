@@ -23,6 +23,11 @@ BARS = DATA / "bars"
 # OKX's endpoint serves only about three months, so every day not captured is a
 # day of history gone for good.
 FUNDING = DATA / "funding"
+# Daily stock-loan borrow rates for a cash-equity overseas leg. Same lifetime
+# and same reason as FUNDING: IBKR serves about two years of FEE_RATE and
+# nothing before it, so a day not captured is gone. Stored as a FRACTION --
+# 0.0025 is 0.25% p.a. -- see scripts/ingest/ibkr_borrow.py on the units.
+BORROW = DATA / "borrow"
 FEATURES = DATA / "features"
 RUNS = DATA / "runs"
 
@@ -50,6 +55,11 @@ FX_IDC_SPLICE: list[tuple[int, Path]] = [
     (15, FXIDC / "usdtwd_15m.csv"),
     (60, FXIDC / "usdtwd_1h.csv"),
 ]
+
+
+def borrow(symbol: str) -> Path:
+    """Daily borrow-rate series for one overseas symbol, e.g. borrow('UMC')."""
+    return BORROW / f"{symbol.lower()}_fee_rate_1d.csv"
 
 
 def feature(pair: str, name: str) -> Path:

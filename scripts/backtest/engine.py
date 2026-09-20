@@ -58,7 +58,12 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
-from lib.ibkr_fees import ibkr_adr_fee_usd  # noqa: E402
+from lib.ibkr_fees import (  # noqa: E402
+    DAYS_PER_YEAR,
+    carry_rate_annual,
+    ibkr_adr_fee_usd,
+    ibkr_cfd_fee_usd,
+)
 from lib.pairs import PairSpec, Regime, get_pair  # noqa: E402
 from lib.timeutil import TAIPEI_TZ, format_taipei  # noqa: E402
 
@@ -141,6 +146,16 @@ class Params:
     # off path is bit-identical. Leaving it off is knowingly understating
     # cost; see docs in load_funding and --funding.
     funding: bool = False
+    # Charge the overseas leg's CARRY -- what it costs to hold the position
+    # rather than to open it. "none" is the previous engine bit for bit.
+    # "ibkr_adr" charges stock-loan fee on a short and Reg T margin interest
+    # on a long; "ibkr_cfd" charges financing on the whole notional of a long
+    # and CREDITS it on a short, less the borrow. See lib/ibkr_fees.py.
+    #
+    # Unlike funding, which settles at the venue's own instants, carry accrues
+    # per day the position is held past a session close, so a round trip
+    # inside one session carries nothing at all.
+    carry: str = "none"
     # Phase thresholds: an entry threshold for the first ``open_minutes`` of
     # every session and for the last ``close_minutes`` of one. None inherits
     # entry_z (or night_entry_z on a TAIFEX night bar), so all-None is the
@@ -688,6 +703,122 @@ def load_funding(spec: PairSpec, index: pd.DatetimeIndex) -> dict:
     }
 
 
+def load_carry(
+    spec: PairSpec,
+    params: Params,
+    index: pd.DatetimeIndex,
+    session_id: np.ndarray,
+) -> dict:
+    """Per-bar carry days and borrow rate, for a cash-equity overseas leg.
+
+    Carry is not funding. A perpetual settles at the venue's own instants on
+    whoever holds it then; borrow and financing accrue per DAY a position is
+    held past a session close. So the charge lands on the first bar of every
+    session after the entry's, and it carries the number of CALENDAR days
+    since the previous session started -- a Friday-to-Monday hold accrues
+    three days, not one, because a lender does not stop charging for the
+    weekend. A round trip inside one session crosses no boundary and accrues
+    nothing at all, which is the right answer and not an approximation: IBKR
+    computes financing on positions open at the close of the session.
+
+    The borrow rate is read at the SESSION's date, not the bar's. A US RTH
+    session for market date D runs from Taipei D 21:30 to D+1 04:00, so half
+    its bars carry the wrong Taipei date and looking the rate up per bar would
+    read tomorrow's rate for the second half of every night.
+
+    Missing dates -- weekends, holidays -- forward-fill from the last quoted
+    rate, which is what a lender does. A sample that starts BEFORE the series
+    is refused rather than back-filled with zero: the whole reason this series
+    exists is that the rate is not a constant, so inventing one at the start
+    of the sample would defeat it.
+    """
+    n = len(index)
+    if params.carry == "none":
+        return {
+            "days": np.zeros(n),
+            "borrow": np.zeros(n),
+            "model": "none",
+            "boundaries": 0,
+            "borrow_median": float("nan"),
+            "borrow_max": float("nan"),
+        }
+    if spec.borrow_bars is None:
+        raise RuntimeError(
+            f"--carry {params.carry} needs a borrow series and {spec.name} "
+            "declares none. A short cash-equity leg pays stock-loan fee every "
+            "day it is open; run scripts/ingest/ibkr_borrow.py."
+        )
+    if not spec.borrow_bars.exists():
+        raise FileNotFoundError(
+            f"{spec.name} declares borrow rates at {spec.borrow_bars}, which "
+            "does not exist. Run scripts/ingest/ibkr_borrow.py -- and note "
+            "IBKR serves only about two years of FEE_RATE, so a gap at the "
+            "start of the sample cannot be backfilled."
+        )
+    table = pd.read_csv(spec.borrow_bars)
+    for column in ("date", "fee_rate"):
+        if column not in table.columns:
+            raise RuntimeError(f"{spec.borrow_bars} is missing column {column!r}")
+    dates = pd.DatetimeIndex(pd.to_datetime(table["date"]))
+    rates = pd.to_numeric(table["fee_rate"], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(rates).all():
+        raise RuntimeError(f"{spec.borrow_bars} has non-numeric borrow rates")
+    if not dates.is_monotonic_increasing or dates.has_duplicates:
+        raise RuntimeError(f"{spec.borrow_bars} is not sorted and unique by date")
+
+    # First bar of each session, and the session's own START DATE -- taken
+    # from the same key function the masks use, not from the bar's Taipei
+    # date. A US RTH session for market date D opens on Taipei D and closes on
+    # Taipei D+1, and the TAIFEX night session likewise belongs to the date it
+    # opened on; reading the bar's own date would split one session across two
+    # and charge a phantom day in the middle of every night.
+    starts = np.flatnonzero(np.r_[True, session_id[1:] != session_id[:-1]])
+    first_bars = index[starts]
+    if spec.session_model == "taifex_grid":
+        # A TAIFEX session's first bar is already on its own date -- 08:45 for
+        # the day half, 17:25 for the night one -- and both halves of date D
+        # give D, so the day-to-night boundary is a zero-day span and a
+        # calendar day is charged exactly once.
+        local = first_bars
+    else:
+        # A US RTH session for market date D opens at Taipei D 21:30. Twelve
+        # hours back lands mid-session on D whatever the DST offset, which is
+        # the same shift us_session_keys uses to group the bars. Do NOT reuse
+        # that key as a date: it floors a Taipei midnight in UTC and so runs a
+        # day early, which is invisible in a span and one day wrong in a rate
+        # lookup.
+        local = first_bars - pd.Timedelta(hours=12)
+    session_dates = local.tz_localize(None).normalize()
+    if session_dates[0] < dates[0]:
+        raise RuntimeError(
+            f"the sample starts {session_dates[0].date()} but "
+            f"{spec.borrow_bars} starts {dates[0].date()}. Charging zero for "
+            "the uncovered head would understate exactly the cost this series "
+            "was added to stop understating."
+        )
+
+    days = np.zeros(n)
+    if len(starts) > 1:
+        spans = (session_dates[1:] - session_dates[:-1]).days.to_numpy(dtype=float)
+        days[starts[1:]] = spans
+
+    # searchsorted "right" - 1 is the last quoted date at or before each
+    # session, i.e. the forward fill.
+    slot = np.searchsorted(dates.to_numpy(), session_dates.to_numpy(), side="right") - 1
+    per_session = rates[slot]
+    # session_id is a dense 0..K-1 counter, so it indexes per_session directly
+    # and every bar gets its own session's rate with no fill loop.
+    borrow = per_session[session_id]
+    return {
+        "days": days,
+        "borrow": borrow,
+        "model": params.carry,
+        "boundaries": int((days > 0).sum()),
+        "borrow_median": float(np.median(per_session)),
+        "borrow_max": float(per_session.max()),
+    }
+
+
 def taifex_tax_twd(price: float, spec: PairSpec, contracts: int) -> float:
     return round(price * spec.multiplier * spec.taifex_tax_rate) * contracts
 
@@ -703,6 +834,8 @@ def overseas_fee_twd(
 ) -> float:
     if spec.overseas_fee_model == "ibkr_adr":
         return ibkr_adr_fee_usd(qty, price, is_sell=is_sell) * fx
+    if spec.overseas_fee_model == "ibkr_cfd":
+        return ibkr_cfd_fee_usd(qty, price, is_sell=is_sell) * fx
     if spec.overseas_fee_model == "bps":
         return notional_twd * spec.overseas_fee_bps / 10_000
     raise RuntimeError(f"Unknown overseas fee model: {spec.overseas_fee_model}")
@@ -737,11 +870,17 @@ def leg_costs(
     disp_ref: float,
     overseas_is_sell: bool,
 ) -> dict:
-    """All costs of one fill (one side), in TWD, itemised."""
+    """All costs of one fill (one side), in TWD, itemised.
+
+    ``overseas_crossing`` is zero unless the pair declares a width for the
+    overseas book, and a zero item is kept rather than dropped so every run's
+    trades.csv has the same columns whether or not the knob is on.
+    """
     notional = contracts * spec.multiplier * tw_price
     displacement = disp_base * disp_ref / tw_price
     return {
         "crossing": notional * displacement / 100,
+        "overseas_crossing": notional * spec.overseas_crossing_bps / 10_000,
         "taifex_fee": spec.taifex_fee_twd * contracts,
         "taifex_tax": taifex_tax_twd(tw_price, spec, contracts),
         "overseas_fee": overseas_fee_twd(
@@ -793,6 +932,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "Its overseas leg is not a perpetual, or the registry is incomplete."
         )
     funding = load_funding(spec, index) if params.funding else None
+    carry = load_carry(spec, params, index, session_id)
+    carry_on = params.carry != "none"
 
     trades: list[dict] = []
     equity = np.empty(n, dtype=float)
@@ -848,6 +989,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "tick_value": float(tick_size[i]) * spec.multiplier,
             "funding_twd": 0.0,
             "funding_settlements": 0,
+            "carry_twd": 0.0,
+            "carry_days": 0.0,
         }
 
     def close_position(
@@ -890,7 +1033,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         exit_costs = sum(costs.values())
         # Funding was already taken out of `realized` at each settlement, so
         # it is subtracted here only to make the trade's own net honest.
-        net = gross - entry_costs - exit_costs - pos["funding_twd"]
+        net = gross - entry_costs - exit_costs - pos["funding_twd"] - pos["carry_twd"]
         realized += gross - exit_costs  # entry costs were charged at entry
 
         trades.append(
@@ -922,15 +1065,19 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 "entry_notional": pos["entry_notional"],
                 "gross_pnl": gross,
                 "entry_cost_crossing": pos["entry_costs"]["crossing"],
+                "entry_cost_overseas_crossing": pos["entry_costs"]["overseas_crossing"],
                 "entry_cost_taifex_fee": pos["entry_costs"]["taifex_fee"],
                 "entry_cost_taifex_tax": pos["entry_costs"]["taifex_tax"],
                 "entry_cost_overseas": pos["entry_costs"]["overseas_fee"],
                 "exit_cost_crossing": costs["crossing"],
+                "exit_cost_overseas_crossing": costs["overseas_crossing"],
                 "exit_cost_taifex_fee": costs["taifex_fee"],
                 "exit_cost_taifex_tax": costs["taifex_tax"],
                 "exit_cost_overseas": costs["overseas_fee"],
                 "funding_twd": pos["funding_twd"],
                 "funding_settlements": pos["funding_settlements"],
+                "carry_twd": pos["carry_twd"],
+                "carry_days": pos["carry_days"],
                 "net_pnl": net,
                 "tick_value_twd": pos["tick_value"],
                 "ticks": net / pos["contracts"] / pos["tick_value"],
@@ -964,6 +1111,35 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             realized -= paid
             position["funding_twd"] += paid
             position["funding_settlements"] += int(funding["count"][i])
+
+        # 0b. carry for every session close the position was held past. Same
+        # window as funding -- strictly after the entry fill, up to and
+        # including the exit fill bar -- for the same reason: the boundary bar
+        # is the first bar of the NEXT session, so a position that exits at
+        # that bar's open was still open across the close before it.
+        #
+        # Charged on the overseas notional marked at this bar, because that is
+        # the leg being financed or borrowed; the TAIFEX leg's own margin is
+        # posted, not borrowed, and costs nothing to hold.
+        if (
+            carry_on
+            and position is not None
+            and i > position["entry_i"]
+            and carry["days"][i] > 0
+        ):
+            days = float(carry["days"][i])
+            rate = carry_rate_annual(
+                carry["model"],
+                is_short=position["os_dir"] < 0,
+                borrow_rate=float(carry["borrow"][i]),
+            )
+            overseas_notional = (
+                position["qty"] * arrays["overseas_close"][i] * arrays["fx_close"][i]
+            )
+            paid = rate * overseas_notional * days / DAYS_PER_YEAR
+            realized -= paid
+            position["carry_twd"] += paid
+            position["carry_days"] += days
 
         # 1. fill a pending exit at this bar's open, where exits are allowed.
         # A pending exit that cannot fill within the delay budget is dropped
@@ -1109,6 +1285,8 @@ def summarise(
             "sigma_kind": params.sigma_kind,
             "sigma_window": params.sigma_bars,
             "funding": params.funding,
+            "carry": params.carry,
+            "overseas_crossing_bps": spec.overseas_crossing_bps,
         },
         "bars": int(len(index)),
         "sessions": int(session_id[-1] + 1) if len(index) else 0,
@@ -1148,20 +1326,42 @@ def summarise(
     net = trades["net_pnl"]
     ticks = trades["ticks"]
     cost_columns = [c for c in trades.columns if c.startswith(("entry_cost_", "exit_cost_"))]
-    # Funding is a cost of holding, not of crossing, and it can be negative
-    # (received). It is counted in the total but kept out of
-    # crossing_cost_share, whose whole job is to say whether crossing
-    # dominates the FILL costs.
+    # Funding and carry are costs of HOLDING, not of crossing, and either can
+    # be negative (received -- a short CFD is paid its financing). Both are
+    # counted in the total but kept out of crossing_cost_share, whose whole
+    # job is to say whether crossing dominates the FILL costs.
     total_costs = float(trades[cost_columns].sum().sum())
     crossing = float(
-        trades[["entry_cost_crossing", "exit_cost_crossing"]].sum().sum()
+        trades[
+            [
+                "entry_cost_crossing",
+                "exit_cost_crossing",
+                "entry_cost_overseas_crossing",
+                "exit_cost_overseas_crossing",
+            ]
+        ]
+        .sum()
+        .sum()
     )
+    carry_total = float(trades["carry_twd"].sum())
     summary.update(
         {
             "net_pnl_twd": float(net.sum()),
             "gross_pnl_twd": float(trades["gross_pnl"].sum()),
-            "total_costs_twd": total_costs + float(trades["funding_twd"].sum()),
+            "total_costs_twd": (
+                total_costs + float(trades["funding_twd"].sum()) + carry_total
+            ),
             "fill_costs_twd": total_costs,
+            "carry_model": params.carry,
+            "carry_twd": carry_total,
+            "carry_days": float(trades["carry_days"].sum()),
+            "carry_trades": int((trades["carry_days"] > 0).sum()),
+            "carry_paid_twd": float(
+                trades.loc[trades["carry_twd"] > 0, "carry_twd"].sum()
+            ),
+            "carry_received_twd": float(
+                -trades.loc[trades["carry_twd"] < 0, "carry_twd"].sum()
+            ),
             "funding_twd": float(trades["funding_twd"].sum()),
             "funding_settlements": int(trades["funding_settlements"].sum()),
             "funding_trades": int((trades["funding_settlements"] > 0).sum()),
@@ -1198,6 +1398,7 @@ def audit_trades(
     trades: pd.DataFrame,
     *,
     displacement_scale: float = 1.0,
+    carry: str = "none",
 ) -> None:
     """Re-derive each trade's fills, costs and PnL from the input frame at the
     trade's own fill timestamps -- independently of the fields the run recorded.
@@ -1221,6 +1422,18 @@ def audit_trades(
         and int(trades["funding_settlements"].fillna(0).sum()) > 0
     )
     audit_funding = load_funding(spec, index) if funding_on else None
+    # Carry's MODEL cannot be read off a trade -- "1.3 days of something" does
+    # not say which schedule charged it -- so the caller names it, the way it
+    # names displacement_scale. What stops a caller naming the wrong one is
+    # that the DAYS are re-derived here from the session boundaries alone,
+    # independently of the model, and a mode that was not run leaves a
+    # contradiction between the days and the amount.
+    audit_carry = load_carry(
+        spec,
+        Params(window=1, entry_z=0.0, exit_z=0.0, carry=carry),
+        index,
+        build_masks(spec, index)[0],
+    )
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
         "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
@@ -1313,7 +1526,43 @@ def audit_trades(
                 f"AUDIT: trade {t} recorded funding {trade['funding_twd']:.4f} but no "
                 "settlements were counted -- the two fields disagree"
             )
-        net = gross - sum(entry_costs.values()) - sum(exit_costs.values()) - funding_paid
+        carry_paid = 0.0
+        carry_days = 0.0
+        for j in range(entry_i + 1, exit_i + 1):
+            days = float(audit_carry["days"][j])
+            if days <= 0:
+                continue
+            carry_days += days
+            carry_paid += (
+                carry_rate_annual(
+                    audit_carry["model"],
+                    is_short=os_dir < 0,
+                    borrow_rate=float(audit_carry["borrow"][j]),
+                )
+                * qty
+                * arrays["overseas_close"][j]
+                * arrays["fx_close"][j]
+                * days
+                / DAYS_PER_YEAR
+            )
+        if "carry_days" in trades.columns:
+            if abs(carry_days - float(trade["carry_days"])) > 1e-9:
+                raise RuntimeError(
+                    f"AUDIT: trade {t} carry days mismatch: session boundaries "
+                    f"give {carry_days:g}, run recorded {trade['carry_days']:g}"
+                )
+            if abs(carry_paid - float(trade["carry_twd"])) > 1e-6:
+                raise RuntimeError(
+                    f"AUDIT: trade {t} carry mismatch: recomputed "
+                    f"{carry_paid:.4f}, recorded {trade['carry_twd']:.4f}"
+                )
+        net = (
+            gross
+            - sum(entry_costs.values())
+            - sum(exit_costs.values())
+            - funding_paid
+            - carry_paid
+        )
         if abs(net - trade["net_pnl"]) > 1e-6:
             raise RuntimeError(
                 f"AUDIT: trade {t} net PnL mismatch: recomputed {net:.4f}, "
@@ -2045,6 +2294,169 @@ def self_test() -> None:
         else:
             raise AssertionError("--funding on a pair with no funding series must be refused")
 
+    # -- carry ------------------------------------------------------------
+    #
+    # A carry tape needs SESSIONS, not just bars: the charge lands on session
+    # boundaries. Each block below is 20 minutes at 22:00 Taipei, which the
+    # us_rth key (Taipei minus 12h) puts on that block's own date, so three
+    # blocks on three dates are three sessions.
+
+    def _carry_tape(days: list[str], *, side_up: bool, spike=(12, 20), revert_at=20):
+        stamps = _minutes(f"{days[0]} 22:00", 20)
+        for day in days[1:]:
+            stamps = stamps.append(_minutes(f"{day} 22:00", 20))
+        n = len(stamps)
+        s = _base_spread(n)
+        # Signal inside the first block; revert at `revert_at`, which decides
+        # whether the exit lands in the same session or a later one.
+        up, down = (-3.0, 3.0) if side_up else (3.0, -3.0)
+        s[spike[0]:spike[1]] = up
+        s[revert_at:] = down
+        return _synthetic_frame(s, stamps), stamps
+
+    def _carry_spec(days: list[str], rates: list[float], **overrides):
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        path = tmp / "synthetic_borrow.csv"
+        pd.DataFrame({"date": days, "fee_rate": rates}).to_csv(path, index=False)
+        return _synthetic_spec(borrow_bars=path, **overrides)
+
+    def _carry_run(days, rates, *, carry, side_up=False, **tape_kw):
+        spec_kw = {k: tape_kw.pop(k) for k in list(tape_kw) if k == "overseas_crossing_bps"}
+        frame, stamps = _carry_tape(days, side_up=side_up, **tape_kw)
+        spec = _carry_spec(days, rates, **spec_kw)
+        result = run_backtest(frame, spec, Params(10, 2.0, 0.0, carry=carry))
+        audit_trades(frame, spec, result["trades"], carry=carry)
+        return result, frame, spec, stamps
+
+    def test_carry_off_is_identical():
+        # Declaring a borrow series must not move the default path one digit.
+        days = ["2026-01-05", "2026-01-06"]
+        off, frame, spec, _ = _carry_run(days, [0.05, 0.05], carry="none")
+        plain = run_backtest(frame, _synthetic_spec(), Params(10, 2.0, 0.0))
+        shared = [c for c in plain["trades"].columns if c in off["trades"].columns]
+        assert off["trades"][shared].equals(plain["trades"][shared]), (
+            "declaring a borrow series changed the carry-off path"
+        )
+        assert (off["trades"]["carry_twd"] == 0).all()
+        assert (off["trades"]["carry_days"] == 0).all()
+        assert off["summary"]["carry_model"] == "none"
+
+    def test_carry_intraday_round_trip_is_free():
+        # Entry and exit inside one session cross no close, so nothing accrues
+        # -- the whole reason carry is not just "days between fills".
+        days = ["2026-01-05", "2026-01-06"]
+        res, *_ = _carry_run(
+            days, [0.9, 0.9], carry="ibkr_adr", spike=(10, 15), revert_at=15
+        )
+        trade = res["trades"].iloc[0]
+        assert trade["entry_ts"].date() == trade["exit_ts"].date()
+        assert trade["carry_days"] == 0 and trade["carry_twd"] == 0.0, (
+            f"an intraday round trip carried {trade['carry_twd']}"
+        )
+
+    def test_carry_counts_calendar_days_across_a_weekend():
+        # Friday to Monday is three days of borrow, not one of trading.
+        days = ["2026-01-09", "2026-01-12"]  # Fri, Mon
+        res, *_ = _carry_run(days, [0.9, 0.9], carry="ibkr_adr")
+        trade = res["trades"].iloc[0]
+        assert trade["carry_days"] == 3.0, (
+            f"Fri->Mon must accrue 3 calendar days, got {trade['carry_days']}"
+        )
+
+    def test_carry_adr_short_pays_and_cfd_short_is_paid():
+        # The point of the whole exercise: the CFD flips the sign of the
+        # directional asymmetry. Short ADR pays borrow; short CFD is credited
+        # benchmark - spread and still charged the borrow, which at a normal
+        # rate is a net credit. side_up=False is short the spread = SHORT the
+        # overseas leg.
+        days = ["2026-01-05", "2026-01-06"]
+        cheap = [0.005, 0.005]  # 0.5% p.a., a general-collateral name
+        adr, *_ = _carry_run(days, cheap, carry="ibkr_adr", side_up=False)
+        cfd, *_ = _carry_run(days, cheap, carry="ibkr_cfd", side_up=False)
+        assert adr["trades"].iloc[0]["carry_twd"] > 0, "a short ADR pays borrow"
+        assert cfd["trades"].iloc[0]["carry_twd"] < 0, (
+            "a short CFD at a cheap borrow must be a net CREDIT"
+        )
+        long_adr, *_ = _carry_run(days, cheap, carry="ibkr_adr", side_up=True)
+        long_cfd, *_ = _carry_run(days, cheap, carry="ibkr_cfd", side_up=True)
+        assert 0 < long_adr["trades"].iloc[0]["carry_twd"] < long_cfd["trades"].iloc[0]["carry_twd"], (
+            "a long CFD finances the whole notional and a long ADR only the "
+            "borrowed half, so the CFD must cost strictly more"
+        )
+
+    def test_carry_expensive_borrow_dominates_the_cfd_credit():
+        # Not a constant: at a squeeze rate the short CFD's credit is swamped.
+        days = ["2026-01-05", "2026-01-06"]
+        cfd, *_ = _carry_run(days, [0.60, 0.60], carry="ibkr_cfd", side_up=False)
+        assert cfd["trades"].iloc[0]["carry_twd"] > 0, (
+            "a 60% borrow must overwhelm a 2.4% financing credit"
+        )
+
+    def test_carry_ledger_identity_and_zero_rate():
+        days = ["2026-01-05", "2026-01-06"]
+        res, frame, spec, _ = _carry_run(days, [0.9, 0.9], carry="ibkr_adr")
+        equity = res["equity"]["equity"].to_numpy()
+        total = float(res["trades"]["net_pnl"].sum())
+        assert abs(equity[-1] - spec.capital_twd - total) < 1e-6, (
+            "the ledger identity must survive carry"
+        )
+        assert res["summary"]["carry_twd"] == res["trades"]["carry_twd"].sum()
+        free, *_ = _carry_run(days, [0.0, 0.0], carry="ibkr_adr", side_up=False)
+        assert free["trades"].iloc[0]["carry_twd"] == 0.0, (
+            "a zero borrow on a short ADR must be exactly free"
+        )
+
+    def test_carry_requires_a_series():
+        frame, _ = _carry_tape(["2026-01-05", "2026-01-06"], side_up=False)
+        try:
+            run_backtest(frame, _synthetic_spec(), Params(10, 2.0, 0.0, carry="ibkr_adr"))
+        except RuntimeError as exc:
+            assert "declares none" in str(exc)
+        else:
+            raise AssertionError("--carry on a pair with no borrow series must be refused")
+
+    def test_carry_refuses_an_uncovered_head():
+        frame, _ = _carry_tape(["2026-01-05", "2026-01-06"], side_up=False)
+        spec = _carry_spec(["2026-02-01"], [0.9])
+        try:
+            run_backtest(frame, spec, Params(10, 2.0, 0.0, carry="ibkr_adr"))
+        except RuntimeError as exc:
+            assert "starts" in str(exc)
+        else:
+            raise AssertionError("a sample starting before the borrow series must be refused")
+
+    def test_overseas_crossing_default_is_free_and_scales():
+        days = ["2026-01-05", "2026-01-06"]
+        frame, _ = _carry_tape(days, side_up=False)
+        base = run_backtest(frame, _synthetic_spec(), Params(10, 2.0, 0.0))["trades"]
+        assert (base["entry_cost_overseas_crossing"] == 0).all(), (
+            "the overseas book must be free by default"
+        )
+        wide = run_backtest(
+            frame, _synthetic_spec(overseas_crossing_bps=10.0), Params(10, 2.0, 0.0)
+        )["trades"]
+        notional = base.iloc[0]["entry_notional"]
+        assert abs(wide.iloc[0]["entry_cost_overseas_crossing"] - notional * 10.0 / 1e4) < 1e-9
+        assert wide.iloc[0]["net_pnl"] < base.iloc[0]["net_pnl"], (
+            "widening the overseas book must cost the trade money"
+        )
+
+    def test_cfd_fee_drops_the_regulatory_charge_on_sells():
+        from lib.ibkr_fees import ibkr_adr_fee_usd as adr, ibkr_cfd_fee_usd as cfd
+
+        shares, price = 1_000, 24.61
+        assert cfd(shares, price, is_sell=True) == cfd(shares, price, is_sell=False), (
+            "a CFD has no seller-only fee"
+        )
+        assert adr(shares, price, is_sell=False) == cfd(shares, price, is_sell=False), (
+            "the commission itself is the same schedule"
+        )
+        assert adr(shares, price, is_sell=True) > cfd(shares, price, is_sell=True), (
+            "the ADR's sell must carry SEC and TAF that the CFD's does not"
+        )
+
     def test_phase_thresholds():
         # All-None and phase thresholds equal to entry_z are the previous
         # engine bit for bit; a high open threshold blocks the open-window
@@ -2181,6 +2593,16 @@ def self_test() -> None:
     check("a settlement between bars books at the later bar", test_funding_booked_at_next_bar)
     check("ledger identity survives funding; zero rate is free", test_funding_ledger_and_zero_rate)
     check("funding on a pair with no series is refused", test_funding_requires_a_series)
+    check("carry off is bit-identical to declaring no borrow series", test_carry_off_is_identical)
+    check("an intraday round trip carries nothing", test_carry_intraday_round_trip_is_free)
+    check("carry counts calendar days across a weekend", test_carry_counts_calendar_days_across_a_weekend)
+    check("short ADR pays borrow, short CFD is paid", test_carry_adr_short_pays_and_cfd_short_is_paid)
+    check("a squeeze borrow overwhelms the CFD credit", test_carry_expensive_borrow_dominates_the_cfd_credit)
+    check("ledger identity survives carry; zero rate is free", test_carry_ledger_identity_and_zero_rate)
+    check("carry on a pair with no borrow series is refused", test_carry_requires_a_series)
+    check("a sample starting before the borrow series is refused", test_carry_refuses_an_uncovered_head)
+    check("overseas crossing is free by default and scales", test_overseas_crossing_default_is_free_and_scales)
+    check("the CFD schedule drops the seller-only fees", test_cfd_fee_drops_the_regulatory_charge_on_sells)
     check("phase thresholds: None/equal inherit, open blocks, close admits", test_phase_thresholds)
     check("session-anchored means match an independent loop", test_session_means_match_reference)
     check("a session mean's reach across a hole takes no entries", test_session_mean_reach_spans_hole)
@@ -2276,10 +2698,33 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--overseas-fee",
-        choices=["bps", "ibkr"],
+        choices=["bps", "ibkr", "cfd"],
         default=None,
         help="Override the overseas-leg fee model: 'bps' (taker bps of "
-        "notional, Binance/OKX style) or 'ibkr' (per-share IBKR schedule).",
+        "notional, Binance/OKX style), 'ibkr' (per-share IBKR schedule) or "
+        "'cfd' (the same per-share commission with no SEC fee and no FINRA "
+        "TAF, because a CFD is not a security).",
+    )
+    parser.add_argument(
+        "--carry",
+        choices=["none", "ibkr_adr", "ibkr_cfd"],
+        default="none",
+        help="Charge what it costs to HOLD the overseas leg, per day held "
+        "past a session close. 'none' (default) charges nothing, which is "
+        "what every result before this switch assumed and is knowingly wrong "
+        "for a short cash equity. 'ibkr_adr' charges stock-loan fee on a "
+        "short and Reg T margin interest on a long; 'ibkr_cfd' charges "
+        "financing on the whole notional of a long and credits it on a "
+        "short, less the borrow.",
+    )
+    parser.add_argument(
+        "--overseas-crossing-bps",
+        type=float,
+        default=None,
+        help="Half-spread crossed on the OVERSEAS leg, bps of its notional "
+        "per fill. The registry's default is 0 because the ADR's book is "
+        "about 2 bps against a TAIFEX book measured at 23; set it to ask what "
+        "a wider overseas quote -- a CFD's, say -- would cost.",
     )
     parser.add_argument(
         "--displacement-scale",
@@ -2314,8 +2759,14 @@ def main(argv: list[str]) -> int:
     if args.overseas_fee:
         spec = replace(
             spec,
-            overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
+            overseas_fee_model={
+                "bps": "bps",
+                "ibkr": "ibkr_adr",
+                "cfd": "ibkr_cfd",
+            }[args.overseas_fee],
         )
+    if args.overseas_crossing_bps is not None:
+        spec = replace(spec, overseas_crossing_bps=args.overseas_crossing_bps)
     params = Params(
         window=args.window,
         entry_z=args.entry_z,
@@ -2328,6 +2779,7 @@ def main(argv: list[str]) -> int:
         mean_sessions=args.mean_sessions,
         displacement_scale=args.displacement_scale,
         funding=args.funding,
+        carry=args.carry,
         open_minutes=args.open_minutes,
         open_entry_z=args.open_entry_z,
         close_minutes=args.close_minutes,
@@ -2337,7 +2789,11 @@ def main(argv: list[str]) -> int:
     frame = load_spread_frame(spread_path, spec)
     result = run_backtest(frame, spec, params)
     audit_trades(
-        frame, spec, result["trades"], displacement_scale=params.displacement_scale
+        frame,
+        spec,
+        result["trades"],
+        displacement_scale=params.displacement_scale,
+        carry=params.carry,
     )
     print("independent trade audit passed")
 
@@ -2351,6 +2807,12 @@ def main(argv: list[str]) -> int:
         + params.estimator_label()
         + params.phase_label()
         + ("_funding" if params.funding else "")
+        + (f"_carry{params.carry}" if params.carry != "none" else "")
+        + (
+            f"_oxb{spec.overseas_crossing_bps:g}"
+            if spec.overseas_crossing_bps
+            else ""
+        )
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
