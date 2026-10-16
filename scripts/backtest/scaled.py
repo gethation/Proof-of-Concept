@@ -178,6 +178,10 @@ def plan_tranches(ladder: Ladder, contracts: int, night: bool) -> tuple[tuple[fl
 
 
 def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladder) -> dict:
+    if params.fx_accounting != "notional":
+        raise ValueError(
+            "scaled.py books FX on notional only; account-level FX lives in engine.py"
+        )
     sig = compute_signals(frame, spec, params)
     index = sig["index"]
     n = len(frame)

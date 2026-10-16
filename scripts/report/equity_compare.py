@@ -170,6 +170,10 @@ def describe(summary: dict) -> str:
         s += f" 夜 {p.get('night_entry_z', p['entry_z']):g}/{p.get('night_exit_z', p['exit_z']):g}"
     if summary.get("ladder") and summary["ladder"].get("label") != "plain":
         s += f" + {summary['ladder']['label']}"
+    fx = summary.get("fx_accounts")
+    if fx:
+        sweep = "月結匯回" if fx["sweep"] == "monthly" else "期末匯回"
+        s += f" · 雙帳戶 美元本金 {fx['usd_capital_twd'] / 1000:,.0f}k {sweep}"
     return s
 
 
@@ -212,7 +216,9 @@ def main(argv: list[str]) -> int:
         color = COLORS[k % len(COLORS)]
         series.append({"label": label, "color": color, "emph": k == 0,
                        "e": [round(float(v), 2) for v in ds[f"e{k}"]]})
-        net = summary.get("net_pnl_twd", 0.0)
+        # An account-level FX run's curve and return include the FX on its
+        # cash; its trade net does not, so the row shows the account's PnL.
+        net = summary.get("account_pnl_twd", summary.get("net_pnl_twd", 0.0))
         ret = summary.get("period_return", 0.0)
         cls = "up" if net >= 0 else "down"
         sign = "+" if net >= 0 else ""

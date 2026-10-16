@@ -106,7 +106,9 @@ scripts/
               sigma_kind, sigma_window, plus the session-anchored means over
               mean_sessions -- and the entry threshold can depend on the
               session phase (open_minutes / open_entry_z, close_minutes /
-              close_entry_z); every default is the original engine bit for bit)
+              close_entry_z), and FX can be booked per cash account instead
+              of on the notional (fx_accounting, usd_capital_twd, fx_sweep,
+              fx_cost_bps); every default is the original engine bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; a close rung that adds the
               next tranche in the last minutes of a session while the signal
@@ -197,6 +199,18 @@ series is neither.
   (qff_tsm). Crossing must dominate (observed here: ~78% ccf_umc, ~61%
   qff_tsm); if it does not, suspect the displacement is not reaching the
   fills.
+- **FX is booked on the notional by default, and that makes every trade
+  FX-neutral.** The overseas leg is marked as price × FX on its whole entry
+  notional -- the same as converting TWD to USD at every entry and back at
+  every exit, for free. A live book does neither: the overseas leg's PnL stays
+  in USD, the USD principal sits at the venue, and USD becomes TWD only when
+  it is sent home. `--fx-accounting accounts` books that instead -- a TWD and
+  a USD cash account, `--usd-capital-twd` converted once at the first bar,
+  conversions at the last bar (or monthly with `--fx-sweep monthly`), each
+  charged `--fx-cost-bps` -- and the account ledger (final equity − capital =
+  Σ trade net + FX revaluation − conversion cost) is checked after every run.
+  Each trade then records `os_pnl_usd` and `fx_term_twd`, the FX on its
+  notional that the default book would have added.
 
 ## Current qff_tsm configuration (adopted 2026-09-03)
 

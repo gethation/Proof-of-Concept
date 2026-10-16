@@ -101,6 +101,16 @@ def threshold_args(params: dict) -> list[str]:
             out += ["--sigma-window", str(int(params["sigma_window"]))]
     if params.get("displacement_scale", 1.0) != 1.0:
         out += ["--displacement-scale", fmt(params["displacement_scale"])]
+    # Account-level FX is recorded only when in use (engine.recorded_extras).
+    fx = params.get("fx")
+    if fx:
+        out += ["--fx-accounting", fx["accounting"]]
+        if fx.get("usd_capital_twd") is not None:
+            out += ["--usd-capital-twd", fmt(fx["usd_capital_twd"])]
+        if fx.get("sweep", "end") != "end":
+            out += ["--fx-sweep", fx["sweep"]]
+        if fx.get("cost_bps"):
+            out += ["--fx-cost-bps", fmt(fx["cost_bps"])]
     return out
 
 

@@ -43,6 +43,14 @@ Other rules carried from the measured system (see docs and lib.pairs):
   parameter.
 * Results are reported in ticks per contract, using the tick in force at the
   trade's ENTRY time.
+* FX is booked one of two ways (``Params.fx_accounting``). The default,
+  ``notional``, marks the overseas leg as price x FX on its whole notional --
+  as if TWD were converted at every entry and back at every exit, for free --
+  which makes every trade FX-neutral. ``accounts`` keeps the two cash
+  accounts a live book actually has: TWD at the futures broker, USD at the
+  overseas venue funded once at the first bar. The overseas leg's PnL stays in
+  USD and only becomes TWD at a conversion, so the trade carries the FX
+  exposure its USD-priced leg really has and the USD principal is marked too.
 """
 from __future__ import annotations
 
@@ -152,6 +160,41 @@ class Params:
     open_entry_z: float | None = None
     close_minutes: float | None = None
     close_entry_z: float | None = None
+    # FX accounting. "notional" is the original engine bit for bit: the
+    # overseas leg is marked as os_price * fx on its whole entry notional,
+    # which is the same as converting the notional at entry and back at exit
+    # on every trade, free. "accounts" holds two cash accounts instead --
+    # TWD (futures) and USD (overseas venue). usd_capital_twd of the capital is
+    # converted to USD once, at the first bar's FX open (None: one leg's
+    # notional, i.e. half of the default capital). The overseas leg's PnL,
+    # fees and funding are USD flows; the USD account is marked at each bar's
+    # FX close; USD becomes TWD only at a conversion:
+    #   fx_sweep "end"      everything comes home at the last bar's FX close
+    #            "monthly"  also, at each month's last bar, the USD balance is
+    #                       brought back to the starting USD principal (a
+    #                       realised gain goes home, a loss is topped up)
+    # fx_cost_bps is charged on the TWD amount of every conversion.
+    fx_accounting: str = "notional"
+    usd_capital_twd: float | None = None
+    fx_sweep: str = "end"
+    fx_cost_bps: float = 0.0
+
+    @property
+    def fx_accounts(self) -> bool:
+        return self.fx_accounting == "accounts"
+
+    def fx_label(self) -> str:
+        """Tag suffix for account-level FX, e.g. ``_fxacct_c764k_sweepm``; '' on the default path."""
+        if not self.fx_accounts:
+            return ""
+        out = "_fxacct"
+        if self.usd_capital_twd is not None:
+            out += f"_c{self.usd_capital_twd / 1000:g}k"
+        if self.fx_sweep != "end":
+            out += "_sweepm"
+        if self.fx_cost_bps:
+            out += f"_fxc{self.fx_cost_bps:g}"
+        return out
 
     @property
     def session_specific(self) -> bool:
@@ -196,12 +239,48 @@ class Params:
 SESSION_MEAN_KINDS = ("session_close", "session_mean")
 MEAN_KINDS = ("sma", "ewm") + SESSION_MEAN_KINDS
 SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
+FX_ACCOUNTINGS = ("notional", "accounts")
+FX_SWEEPS = ("end", "monthly")
+
+
+def resolve_usd_capital(spec: PairSpec, params: Params) -> float | None:
+    """The TWD amount converted to USD at the first bar, or None in notional mode.
+
+    Refuses account-level knobs set without ``fx_accounting="accounts"``: they
+    would do nothing, and a run that silently ignores its own flags reports
+    numbers for a book nobody asked about.
+    """
+    if params.fx_accounting not in FX_ACCOUNTINGS:
+        raise ValueError(f"Unknown fx_accounting {params.fx_accounting!r}; expected {FX_ACCOUNTINGS}")
+    if params.fx_sweep not in FX_SWEEPS:
+        raise ValueError(f"Unknown fx_sweep {params.fx_sweep!r}; expected {FX_SWEEPS}")
+    if not params.fx_accounts:
+        if params.usd_capital_twd is not None or params.fx_sweep != "end" or params.fx_cost_bps:
+            raise ValueError(
+                "usd_capital_twd / fx_sweep / fx_cost_bps only apply with fx_accounting='accounts'"
+            )
+        return None
+    capital = spec.leg_notional_twd if params.usd_capital_twd is None else float(params.usd_capital_twd)
+    if not 0.0 <= capital <= spec.capital_twd:
+        raise ValueError(
+            f"usd_capital_twd {capital:,.0f} must lie in [0, capital {spec.capital_twd:,.0f}]"
+        )
+    if params.fx_cost_bps < 0:
+        raise ValueError("fx_cost_bps cannot be negative")
+    return capital
 
 
 def recorded_extras(params: Params) -> dict:
     """Params fields recorded in a summary only when in use, so every run that
     predates them keeps its summary byte for byte."""
     out: dict = {}
+    if params.fx_accounts:
+        out["fx"] = {
+            "accounting": params.fx_accounting,
+            "usd_capital_twd": params.usd_capital_twd,
+            "sweep": params.fx_sweep,
+            "cost_bps": params.fx_cost_bps,
+        }
     if params.mean_sessions is not None:
         out["mean_sessions"] = params.mean_sessions
     if params.phase_specific:
@@ -804,6 +883,43 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     cancelled_size = 0
     cancelled_exits = 0
 
+    # Account-level FX (fx_accounting="accounts"); untouched on the default
+    # path. `realized` is then the TWD account's cash change alone and
+    # fxa["usd"] the USD account's cash. Every USD flow is valued in TWD once,
+    # at its own bar's FX, when a trade's net books it ("valued_in"; the
+    # principal at its conversion); conversions record the TWD they actually
+    # returned ("twd_out"). The gap between the two is the FX revaluation no
+    # trade owns.
+    usd_capital_twd = resolve_usd_capital(spec, params)
+    accounts = usd_capital_twd is not None
+    fxa: dict = {}
+    if accounts:
+        month = np.asarray(index.year) * 12 + np.asarray(index.month)
+        month_end = np.zeros(n, dtype=bool)
+        month_end[:-1] = month[1:] != month[:-1]
+        fx_start = float(arrays["fx_open"][0])
+        principal_usd = usd_capital_twd / fx_start
+        fxa = {
+            "usd": principal_usd,
+            "valued_in": usd_capital_twd,
+            "twd_out": 0.0,
+            "cost": usd_capital_twd * params.fx_cost_bps / 10_000,
+            "conversions": 1,
+        }
+        realized = -usd_capital_twd - fxa["cost"]
+        usd_low = usd_high = principal_usd
+
+    def convert_home(i: int, usd_amount: float) -> None:
+        """USD -> TWD at bar i's FX close; a negative amount tops the USD account up."""
+        nonlocal realized
+        twd = usd_amount * float(arrays["fx_close"][i])
+        cost = abs(twd) * params.fx_cost_bps / 10_000
+        fxa["usd"] -= usd_amount
+        fxa["twd_out"] += twd
+        fxa["cost"] += cost
+        fxa["conversions"] += 1
+        realized += twd - cost
+
     def open_position(i: int, side: int, signal_i: int) -> dict | None:
         tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
         contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_price)))
@@ -882,16 +998,27 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             * pos["contracts"]
             * pos["tw_dir"]
         )
-        os_pnl = pos["os_dir"] * pos["qty"] * (
-            os_price * fx_rate - pos["os_entry"] * pos["fx_entry"]
-        )
+        if accounts:
+            # The USD leg's PnL is USD, valued at the exit's FX; nothing
+            # converts the notional, so FX on it is not this trade's.
+            os_pnl_usd = pos["os_dir"] * pos["qty"] * (os_price - pos["os_entry"])
+            os_pnl = os_pnl_usd * fx_rate
+        else:
+            os_pnl = pos["os_dir"] * pos["qty"] * (
+                os_price * fx_rate - pos["os_entry"] * pos["fx_entry"]
+            )
         gross = tw_pnl + os_pnl
         entry_costs = sum(pos["entry_costs"].values())
         exit_costs = sum(costs.values())
         # Funding was already taken out of `realized` at each settlement, so
         # it is subtracted here only to make the trade's own net honest.
         net = gross - entry_costs - exit_costs - pos["funding_twd"]
-        realized += gross - exit_costs  # entry costs were charged at entry
+        if accounts:
+            realized += tw_pnl - (costs["crossing"] + costs["taifex_fee"] + costs["taifex_tax"])
+            fxa["usd"] += os_pnl_usd - costs["overseas_fee"] / fx_rate
+            fxa["valued_in"] += os_pnl - costs["overseas_fee"]
+        else:
+            realized += gross - exit_costs  # entry costs were charged at entry
 
         trades.append(
             {
@@ -939,6 +1066,14 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 ),
             }
         )
+        if accounts:
+            # fx_term_twd is what notional accounting would have added on top:
+            # FX on the whole entry notional. Recorded so the two books
+            # reconcile trade by trade (notional net = net + fx_term_twd).
+            trades[-1]["os_pnl_usd"] = os_pnl_usd
+            trades[-1]["fx_term_twd"] = (
+                pos["os_dir"] * pos["qty"] * pos["os_entry"] * (fx_rate - pos["fx_entry"])
+            )
 
     for i in range(n):
         # 0. funding settled since the previous bar, on a position that was
@@ -961,7 +1096,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             )
             # Positive rate: longs pay shorts. os_dir is +1 long, -1 short.
             paid = position["os_dir"] * rate * perp_notional
-            realized -= paid
+            if accounts:
+                # settled in the perp's margin currency, valued at this bar
+                fxa["usd"] -= paid / arrays["fx_close"][i]
+                fxa["valued_in"] -= paid
+            else:
+                realized -= paid
             position["funding_twd"] += paid
             position["funding_settlements"] += int(funding["count"][i])
 
@@ -994,6 +1134,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 position = open_position(i, pending_entry["side"], pending_entry["signal_i"])
                 if position is None:
                     cancelled_size += 1
+                elif accounts:
+                    # the overseas fee is paid from the USD account
+                    c = position["entry_costs"]
+                    realized -= c["crossing"] + c["taifex_fee"] + c["taifex_tax"]
+                    fxa["usd"] -= c["overseas_fee"] / position["fx_entry"]
+                    fxa["valued_in"] -= c["overseas_fee"]
                 else:
                     # entry costs hit the ledger at the entry fill
                     realized -= sum(position["entry_costs"].values())
@@ -1030,9 +1176,33 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             position = None
             pending_exit = None
 
+        # 4b. conversions (accounts mode): everything home at the last bar,
+        # which the forced close above has already left flat; realised USD
+        # back to the principal at a month's last bar if sweeping monthly.
+        if accounts:
+            usd_low = min(usd_low, fxa["usd"])  # cash held, before any conversion
+            usd_high = max(usd_high, fxa["usd"])
+            if i == n - 1:
+                convert_home(i, fxa["usd"])
+            elif params.fx_sweep == "monthly" and month_end[i]:
+                convert_home(i, fxa["usd"] - principal_usd)
+
         # 5. mark to market (entry costs are already in `realized`)
         eq = spec.capital_twd + realized
-        if position is not None:
+        if accounts:
+            usd = fxa["usd"]
+            if position is not None:
+                eq += (
+                    (arrays["tw_close_filled"][i] - position["tw_entry"])
+                    * spec.multiplier
+                    * position["contracts"]
+                    * position["tw_dir"]
+                )
+                usd += position["os_dir"] * position["qty"] * (
+                    arrays["overseas_close"][i] - position["os_entry"]
+                )
+            eq += usd * arrays["fx_close"][i]
+        elif position is not None:
             eq += (
                 (arrays["tw_close_filled"][i] - position["tw_entry"])
                 * spec.multiplier
@@ -1057,7 +1227,57 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         cancelled_size,
         cancelled_exits,
     )
+    if accounts:
+        fx_end = float(arrays["fx_close"][n - 1])
+        revaluation = fxa["twd_out"] - fxa["valued_in"]
+        on_principal = principal_usd * (fx_end - fx_start)
+        account_pnl = float(equity[-1] - spec.capital_twd)
+        summary["fx_accounts"] = {
+            "usd_capital_twd": usd_capital_twd,
+            "usd_capital_usd": principal_usd,
+            "fx_start": fx_start,
+            "fx_end": fx_end,
+            "sweep": params.fx_sweep,
+            "cost_bps": params.fx_cost_bps,
+            "conversions": fxa["conversions"],
+            "conversion_cost_twd": fxa["cost"],
+            # account PnL = trade net + revaluation - conversion cost
+            "trade_net_twd": float(trades_df["net_pnl"].sum()) if len(trades_df) else 0.0,
+            "fx_revaluation_twd": revaluation,
+            "fx_revaluation_principal_twd": on_principal,
+            "fx_revaluation_usd_pnl_twd": revaluation - on_principal,
+            # what notional accounting books on the same trades and this one does not
+            "notional_fx_term_twd": (
+                float(trades_df["fx_term_twd"].sum()) if len(trades_df) else 0.0
+            ),
+            "usd_cash_min": usd_low,
+            "usd_cash_max": usd_high,
+        }
+        summary["account_pnl_twd"] = account_pnl
+        summary["period_return"] = account_pnl / spec.capital_twd
     return {"trades": trades_df, "equity": equity_df, "summary": summary}
+
+
+def audit_fx_ledger(result: dict, spec: PairSpec) -> None:
+    """Account mode: the marked equity must close on the trade and FX ledgers.
+
+    final equity - capital == sum(trade net) + FX revaluation - conversion cost.
+    The equity side comes from the bar loop's two cash balances and marks; the
+    right side from each trade's own valuation and the conversions' TWD. They
+    are booked by different code, so a flow charged to the wrong account or
+    valued at the wrong bar's FX breaks the identity.
+    """
+    fx = result["summary"].get("fx_accounts")
+    if fx is None:
+        return
+    equity = result["equity"]["equity"].to_numpy()
+    lhs = float(equity[-1] - spec.capital_twd)
+    rhs = fx["trade_net_twd"] + fx["fx_revaluation_twd"] - fx["conversion_cost_twd"]
+    if abs(lhs - rhs) > 1e-6 * max(1.0, abs(spec.capital_twd) / 1e6):
+        raise RuntimeError(
+            f"FX LEDGER: final equity - capital {lhs:.6f} != trade net + revaluation "
+            f"- conversion cost {rhs:.6f}"
+        )
 
 
 # --------------------------------------------------------------------------
@@ -1221,6 +1441,10 @@ def audit_trades(
         and int(trades["funding_settlements"].fillna(0).sum()) > 0
     )
     audit_funding = load_funding(spec, index) if funding_on else None
+    # Account-level FX is likewise read off the run's own columns: those
+    # trades value the USD leg's PnL at exit FX and leave the notional's FX
+    # out, so their net is the notional net minus fx_term_twd.
+    fx_accounts = "fx_term_twd" in trades.columns
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
         "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
@@ -1292,6 +1516,16 @@ def audit_trades(
             (tw_exit - tw_entry) * spec.multiplier * contracts * tw_dir
             + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
         )
+        if fx_accounts:
+            os_pnl_usd = os_dir * qty * (os_exit - os_entry)
+            fx_term = os_dir * qty * os_entry * (fx_exit - fx_entry)
+            for name, expected in (("os_pnl_usd", os_pnl_usd), ("fx_term_twd", fx_term)):
+                if abs(expected - trade[name]) > 1e-6:
+                    raise RuntimeError(
+                        f"AUDIT: trade {t} {name} mismatch: recomputed {expected:.6f}, "
+                        f"recorded {trade[name]:.6f}"
+                    )
+            gross -= fx_term
         funding_paid = 0.0
         if audit_funding is not None:
             for j in range(entry_i + 1, exit_i + 1):
@@ -2154,6 +2388,187 @@ def self_test() -> None:
         assert not valid[sid == 3].any() and not valid[sid == 4].any(), "a reach across the 12-day hole is invalid"
         assert valid[sid == 5].all(), "session 6 uses sessions 4-5, both after the hole"
 
+    def with_fx(frame: pd.DataFrame, fx) -> pd.DataFrame:
+        """Re-quote the overseas leg under an FX path, holding parity: fair (and
+        so the spread and every signal) is unchanged; the USD price moves
+        inversely to FX, as the ADR does against a TWD-priced share."""
+        out = frame.copy()
+        fx = np.asarray(fx, dtype=float)
+        out["fx_open"] = fx
+        out["fx_close"] = fx
+        out["overseas_open"] = out["fair"] / fx
+        out["overseas_close"] = out["fair"] / fx
+        return out
+
+    def one_trade_tape(side_up: bool, fx_path) -> pd.DataFrame:
+        # Signal at bar 30, fill 31; exit signal 36, fill 37 (the funding tape).
+        s = _base_spread(60)
+        s[30:36], s[36:] = (-3.0, 3.0) if side_up else (3.0, -3.0)
+        return with_fx(_synthetic_frame(s, _minutes("2026-01-05 09:00", 60)), fx_path)
+
+    def accounts(**kw) -> Params:
+        return Params(10, 2.0, 0.0, fx_accounting="accounts", **kw)
+
+    def test_fx_notional_default_identical():
+        # Explicit "notional" is the original engine bit for bit; account-level
+        # knobs without "accounts" are refused, not ignored.
+        spec = _synthetic_spec()
+        fx = np.where(np.arange(60) < 34, 30.0, 30.3)
+        frame = one_trade_tape(False, fx)
+        base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+        explicit = run_backtest(frame, spec, Params(10, 2.0, 0.0, fx_accounting="notional"))
+        assert len(base["trades"]) == 1
+        assert base["trades"].equals(explicit["trades"]), "explicit notional changed a trade"
+        assert np.array_equal(
+            base["equity"]["equity"].to_numpy(), explicit["equity"]["equity"].to_numpy()
+        ), "explicit notional changed the equity curve"
+        assert json.dumps(base["summary"], default=str) == json.dumps(explicit["summary"], default=str)
+        assert "fx_accounts" not in base["summary"] and "fx" not in base["summary"]["params"]
+        assert "fx_term_twd" not in base["trades"].columns
+        assert Params(10, 2.0, 0.0).fx_label() == ""
+        # Under parity, notional accounting cannot see FX at all: the same
+        # trade on a flat FX path nets the same.
+        flat = run_backtest(one_trade_tape(False, np.full(60, 30.0)), spec, Params(10, 2.0, 0.0))
+        assert abs(flat["trades"]["net_pnl"].iloc[0] - base["trades"]["net_pnl"].iloc[0]) < 1e-6
+        for bad in (
+            Params(10, 2.0, 0.0, usd_capital_twd=1e5),
+            Params(10, 2.0, 0.0, fx_sweep="monthly"),
+            Params(10, 2.0, 0.0, fx_cost_bps=5.0),
+            Params(10, 2.0, 0.0, fx_accounting="usd"),
+            accounts(fx_sweep="weekly"),
+            accounts(usd_capital_twd=spec.capital_twd + 1),
+            accounts(fx_cost_bps=-1.0),
+        ):
+            try:
+                run_backtest(frame, spec, bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"{bad} must be refused")
+
+    def test_fx_accounts_flat_fx_is_notional():
+        # With FX constant there is nothing for the two books to disagree on.
+        spec = _synthetic_spec()
+        for side_up in (True, False):
+            frame = one_trade_tape(side_up, np.full(60, 30.0))
+            notional = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+            acct = run_backtest(frame, spec, accounts(usd_capital_twd=7e5))
+            assert len(acct["trades"]) == 1
+            assert abs(acct["trades"]["net_pnl"].iloc[0] - notional["trades"]["net_pnl"].iloc[0]) < 1e-6
+            assert acct["trades"]["fx_term_twd"].iloc[0] == 0.0
+            assert np.allclose(
+                acct["equity"]["equity"].to_numpy(), notional["equity"]["equity"].to_numpy(), atol=1e-6
+            ), "flat FX: the account equity must be the notional equity"
+            audit_trades(frame, spec, acct["trades"])
+            audit_fx_ledger(acct, spec)
+
+    def test_fx_accounts_trade_carries_fx():
+        # TWD weakens 1% (30 -> 30.3) inside the hold. The long-spread trade is
+        # long the USD-priced leg, which parity marks 1% lower in USD: the
+        # account book loses 1% of the notional that notional accounting hands
+        # back; the short-spread trade gains it. Contracts 10 x 1000 x 100 =
+        # 1,000,000 TWD of notional.
+        spec = _synthetic_spec()
+        fx = np.where(np.arange(60) < 34, 30.0, 30.3)
+        for side_up, sign in ((True, 1.0), (False, -1.0)):
+            frame = one_trade_tape(side_up, fx)
+            notional = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"].iloc[0]
+            acct = run_backtest(frame, spec, accounts(usd_capital_twd=5e5, fx_cost_bps=10.0))
+            t = acct["trades"].iloc[0]
+            assert t["fx_entry"] == 30.0 and t["fx_exit"] == 30.3
+            assert abs(t["fx_term_twd"] - sign * 10_000.0) < 1e-6, t["fx_term_twd"]
+            assert abs(t["net_pnl"] - (notional["net_pnl"] - t["fx_term_twd"])) < 1e-6
+            # The whole account by hand: TWD flows, USD flows converted once at
+            # the last bar, the principal converted out at 30.0 and back at 30.3.
+            tw_costs = sum(t[f"{w}_cost_{k}"] for w in ("entry", "exit") for k in ("crossing", "taifex_fee", "taifex_tax"))
+            usd_flows = t["os_pnl_usd"] - t["entry_cost_overseas"] / 30.0 - t["exit_cost_overseas"] / 30.3
+            tw_pnl = (t["tw_exit"] - t["tw_entry"]) * spec.multiplier * t["contracts"] * (-sign)
+            home = (5e5 / 30.0 + usd_flows) * 30.3
+            cost = (5e5 + abs(home)) * 10.0 / 10_000
+            expected = spec.capital_twd - 5e5 + tw_pnl - tw_costs + home - cost
+            final = acct["equity"]["equity"].iloc[-1]
+            assert abs(final - expected) < 1e-6, f"final equity {final} vs by hand {expected}"
+            fxs = acct["summary"]["fx_accounts"]
+            assert fxs["conversions"] == 2 and abs(fxs["conversion_cost_twd"] - cost) < 1e-9
+            assert abs(fxs["fx_revaluation_principal_twd"] - 5e5 / 30.0 * 0.3) < 1e-6
+            assert abs(acct["summary"]["period_return"] - (final - spec.capital_twd) / spec.capital_twd) < 1e-15
+            audit_trades(frame, spec, acct["trades"])
+            audit_fx_ledger(acct, spec)
+            # The audit reads the mode off the columns: a trade stripped of its
+            # FX columns is judged as notional and no longer reconciles.
+            try:
+                audit_trades(frame, spec, acct["trades"].drop(columns=["fx_term_twd", "os_pnl_usd"]))
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("the audit must catch an account-mode net read as notional")
+
+    def test_fx_accounts_principal_marked():
+        # No trades: the USD principal alone is the position. 600k TWD out at
+        # 30.0, home at 31.5 = +5%, marked on the way; notional sees nothing.
+        spec = _synthetic_spec()
+        stamps = _minutes("2026-01-05 09:00", 60)
+        frame = with_fx(_synthetic_frame(_base_spread(60), stamps), np.where(np.arange(60) < 30, 30.0, 31.5))
+        acct = run_backtest(frame, spec, accounts(usd_capital_twd=6e5))
+        notional = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+        assert len(acct["trades"]) == 0
+        eq = acct["equity"]["equity"].to_numpy()
+        assert abs(eq[29] - spec.capital_twd) < 1e-6 and abs(eq[30] - spec.capital_twd - 30_000.0) < 1e-6
+        assert abs(eq[-1] - spec.capital_twd - 30_000.0) < 1e-6
+        assert (notional["equity"]["equity"] == spec.capital_twd).all()
+        assert abs(acct["summary"]["fx_accounts"]["fx_revaluation_twd"] - 30_000.0) < 1e-6
+        audit_fx_ledger(acct, spec)
+
+    def test_fx_accounts_monthly_sweep():
+        # One trade each side of a month end (bar 180 is 2026-02-01 00:00).
+        # The sweep at bar 179 brings trade 1's USD home at that bar's FX and
+        # restores the principal; trade 2's USD comes home at the last bar.
+        spec = _synthetic_spec()
+        stamps = _minutes("2026-01-31 21:00", 240)
+        s = _base_spread(240)
+        s[40:46] = 3.0
+        s[46:] = -3.0
+        s[47::2] = -2.9
+        s[200:206] = 3.0
+        s[206:] = -3.0
+        s[207::2] = -2.9
+        bar = np.arange(240)
+        fx = np.select([bar < 44, bar < 120, bar < 204], [30.0, 30.6, 30.3], 29.7)
+        frame = with_fx(_synthetic_frame(s, stamps), fx)
+        c, bps = 4e5, 5.0
+        acct = run_backtest(frame, spec, accounts(usd_capital_twd=c, fx_sweep="monthly", fx_cost_bps=bps))
+        trades = acct["trades"]
+        assert len(trades) == 2
+        assert trades["exit_ts"].iloc[0] < stamps[179] and trades["entry_ts"].iloc[1] > stamps[180]
+        assert (trades["fx_term_twd"].abs() > 0).all(), "FX must move inside both holds"
+
+        def flows(t):
+            usd = t["os_pnl_usd"] - t["entry_cost_overseas"] / t["fx_entry"] - t["exit_cost_overseas"] / t["fx_exit"]
+            twd = (t["tw_exit"] - t["tw_entry"]) * spec.multiplier * t["contracts"] * (1 if t["side"] == "short" else -1)
+            twd -= sum(t[f"{w}_cost_{k}"] for w in ("entry", "exit") for k in ("crossing", "taifex_fee", "taifex_tax"))
+            return twd, usd
+
+        (twd1, usd1), (twd2, usd2) = flows(trades.iloc[0]), flows(trades.iloc[1])
+        sweep = usd1 * 30.3  # bar 179 sits in the 30.3 stretch
+        home = (c / 30.0 + usd2) * 29.7
+        cost = (c + abs(sweep) + abs(home)) * bps / 10_000
+        expected = spec.capital_twd - c + twd1 + twd2 + sweep + home - cost
+        final = acct["equity"]["equity"].iloc[-1]
+        assert abs(final - expected) < 1e-6, f"final equity {final} vs by hand {expected}"
+        fxs = acct["summary"]["fx_accounts"]
+        assert fxs["conversions"] == 3
+        assert abs(fxs["conversion_cost_twd"] - cost) < 1e-9
+        assert abs(fxs["fx_revaluation_principal_twd"] - c / 30.0 * (29.7 - 30.0)) < 1e-6
+        # Each trade's USD was valued in its net at its own fills' FX and went
+        # home at the sweep's (trade 1) or the last bar's (trade 2).
+        def valued(t):
+            return t["os_pnl_usd"] * t["fx_exit"] - t["entry_cost_overseas"] - t["exit_cost_overseas"]
+
+        on_pnl = usd1 * 30.3 - valued(trades.iloc[0]) + usd2 * 29.7 - valued(trades.iloc[1])
+        assert abs(fxs["fx_revaluation_usd_pnl_twd"] - on_pnl) < 1e-6
+        audit_trades(frame, spec, trades)
+        audit_fx_ledger(acct, spec)
+
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
     check("displacement gates entry", test_displacement_gates_entry)
@@ -2184,6 +2599,11 @@ def self_test() -> None:
     check("phase thresholds: None/equal inherit, open blocks, close admits", test_phase_thresholds)
     check("session-anchored means match an independent loop", test_session_means_match_reference)
     check("a session mean's reach across a hole takes no entries", test_session_mean_reach_spans_hole)
+    check("fx notional is the default path bit for bit; stray fx knobs refused", test_fx_notional_default_identical)
+    check("fx accounts on a flat FX path is the notional book", test_fx_accounts_flat_fx_is_notional)
+    check("fx accounts: a trade carries its USD leg's FX, by hand", test_fx_accounts_trade_carries_fx)
+    check("fx accounts: the USD principal is marked and repatriated", test_fx_accounts_principal_marked)
+    check("fx accounts: monthly sweep restores the principal, by hand", test_fx_accounts_monthly_sweep)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -2292,6 +2712,35 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "the price'."
         ),
     )
+    parser.add_argument(
+        "--fx-accounting",
+        choices=list(FX_ACCOUNTINGS),
+        default="notional",
+        help="'notional' (default): the overseas leg is marked as price x FX on its "
+        "whole notional, i.e. converted in and out on every trade for free. "
+        "'accounts': a TWD and a USD cash account; the USD leg's PnL stays USD and "
+        "converts only at --fx-sweep points.",
+    )
+    parser.add_argument(
+        "--usd-capital-twd",
+        type=float,
+        default=None,
+        help="TWD of the capital converted to USD at the first bar (accounts mode; "
+        "default: one leg's notional).",
+    )
+    parser.add_argument(
+        "--fx-sweep",
+        choices=list(FX_SWEEPS),
+        default="end",
+        help="When USD comes home (accounts mode): 'end' (last bar only, default) or "
+        "'monthly' (also rebalance the USD account to its principal at each month's last bar).",
+    )
+    parser.add_argument(
+        "--fx-cost-bps",
+        type=float,
+        default=0.0,
+        help="Cost of each conversion, bps of its TWD amount (accounts mode; default 0).",
+    )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
 
@@ -2332,6 +2781,10 @@ def main(argv: list[str]) -> int:
         open_entry_z=args.open_entry_z,
         close_minutes=args.close_minutes,
         close_entry_z=args.close_entry_z,
+        fx_accounting=args.fx_accounting,
+        usd_capital_twd=args.usd_capital_twd,
+        fx_sweep=args.fx_sweep,
+        fx_cost_bps=args.fx_cost_bps,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -2340,6 +2793,9 @@ def main(argv: list[str]) -> int:
         frame, spec, result["trades"], displacement_scale=params.displacement_scale
     )
     print("independent trade audit passed")
+    if params.fx_accounts:
+        audit_fx_ledger(result, spec)
+        print("FX account ledger closes")
 
     summary = result["summary"]
     print(json.dumps(summary, indent=2, default=str))
@@ -2359,6 +2815,7 @@ def main(argv: list[str]) -> int:
             if params.displacement_scale != 1.0
             else ""
         )
+        + params.fx_label()
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)
