@@ -1,0 +1,40 @@
+
+=== ccf_umc_best  (53 trades, 2026-01-06 .. 2026-10-15)
+book                    trade net    account  return  Sharpe   maxDD  reval:principal  reval:USD PnL  conv cost ticks med <1 tick
+notional (default)        476,380    476,380  23.82%    4.41  -2.24%                -              -          -      2.09     28%
+accounts, live C          479,418    509,788  25.49%    4.37  -2.37%           16,538         13,832          0      1.85     34%
+  + monthly sweep 1bp     479,418    501,435  25.07%    4.40  -2.36%           16,538          5,769        290      1.85     34%
+accounts, C = 1M          479,418    514,897  25.74%    4.29  -2.57%           21,647         13,832          0      1.85     34%
+accounts, C = 0           479,418    493,250  24.66%    4.50  -2.20%                0         13,832          0      1.85     34%
+  C = 764,000 TWD = 24,286 USD at 31.459; home at 32.140 (+2.16%); USD cash range 21,633 .. 44,913
+  notional - accounts trade net (= fx_term_twd): total -3,038, median |1,771|, max |9,690|; win/loss flips 4; win rate 83% -> 87%
+  fx_term_twd by side: long -7,325, short +4,287
+
+=== qff_tsm_best  (98 trades, 2026-03-12 .. 2026-10-15)
+book                    trade net    account  return  Sharpe   maxDD  reval:principal  reval:USD PnL  conv cost ticks med <1 tick
+notional (default)        262,416    262,416  13.12%    2.00  -3.01%                -              -          -      3.38     32%
+accounts, live C          236,163    249,344  12.47%    1.93  -3.33%            5,260          7,921          0      2.85     34%
+  + monthly sweep 1bp     236,163    241,230  12.06%    1.87  -3.50%            5,260            -93        100      2.85     34%
+accounts, C = 1M          236,163    262,672  13.13%    1.96  -3.26%           18,588          7,921          0      2.85     34%
+accounts, C = 0           236,163    244,084  12.20%    1.89  -3.40%                0          7,921          0      2.85     34%
+  C = 283,000 TWD = 8,901 USD at 31.795; home at 32.386 (+1.86%); USD cash range 8,843 .. 23,982
+  notional - accounts trade net (= fx_term_twd): total +26,253, median |1,129|, max |11,462|; win/loss flips 4; win rate 72% -> 70%
+  fx_term_twd by side: long +23,710, short +2,543
+
+=== qff_tsm_recommended  (58 trades, 2026-03-12 .. 2026-10-15)
+book                    trade net    account  return  Sharpe   maxDD  reval:principal  reval:USD PnL  conv cost ticks med <1 tick
+notional (default)        281,052    281,052  14.05%    2.63  -3.44%                -              -          -      4.22     26%
+accounts, live C          267,779    278,638  13.93%    2.61  -3.90%            5,260          5,599          0      3.64     29%
+  + monthly sweep 1bp     267,779    273,109  13.66%    2.58  -3.98%            5,260            166         96      3.64     29%
+accounts, C = 1M          267,779    291,965  14.60%    2.59  -3.83%           18,588          5,599          0      3.64     29%
+accounts, C = 0           267,779    273,377  13.67%    2.58  -3.97%                0          5,599          0      3.64     29%
+  C = 283,000 TWD = 8,901 USD at 31.795; home at 32.386 (+1.86%); USD cash range 8,886 .. 21,319
+  notional - accounts trade net (= fx_term_twd): total +13,273, median |1,664|, max |11,462|; win/loss flips 1; win rate 78% -> 76%
+  fx_term_twd by side: long +19,000, short -5,728
+
+=== parity: d ln(overseas USD) = a + b * d ln(TW TWD) + k * d ln(FX)
+  qff_tsm 1d at 13:44 (n=142): b = 0.95, k = -1.33   (std: overseas 2.55%, TW 2.22%, FX 0.26%)
+  qff_tsm 5d at 13:44 (n=28): b = 1.13, k = -1.33   (std: overseas 5.43%, TW 4.08%, FX 0.59%)
+  ccf_umc 1d at 03:59 (n=176): b = 0.88, k = -0.65   (std: overseas 4.61%, TW 5.06%, FX 0.29%)
+  ccf_umc 5d at 03:59 (n=35): b = 0.93, k = -0.69   (std: overseas 10.54%, TW 11.13%, FX 0.61%)
+  parity is b = 1, k = -1: the USD price absorbs FX, so a USD-priced leg is a TWD asset.
