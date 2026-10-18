@@ -45,6 +45,7 @@ from backtest.engine import (  # noqa: E402
     Params,
     asi8_ns,
     load_spread_frame,
+    ovn_bars,
     run_backtest,
 )
 from lib import paths  # noqa: E402
@@ -124,16 +125,60 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
     )
 
     overseas = read_bars_raw(spec.overseas_bars).set_index("timestamp")
-    os_close = overseas["close"].reindex(index)
-    os_open = overseas["open"].reindex(index)
+    # us_rth_ovn: the overnight rows' ADR price is the quote mid, checked
+    # against the raw BID_ASK bars below; every other row is an RTH bar.
+    ovn = (
+        ovn_bars(index) if spec.session_model == "us_rth_ovn" else np.zeros(len(index), dtype=bool)
+    )
+    os_close = overseas["close"].reindex(index[~ovn])
+    os_open = overseas["open"].reindex(index[~ovn])
     c.ok(
         bool(
             os_close.notna().all()
-            and np.allclose(frame["overseas_close"].to_numpy(), os_close.to_numpy())
-            and np.allclose(frame["overseas_open"].to_numpy(), os_open.to_numpy())
+            and np.allclose(frame["overseas_close"].to_numpy()[~ovn], os_close.to_numpy())
+            and np.allclose(frame["overseas_open"].to_numpy()[~ovn], os_open.to_numpy())
         ),
-        "overseas open/close equal the raw bars on every row",
+        "overseas open/close equal the raw bars on every RTH row",
     )
+    if spec.session_model == "us_rth_ovn":
+        quotes = pd.read_csv(spec.overseas_ovn_bidask)
+        quotes["timestamp"] = pd.to_datetime(
+            quotes["timestamp"], utc=True, format="mixed"
+        ).dt.tz_convert(TAIPEI_TZ)
+        q = quotes.set_index("timestamp").reindex(index[ovn])
+        mid = ((q["avg_bid"] + q["avg_ask"]) / 2).to_numpy()
+        half = ((q["avg_ask"] - q["avg_bid"]) / 2).to_numpy()
+        c.ok(
+            bool(
+                np.isfinite(mid).all()
+                and np.allclose(frame["overseas_close"].to_numpy()[ovn], mid)
+                and np.allclose(frame["overseas_open"].to_numpy()[ovn], mid)
+                and np.allclose(frame["overseas_half_spread"].to_numpy()[ovn], half)
+                and (half > 0).all()
+            ),
+            f"{int(ovn.sum()):,} overnight rows: ADR price is the raw quote mid, "
+            "half-spread the raw quote half-width, every one two-sided",
+        )
+        c.ok(
+            bool(np.isnan(frame["overseas_half_spread"].to_numpy()[~ovn]).all()),
+            "RTH rows carry no quoted half-spread (their cost is the registry's)",
+        )
+        et = index[ovn].tz_convert("America/New_York")
+        et_minute = np.asarray(et.hour) * 60 + np.asarray(et.minute)
+        c.ok(
+            bool(((et_minute >= 20 * 60) | (et_minute < 3 * 60 + 50)).all()),
+            "every overnight row sits inside UMC's overnight session (20:00-03:50 New York)",
+        )
+        native_day = (
+            tw.assign(day=lambda d: d["timestamp"].dt.normalize())
+            .loc[lambda d: (d["timestamp"].dt.hour * 60 + d["timestamp"].dt.minute).between(DAY_START_MINUTE, DAY_END_MINUTE)]
+            .groupby("day")["timestamp"].min()
+        )
+        first_native = native_day.reindex(index[ovn].normalize()).to_numpy()
+        c.ok(
+            bool((index[ovn].to_numpy() >= first_native).all()),
+            "no overnight row precedes that day session's first native CCF bar",
+        )
 
     # fair & spread arithmetic on every row
     fair = frame["overseas_close"].to_numpy() * frame["fx_close"].to_numpy() / spec.share_ratio
@@ -158,8 +203,8 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         c.ok(bool(in_session.all()), "every row sits inside the TAIFEX session clock")
     else:
         c.ok(
-            bool(pd.Index(index).isin(overseas.index).all()),
-            "every row is an actual overseas RTH bar (the binding session)",
+            bool(pd.Index(index[~ovn]).isin(overseas.index).all()),
+            "every non-overnight row is an actual overseas RTH bar (the binding session)",
         )
 
     # FX: no hindsight. Each row's fx_close must come from a bar that had

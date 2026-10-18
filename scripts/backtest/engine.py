@@ -178,6 +178,12 @@ class Params:
     usd_capital_twd: float | None = None
     fx_sweep: str = "end"
     fx_cost_bps: float = 0.0
+    # us_rth_ovn only: the exit threshold for exit signals judged on an
+    # overnight bar, whatever window the position opened in. None inherits
+    # the position's own exit threshold, so the default is unchanged. It may
+    # be negative: -1.0 exits once the displaced z is back inside +1, i.e.
+    # near the mean net of the overnight book, rather than past it.
+    ovn_exit_z: float | None = None
 
     @property
     def fx_accounts(self) -> bool:
@@ -283,6 +289,8 @@ def recorded_extras(params: Params) -> dict:
         }
     if params.mean_sessions is not None:
         out["mean_sessions"] = params.mean_sessions
+    if params.ovn_exit_z is not None:
+        out["ovn_exit_z"] = params.ovn_exit_z
     if params.phase_specific:
         out["phase"] = {
             "open_minutes": params.open_minutes,
@@ -382,6 +390,26 @@ def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
     return asi8_ns((index - pd.Timedelta(hours=12)).normalize()) // DAY_NS
 
 
+def ovn_bars(index: pd.DatetimeIndex) -> np.ndarray:
+    """True on us_rth_ovn's overnight-window bars: the TAIFEX day clock.
+
+    NYSE RTH is 21:30-05:00 Taipei at its widest, so it never touches
+    08:45-13:45 and the clock alone tells the two windows apart.
+    """
+    minute = np.asarray(index.hour) * 60 + np.asarray(index.minute)
+    return (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
+
+
+def us_rth_ovn_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
+    """Session key per bar, in time order: RTH of US date X is 2X+1, the
+    overnight window on Taipei date D is 2D -- after RTH(D-1), which ends at
+    04:00/05:00 on D, and before RTH(D), which starts at 21:30/22:30 on D."""
+    ovn = ovn_bars(index)
+    rth_key = us_session_keys(index) * 2 + 1
+    ovn_key = (asi8_ns(index.normalize()) // DAY_NS) * 2
+    return np.where(ovn, ovn_key, rth_key)
+
+
 def build_masks(
     spec: PairSpec, index: pd.DatetimeIndex
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -399,6 +427,8 @@ def build_masks(
         keys = taifex_session_keys(index)
     elif spec.session_model == "us_rth":
         keys = us_session_keys(index)
+    elif spec.session_model == "us_rth_ovn":
+        keys = us_rth_ovn_session_keys(index)
     else:
         raise RuntimeError(f"Unknown session model: {spec.session_model}")
 
@@ -411,7 +441,24 @@ def build_masks(
     force_close = np.zeros(n, dtype=bool)
     is_halt = np.zeros(n, dtype=bool)
 
-    if spec.entry_sessions != "all" or spec.exit_sessions != "all":
+    if spec.session_model == "us_rth_ovn":
+        ovn = ovn_bars(index)
+        if spec.entry_sessions == "rth":
+            entry_allowed &= ~ovn
+        elif spec.entry_sessions == "ovn":
+            entry_allowed &= ovn
+        elif spec.entry_sessions != "all":
+            raise RuntimeError(f"Unknown entry_sessions for us_rth_ovn: {spec.entry_sessions!r}")
+        if spec.exit_sessions == "rth":
+            if spec.entry_sessions != "rth":
+                raise RuntimeError(
+                    "exit_sessions='rth' requires entry_sessions='rth': a "
+                    "position opened elsewhere could not be closed promptly"
+                )
+            close_allowed &= ~ovn
+        elif spec.exit_sessions != "all":
+            raise RuntimeError(f"Unknown exit_sessions for us_rth_ovn: {spec.exit_sessions!r}")
+    elif spec.entry_sessions != "all" or spec.exit_sessions != "all":
         if spec.session_model != "taifex_grid":
             raise RuntimeError(
                 "session policies refer to the TAIFEX clock, which has no "
@@ -520,6 +567,36 @@ def resolve_regimes(
     disp = np.array([r.displacement for r in spec.regimes])[regime_idx]
     ref = np.array([r.displacement_ref_price for r in spec.regimes])[regime_idx]
     tick = np.array([r.tick_size_twd for r in spec.regimes])[regime_idx]
+    return disp, ref, tick
+
+
+def resolve_displacement(
+    spec: PairSpec, frame: pd.DataFrame
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """resolve_regimes, plus the overnight window's quoted book on us_rth_ovn.
+
+    On an overnight bar the book width is not a measured constant: the ADR
+    half is that bar's own quoted half-spread (USD per ADR), the futures half
+    is half the regime's tick. Expressed in the (base, ref) form every fill
+    site already reads -- displacement = base * ref / tw_price, in percent --
+    with ref = 1 and base = 100 * TWD-per-share half-book. Every other model
+    returns resolve_regimes unchanged, so their runs cannot move.
+    """
+    index = pd.DatetimeIndex(frame["timestamp"])
+    disp, ref, tick = resolve_regimes(spec, index)
+    if spec.session_model != "us_rth_ovn":
+        return disp, ref, tick
+    if "overseas_half_spread" not in frame.columns:
+        raise RuntimeError("a us_rth_ovn frame must carry overseas_half_spread")
+    ovn = ovn_bars(index)
+    half = frame["overseas_half_spread"].to_numpy(dtype=float)
+    if not (np.isfinite(half[ovn]).all() and (half[ovn] > 0).all()):
+        raise RuntimeError("every overnight bar needs a finite, positive quoted half-spread")
+    fx = frame["fx_open"].to_numpy(dtype=float)
+    disp = disp.astype(float).copy()
+    ref = ref.astype(float).copy()
+    disp[ovn] = 100.0 * (tick[ovn] / 2.0 + half[ovn] * fx[ovn] / spec.share_ratio)
+    ref[ovn] = 1.0
     return disp, ref, tick
 
 
@@ -660,7 +737,7 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     with np.errstate(invalid="ignore", divide="ignore"):
         z = (spread - mean) / std
 
-    disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    disp_base, disp_ref, tick_size = resolve_displacement(spec, frame)
     if not np.isfinite(params.displacement_scale) or params.displacement_scale <= 0:
         raise ValueError("displacement_scale must be finite and > 0")
     # Scale the BASE, not the resolved value: disp_base is what the fill sites
@@ -864,7 +941,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         if spec.session_model == "taifex_grid"
         else np.zeros(n, dtype=bool)
     )
+    is_ovn = (
+        ovn_bars(index) if spec.session_model == "us_rth_ovn" else np.zeros(n, dtype=bool)
+    )
     entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
+    if params.ovn_exit_z is not None and spec.session_model != "us_rth_ovn":
+        raise RuntimeError("ovn_exit_z refers to the us_rth_ovn overnight window")
 
     if params.funding and spec.funding_bars is None:
         raise RuntimeError(
@@ -946,6 +1028,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "signal_i": signal_i,
             "entry_i": i,
             "entry_night": bool(is_night[signal_i]),
+            "entry_ovn": bool(is_ovn[signal_i]),
             "exit_z": (
                 float(params.night_exit_z)
                 if is_night[signal_i] and params.night_exit_z is not None
@@ -1033,7 +1116,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 "entry_session": (
                     ("night" if pos["entry_night"] else "day")
                     if spec.session_model == "taifex_grid"
-                    else "rth"
+                    else ("ovn" if pos["entry_ovn"] else "rth")
                 ),
                 "exit_z_used": pos["exit_z"],
                 "contracts": pos["contracts"],
@@ -1066,6 +1149,10 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 ),
             }
         )
+        if spec.session_model == "us_rth_ovn":
+            # recorded only on this model, so every other run's trades.csv
+            # keeps its columns byte for byte
+            trades[-1]["exit_session"] = "ovn" if is_ovn[i] else "rth"
         if accounts:
             # fx_term_twd is what notional accounting would have added on top:
             # FX on the whole entry notional. Recorded so the two books
@@ -1159,6 +1246,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         ):
             zs, zl = z_short[i], z_long[i]
             exit_thr = position["exit_z"]
+            if params.ovn_exit_z is not None and is_ovn[i]:
+                exit_thr = float(params.ovn_exit_z)
             if position["side"] < 0 and np.isfinite(zl) and zl < -exit_thr:
                 pending_exit = {"signal_i": i}
             elif position["side"] > 0 and np.isfinite(zs) and zs > exit_thr:
@@ -1429,7 +1518,7 @@ def audit_trades(
     if trades.empty:
         return
     index = pd.DatetimeIndex(frame["timestamp"])
-    disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    disp_base, disp_ref, tick_size = resolve_displacement(spec, frame)
     disp_base = disp_base * displacement_scale
     # Whether funding was charged is read off the run's own settlement counts
     # rather than passed in, so the audit cannot be pointed at the wrong mode
@@ -2569,6 +2658,125 @@ def self_test() -> None:
         audit_trades(frame, spec, trades)
         audit_fx_ledger(acct, spec)
 
+    # us_rth_ovn: an RTH session (US date 01-05), the overnight window on
+    # Taipei 01-06, then the next RTH session -- in that order on the clock.
+    def ovn_stamps(rth_a: int, ovn: int, rth_b: int) -> pd.DatetimeIndex:
+        return (
+            _minutes("2026-01-05 22:30", rth_a)
+            .append(_minutes("2026-01-06 09:00", ovn))
+            .append(_minutes("2026-01-06 22:30", rth_b))
+        )
+
+    def ovn_frame(s: np.ndarray, stamps: pd.DatetimeIndex, half: float) -> pd.DataFrame:
+        frame = _synthetic_frame(s, stamps)
+        frame["overseas_half_spread"] = np.where(ovn_bars(stamps), half, np.nan)
+        return frame
+
+    def test_ovn_sessions_in_clock_order():
+        spec = _synthetic_spec(session_model="us_rth_ovn")
+        stamps = ovn_stamps(40, 40, 40)
+        session_id = build_masks(spec, stamps)[0]
+        assert (session_id == np.repeat([0, 1, 2], 40)).all(), "RTH, overnight, RTH must be sessions 0, 1, 2"
+        assert ovn_bars(stamps).sum() == 40 and ovn_bars(stamps)[40:80].all()
+        # the plain us_rth model sees the same bars as two US dates
+        flat = build_masks(_synthetic_spec(), stamps)[0]
+        assert flat[39] != flat[40] or flat[79] != flat[80]
+
+    def test_ovn_quoted_book_prices_the_fill():
+        # Short entry on the last RTH bars, hard reversion on the first
+        # overnight bar: the entry pays the registry book, the exit the
+        # overnight one -- half a tick plus the quoted half-spread.
+        spec = _synthetic_spec(session_model="us_rth_ovn")
+        stamps = ovn_stamps(60, 30, 10)
+        s = _base_spread(100)
+        s[55:60] = 3.0
+        s[60:] = -3.0
+        s[61::2] = -2.9
+        frame = ovn_frame(s, stamps, half=0.02)
+        disp, ref, _ = resolve_displacement(spec, frame)
+        ovn = ovn_bars(stamps)
+        assert np.allclose(disp[ovn], 100 * (0.25 + 0.02)) and (ref[ovn] == 1.0).all()
+        assert (disp[~ovn] == 0.0001).all() and (ref[~ovn] == 100.0).all()
+        plain = _synthetic_frame(s, stamps)
+        for got, want in zip(resolve_displacement(_synthetic_spec(), plain), resolve_regimes(_synthetic_spec(), stamps)):
+            assert np.array_equal(got, want), "us_rth must resolve exactly as before"
+        result = run_backtest(frame, spec, Params(window=10, entry_z=2.0, exit_z=0.0))
+        trades = result["trades"]
+        assert len(trades) == 1, f"expected 1 trade, got {len(trades)}"
+        t = trades.iloc[0]
+        assert t["entry_session"] == "rth" and t["exit_session"] == "ovn"
+        assert t["entry_ts"] == stamps[56] and t["exit_ts"] == stamps[61]
+        assert abs(t["entry_cost_crossing"] - 10 * 1000 * 100 * 0.0001 / 100) < 1e-9
+        assert abs(t["exit_cost_crossing"] - 10 * 1000 * (0.25 + 0.02)) < 1e-6
+        audit_trades(frame, spec, trades)
+        for bad in (np.nan, 0.0):
+            broken = frame.copy()
+            broken.loc[70, "overseas_half_spread"] = bad
+            try:
+                resolve_displacement(spec, broken)
+            except RuntimeError:
+                continue
+            raise AssertionError(f"an overnight bar with half-spread {bad} must be refused")
+
+    def test_ovn_entry_policies():
+        stamps = ovn_stamps(40, 40, 40)
+        s = _base_spread(120)
+        s[50:56] = 3.0  # spike inside the overnight window
+        s[56:] = -3.0
+        s[57::2] = -2.9
+        frame = ovn_frame(s, stamps, half=0.0001)
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        base = run_backtest(frame, _synthetic_spec(session_model="us_rth_ovn"), params)
+        assert len(base["trades"]) == 1 and base["trades"]["entry_session"].iloc[0] == "ovn"
+        rth_only = run_backtest(
+            frame, _synthetic_spec(session_model="us_rth_ovn", entry_sessions="rth"), params
+        )
+        assert rth_only["trades"].empty, "an overnight signal must not open under entry_sessions='rth'"
+        assert rth_only["summary"]["cancelled_entries_delay"] >= 1
+        ovn_only = run_backtest(
+            frame, _synthetic_spec(session_model="us_rth_ovn", entry_sessions="ovn"), params
+        )
+        assert len(ovn_only["trades"]) == 1
+        same = run_backtest(
+            frame, _synthetic_spec(session_model="us_rth_ovn"), replace(params, ovn_exit_z=None)
+        )
+        assert same["trades"].equals(base["trades"]), "ovn_exit_z=None must be the default path"
+        try:
+            run_backtest(frame, _synthetic_spec(), replace(params, ovn_exit_z=0.0))
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("ovn_exit_z on a pair with no overnight window must be refused")
+        try:
+            build_masks(_synthetic_spec(session_model="us_rth_ovn", exit_sessions="rth"), stamps)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("exit_sessions='rth' without entry_sessions='rth' must be refused")
+
+    def test_ovn_exit_threshold_on_overnight_bars_only():
+        # Short opened on the last RTH bars; the spread falls back to its
+        # mean in the window but never overshoots. A strict exit (2.0) holds
+        # to the end of the data; ovn_exit_z=0 exits on the window's bars.
+        spec = _synthetic_spec(session_model="us_rth_ovn")
+        stamps = ovn_stamps(60, 30, 10)
+        s = _base_spread(100)
+        s[55:60] = 3.0
+        frame = ovn_frame(s, stamps, half=0.0001)
+        strict = Params(window=10, entry_z=2.0, exit_z=2.0)
+        held = run_backtest(frame, spec, strict)["trades"]
+        assert len(held) == 1 and held["exit_reason"].iloc[0] == "end_of_data"
+        out = run_backtest(frame, spec, replace(strict, ovn_exit_z=0.0))["trades"]
+        assert len(out) == 1 and out["exit_reason"].iloc[0] == "signal"
+        assert out["exit_session"].iloc[0] == "ovn"
+        assert out["entry_ts"].iloc[0] == held["entry_ts"].iloc[0], "the entry must not move"
+        # the same threshold leaves an RTH-only frame's exits alone
+        rth = frame[~ovn_bars(stamps)].reset_index(drop=True)
+        a = run_backtest(rth, spec, strict)["trades"]
+        b = run_backtest(rth, spec, replace(strict, ovn_exit_z=0.0))["trades"]
+        assert a.equals(b)
+        audit_trades(frame, spec, out)
+
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
     check("displacement gates entry", test_displacement_gates_entry)
@@ -2604,6 +2812,10 @@ def self_test() -> None:
     check("fx accounts: a trade carries its USD leg's FX, by hand", test_fx_accounts_trade_carries_fx)
     check("fx accounts: the USD principal is marked and repatriated", test_fx_accounts_principal_marked)
     check("fx accounts: monthly sweep restores the principal, by hand", test_fx_accounts_monthly_sweep)
+    check("us_rth_ovn: RTH, overnight, RTH are sessions in clock order", test_ovn_sessions_in_clock_order)
+    check("us_rth_ovn: an overnight fill pays half a tick + its quoted half-spread", test_ovn_quoted_book_prices_the_fill)
+    check("us_rth_ovn: rth / ovn entry policies", test_ovn_entry_policies)
+    check("ovn_exit_z judges exits on overnight bars only", test_ovn_exit_threshold_on_overnight_bars_only)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -2662,16 +2874,24 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--open-entry-z", type=float, default=None, help="Entry threshold inside the open phase (default: --entry-z).")
     parser.add_argument("--close-minutes", type=float, default=None, help="Length of the close phase, minutes to the session's last bar.")
     parser.add_argument("--close-entry-z", type=float, default=None, help="Entry threshold inside the close phase (default: --entry-z).")
+    parser.add_argument(
+        "--ovn-exit-z",
+        type=float,
+        default=None,
+        help="us_rth_ovn only: exit threshold for exit signals on overnight bars "
+        "(default: the position's own; may be negative).",
+    )
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
-        choices=["all", "day", "night"],
+        choices=["all", "day", "night", "rth", "ovn"],
         default=None,
-        help="Restrict which sessions may OPEN a position; taifex_grid pairs only.",
+        help="Restrict which sessions may OPEN a position: day/night on taifex_grid "
+        "pairs, rth/ovn on us_rth_ovn.",
     )
     parser.add_argument(
         "--exit-sessions",
-        choices=["all", "night"],
+        choices=["all", "night", "rth"],
         default=None,
         help="Restrict which sessions may CLOSE a position. 'night' requires "
         "--entry-sessions night.",
@@ -2785,6 +3005,7 @@ def main(argv: list[str]) -> int:
         usd_capital_twd=args.usd_capital_twd,
         fx_sweep=args.fx_sweep,
         fx_cost_bps=args.fx_cost_bps,
+        ovn_exit_z=args.ovn_exit_z,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -2809,6 +3030,9 @@ def main(argv: list[str]) -> int:
         + ("_funding" if params.funding else "")
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
+        + (f"_in{spec.entry_sessions}" if spec.entry_sessions in ("rth", "ovn") else "")
+        + ("_outrth" if spec.exit_sessions == "rth" else "")
+        + (f"_ox{params.ovn_exit_z:g}" if params.ovn_exit_z is not None else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
         + (
             f"_disp{params.displacement_scale:g}"
