@@ -35,6 +35,12 @@ Other rules carried from the measured system (see docs and lib.pairs):
   (``open_minutes`` / ``open_entry_z`` for the first minutes, ``close_minutes``
   / ``close_entry_z`` for the last); None inherits, so the default is the
   previous engine bit for bit.
+* The trigger can be the bar's intrabar extreme instead of its close
+  (``Params.trigger="hl"``): the spread bar is built leg by leg -- O-O, H-H,
+  L-L, C-C -- so a threshold touched inside the minute counts. ``Params.fill``
+  says where such a signal fills: the next bar's open (the default), the
+  signal bar's own close, or its own extreme -- the last a ceiling, not a
+  price anyone could have traded.
 * Session masks are derived here from lib.pairs, not read from data files.
   For a pair whose overseas leg trades through a TAIFEX halt (qff_tsm), the
   last session before any halt longer than ``halt_gap_hours`` takes no new
@@ -178,10 +184,37 @@ class Params:
     usd_capital_twd: float | None = None
     fx_sweep: str = "end"
     fx_cost_bps: float = 0.0
+    # Intrabar touch. trigger "close" judges every signal on the bar's closing
+    # spread -- the original engine. "hl" builds the spread bar leg by leg
+    # (spread_bar_legs: C-C, O-O, H-H, L-L) and judges a short entry or a long
+    # exit on the bar's highest spread, a long entry or a short exit on its
+    # lowest, so a threshold touched inside the minute fires even when the
+    # close is back inside. fill says where a signal fills:
+    #   "next_open"  the next tradable bar's open -- the original engine
+    #   "close"      the signal bar's own close: zero latency
+    #   "extreme"    the signal bar's own high (short entry, long exit) or low,
+    #                at the legs of the combination that made it. A ceiling,
+    #                not an executable price: the extreme is known only once
+    #                the bar has closed. Needs trigger "hl".
+    # A same-bar fill opens on the signal bar, so nothing exits on the bar it
+    # entered and nothing re-enters on the bar it exited: the order of a
+    # minute's high and low is unknown.
+    trigger: str = "close"
+    fill: str = "next_open"
 
     @property
     def fx_accounts(self) -> bool:
         return self.fx_accounting == "accounts"
+
+    @property
+    def same_bar_fill(self) -> bool:
+        return self.fill != "next_open"
+
+    def touch_label(self) -> str:
+        """Tag suffix for the trigger and fill, e.g. ``_thl_fclose``; '' on the default path."""
+        if self.trigger == "close" and self.fill == "next_open":
+            return ""
+        return f"_t{self.trigger}_f{self.fill}"
 
     def fx_label(self) -> str:
         """Tag suffix for account-level FX, e.g. ``_fxacct_c764k_sweepm``; '' on the default path."""
@@ -241,6 +274,8 @@ MEAN_KINDS = ("sma", "ewm") + SESSION_MEAN_KINDS
 SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
 FX_ACCOUNTINGS = ("notional", "accounts")
 FX_SWEEPS = ("end", "monthly")
+TRIGGERS = ("close", "hl")
+FILLS = ("next_open", "close", "extreme")
 
 
 def resolve_usd_capital(spec: PairSpec, params: Params) -> float | None:
@@ -290,6 +325,8 @@ def recorded_extras(params: Params) -> dict:
             "close_minutes": params.close_minutes,
             "close_entry_z": params.close_entry_z,
         }
+    if params.touch_label():
+        out["touch"] = {"trigger": params.trigger, "fill": params.fill}
     return out
 
 
@@ -628,7 +665,73 @@ def signal_stats(
     return mean, np.sqrt(var), first_used
 
 
+# The spread bar's leg combinations, in tie-break order: on a tie the earlier
+# one is the bar's extreme, so a bar whose close IS its extreme fills there.
+BAR_COMBOS = ("CC", "OO", "HH", "LL")
+# The futures leg's fill basis at each combination, where it traded that bar.
+COMBO_TW_BASIS = {"CC": "bar_close", "OO": "open", "HH": "high", "LL": "low"}
+HL_COLUMNS = ["tw_high", "tw_low", "overseas_high", "overseas_low"]
+
+
+def check_touch(params: Params) -> None:
+    if params.trigger not in TRIGGERS:
+        raise ValueError(f"trigger must be one of {TRIGGERS}, got {params.trigger!r}")
+    if params.fill not in FILLS:
+        raise ValueError(f"fill must be one of {FILLS}, got {params.fill!r}")
+    if params.fill == "extreme" and params.trigger != "hl":
+        raise ValueError("fill='extreme' needs trigger='hl': a close signal has no extreme to fill at")
+
+
+def spread_bar_legs(frame: pd.DataFrame, spec: PairSpec) -> dict:
+    """The spread bar, built leg by leg: four price combinations per bar.
+
+    Each combination applies the spread formula to the same field of both
+    legs -- C-C, O-O, H-H, L-L -- so each is a pair of prices both legs really
+    printed inside the minute, though not necessarily at the same instant.
+    Where the futures leg did not trade, every combination uses its
+    forward-filled close, the price the close-based spread uses; FX is the
+    bar's open for O-O and its close for the rest.
+
+    H-H is not always above L-L: when the futures leg's range is wider, in
+    percent, than the overseas leg's, the H-H spread is the LOWER of the two.
+    So the bar's high and low are the max and min over all four combinations,
+    and since C-C is the frame's own spread the close always lies inside.
+
+    Returns (n, 4) arrays ``tw``, ``os``, ``fx`` and ``spread`` in BAR_COMBOS
+    order, and ``tw_native`` per bar.
+    """
+    missing = [c for c in HL_COLUMNS if c not in frame.columns]
+    if missing:
+        raise RuntimeError(
+            f"trigger='hl' needs the legs' highs and lows; the spread frame has no {missing}. "
+            "Rebuild it with scripts/features/spread.py."
+        )
+    filled = frame["tw_close_filled"].to_numpy(dtype=float)
+    native = np.isfinite(frame["tw_open"].to_numpy(dtype=float))  # fill_prices' rule
+
+    def tw_field(column: str) -> np.ndarray:
+        x = frame[column].to_numpy(dtype=float)
+        if not np.array_equal(np.isfinite(x), native):
+            raise RuntimeError(f"{column} must exist exactly where tw_open does")
+        return np.where(native, x, filled)
+
+    tw = np.column_stack([filled, tw_field("tw_open"), tw_field("tw_high"), tw_field("tw_low")])
+    os_ = np.column_stack(
+        [frame[c].to_numpy(dtype=float) for c in ("overseas_close", "overseas_open", "overseas_high", "overseas_low")]
+    )
+    if not np.isfinite(os_).all():
+        raise RuntimeError("the overseas leg's high/low has missing values")
+    fx_close = frame["fx_close"].to_numpy(dtype=float)
+    fx = np.column_stack([fx_close, frame["fx_open"].to_numpy(dtype=float), fx_close, fx_close])
+    fair = os_ * fx / spec.share_ratio
+    spread = (fair - tw) / (fair + tw) * 200
+    if np.abs(spread[:, 0] - frame["spread"].to_numpy(dtype=float)).max() > 1e-9:
+        raise RuntimeError("the C-C combination does not reproduce the frame's spread")
+    return {"tw": tw, "os": os_, "fx": fx, "spread": spread, "tw_native": native}
+
+
 def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
+    check_touch(params)
     index = pd.DatetimeIndex(frame["timestamp"])
     spread = frame["spread"].to_numpy(dtype=float)
     tw_close_filled = frame["tw_close_filled"].to_numpy(dtype=float)
@@ -684,7 +787,7 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
 
     valid = np.isfinite(z) & np.isfinite(gap_z) & (std > 0) & ~spans_hole
 
-    return {
+    out = {
         "index": index,
         "spread": spread,
         "mean": mean,
@@ -698,6 +801,18 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
         "disp_ref": disp_ref,
         "tick_size": tick_size,
     }
+    if params.trigger == "hl":
+        # The bar's own statistics, as for the close: a signal is decided once
+        # the bar has closed, which is when its high and low are known.
+        bar = spread_bar_legs(frame, spec)
+        rows = np.arange(n)
+        hi_src = bar["spread"].argmax(axis=1)
+        lo_src = bar["spread"].argmin(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out["z_short_hi"] = (bar["spread"][rows, hi_src] - mean) / std - gap_z
+            out["z_long_lo"] = (bar["spread"][rows, lo_src] - mean) / std + gap_z
+        out.update(bar=bar, hi_src=hi_src, lo_src=lo_src)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -854,6 +969,14 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
+    # Intrabar trigger: the short side is judged on the bar's high and the long
+    # side on its low, entries and exits alike -- exactly where the close-based
+    # engine reads z_short and z_long.
+    hl = params.trigger == "hl"
+    if hl:
+        z_short, z_long = sig["z_short_hi"], sig["z_long_lo"]
+    same_bar = params.same_bar_fill
+    ambiguous = 0
 
     # Session-specific and phase thresholds: the entry threshold is per bar;
     # the exit threshold is resolved once, at open, from the SIGNAL bar's
@@ -920,8 +1043,29 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         fxa["conversions"] += 1
         realized += twd - cost
 
+    def fill_at(i: int, want_high: bool) -> tuple[float, str, float, float]:
+        """(tw_price, tw_basis, overseas_price, fx_rate) of a signal fill at bar i.
+
+        ``want_high``: the fill sells the spread (short entry, long exit), so
+        an extreme fill takes the bar's highest combination, else its lowest.
+        """
+        if params.fill == "next_open":
+            return fill_prices(arrays, i)
+        if params.fill == "close":
+            native = np.isfinite(arrays["tw_open"][i])
+            return (
+                float(arrays["tw_close_filled"][i]),
+                "bar_close" if native else "close",
+                float(arrays["overseas_close"][i]),
+                float(arrays["fx_close"][i]),
+            )
+        bar = sig["bar"]
+        j = int(sig["hi_src"][i] if want_high else sig["lo_src"][i])
+        basis = COMBO_TW_BASIS[BAR_COMBOS[j]] if bar["tw_native"][i] else "close"
+        return float(bar["tw"][i, j]), basis, float(bar["os"][i, j]), float(bar["fx"][i, j])
+
     def open_position(i: int, side: int, signal_i: int) -> dict | None:
-        tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        tw_price, tw_basis, os_price, fx_rate = fill_at(i, want_high=side < 0)
         contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_price)))
         if contracts < 1:
             return None
@@ -980,7 +1124,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             os_price = float(arrays["overseas_close"][i])
             fx_rate = float(arrays["fx_close"][i])
         else:
-            tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+            tw_price, tw_basis, os_price, fx_rate = fill_at(i, want_high=pos["side"] > 0)
         costs = leg_costs(
             spec,
             tw_price=tw_price,
@@ -1075,6 +1219,20 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 pos["os_dir"] * pos["qty"] * pos["os_entry"] * (fx_rate - pos["fx_entry"])
             )
 
+    def book_entry(pos: dict | None) -> None:
+        """Entry costs hit the ledger at the entry fill; None is a size cancel."""
+        nonlocal realized, cancelled_size
+        if pos is None:
+            cancelled_size += 1
+        elif accounts:
+            # the overseas fee is paid from the USD account
+            c = pos["entry_costs"]
+            realized -= c["crossing"] + c["taifex_fee"] + c["taifex_tax"]
+            fxa["usd"] -= c["overseas_fee"] / pos["fx_entry"]
+            fxa["valued_in"] -= c["overseas_fee"]
+        else:
+            realized -= sum(pos["entry_costs"].values())
+
     for i in range(n):
         # 0. funding settled since the previous bar, on a position that was
         # already open across it. Strictly after the entry FILL bar (a
@@ -1132,25 +1290,28 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 cancelled_delay += 1
             elif entry_allowed[i]:
                 position = open_position(i, pending_entry["side"], pending_entry["signal_i"])
-                if position is None:
-                    cancelled_size += 1
-                elif accounts:
-                    # the overseas fee is paid from the USD account
-                    c = position["entry_costs"]
-                    realized -= c["crossing"] + c["taifex_fee"] + c["taifex_tax"]
-                    fxa["usd"] -= c["overseas_fee"] / position["fx_entry"]
-                    fxa["valued_in"] -= c["overseas_fee"]
-                else:
-                    # entry costs hit the ledger at the entry fill
-                    realized -= sum(position["entry_costs"].values())
+                book_entry(position)
                 pending_entry = None
 
-        # 3. signals at this bar's close
+        # 3. signals at this bar's close. A same-bar fill acts on them here,
+        # at this bar's close or extreme, instead of leaving them pending.
         if position is None and pending_entry is None and valid[i]:
-            if z_short[i] > entry_thr[i]:
-                pending_entry = {"side": -1, "signal_i": i}  # short the spread
-            elif z_long[i] < -entry_thr[i]:
-                pending_entry = {"side": 1, "signal_i": i}
+            fire_short = z_short[i] > entry_thr[i]
+            fire_long = z_long[i] < -entry_thr[i]
+            side = 0
+            if hl and fire_short and fire_long:
+                # only an intrabar trigger can see both thresholds in one bar,
+                # and it cannot say which came first: no entry
+                ambiguous += 1
+            elif fire_short:
+                side = -1  # short the spread
+            elif fire_long:
+                side = 1
+            if side and not same_bar:
+                pending_entry = {"side": side, "signal_i": i}
+            elif side and entry_allowed[i] and not force_close[i]:
+                position = open_position(i, side, i)
+                book_entry(position)
         elif (
             position is not None
             and pending_exit is None
@@ -1159,10 +1320,14 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         ):
             zs, zl = z_short[i], z_long[i]
             exit_thr = position["exit_z"]
-            if position["side"] < 0 and np.isfinite(zl) and zl < -exit_thr:
+            fire = (position["side"] < 0 and np.isfinite(zl) and zl < -exit_thr) or (
+                position["side"] > 0 and np.isfinite(zs) and zs > exit_thr
+            )
+            if fire and not same_bar:
                 pending_exit = {"signal_i": i}
-            elif position["side"] > 0 and np.isfinite(zs) and zs > exit_thr:
-                pending_exit = {"signal_i": i}
+            elif fire:
+                close_position(position, i, at_close=False, reason="signal", exit_signal_i=i)
+                position = None
 
         # 4. forced close at this bar's end
         if position is not None and force_close[i]:
@@ -1215,6 +1380,24 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         equity[i] = eq
 
     trades_df = pd.DataFrame(trades)
+    if hl and len(trades_df):
+        # Which leg combination made the touched extreme at each signal, and
+        # whether the close alone would have fired there too.
+        combos = np.array(BAR_COMBOS)
+        short = (trades_df["side"] == "short").to_numpy()
+        e = index.get_indexer(pd.DatetimeIndex(trades_df["entry_signal_ts"]))
+        trades_df["entry_signal_combo"] = np.where(short, combos[sig["hi_src"][e]], combos[sig["lo_src"][e]])
+        trades_df["entry_close_fired"] = np.where(
+            short, sig["z_short"][e] > entry_thr[e], sig["z_long"][e] < -entry_thr[e]
+        )
+        x = index.get_indexer(pd.DatetimeIndex(trades_df["exit_signal_ts"]))
+        has = x >= 0
+        xs = np.maximum(x, 0)
+        thr = trades_df["exit_z_used"].to_numpy(dtype=float)
+        combo_x = np.where(short, combos[sig["lo_src"][xs]], combos[sig["hi_src"][xs]])
+        fired_x = np.where(short, sig["z_long"][xs] < -thr, sig["z_short"][xs] > thr)
+        trades_df["exit_signal_combo"] = np.where(has, combo_x, "")
+        trades_df["exit_close_fired"] = np.where(has, np.where(fired_x, "yes", "no"), "")
     equity_df = pd.DataFrame({"timestamp": index, "equity": equity})
     summary = summarise(
         trades_df,
@@ -1227,6 +1410,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         cancelled_size,
         cancelled_exits,
     )
+    if params.touch_label():
+        summary["touch"] = {"trigger": params.trigger, "fill": params.fill, "ambiguous_bars": ambiguous}
     if accounts:
         fx_end = float(arrays["fx_close"][n - 1])
         revaluation = fxa["twd_out"] - fxa["valued_in"]
@@ -1418,9 +1603,14 @@ def audit_trades(
     trades: pd.DataFrame,
     *,
     displacement_scale: float = 1.0,
+    fill: str = "next_open",
 ) -> None:
     """Re-derive each trade's fills, costs and PnL from the input frame at the
     trade's own fill timestamps -- independently of the fields the run recorded.
+
+    ``fill`` is the run's Params.fill: where a signal filled. An extreme fill
+    is re-derived by rebuilding the fill bar's four leg combinations here,
+    from the frame's columns, not through spread_bar_legs.
 
     The previous system's validator re-derived fees from values the engine had
     recorded on the trade, so a run charging the wrong bar's displacement
@@ -1453,14 +1643,49 @@ def audit_trades(
         "fx_open": frame["fx_open"].to_numpy(dtype=float),
         "fx_close": frame["fx_close"].to_numpy(dtype=float),
     }
+    if fill not in FILLS:
+        raise ValueError(f"fill must be one of {FILLS}, got {fill!r}")
+
+    def signal_fill(i: int, sells_spread: bool) -> tuple[float, str, float, float]:
+        if fill == "next_open":
+            return fill_prices(arrays, i)
+        native = bool(np.isfinite(arrays["tw_open"][i]))
+        stale = float(arrays["tw_close_filled"][i])
+        if fill == "close":
+            return (
+                stale,
+                "bar_close" if native else "close",
+                float(arrays["overseas_close"][i]),
+                float(arrays["fx_close"][i]),
+            )
+        row = frame.iloc[i]
+        candidates = []  # (spread, tw basis, tw, overseas, fx), CC first so it wins a tie
+        for tw_col, os_col, fx_col, basis in (
+            ("tw_close_filled", "overseas_close", "fx_close", "bar_close"),
+            ("tw_open", "overseas_open", "fx_open", "open"),
+            ("tw_high", "overseas_high", "fx_close", "high"),
+            ("tw_low", "overseas_low", "fx_close", "low"),
+        ):
+            tw = float(row[tw_col]) if native else stale
+            os_price, fx_rate = float(row[os_col]), float(row[fx_col])
+            fair = os_price * fx_rate / spec.share_ratio
+            candidates.append(
+                ((fair - tw) / (fair + tw) * 200, basis if native else "close", tw, os_price, fx_rate)
+            )
+        pick = (max if sells_spread else min)(candidates, key=lambda c: c[0])
+        return pick[2], pick[1], pick[3], pick[4]
 
     for t, trade in trades.iterrows():
         entry_i = index.get_loc(trade["entry_ts"])
         exit_i = index.get_loc(trade["exit_ts"])
 
-        tw_entry, entry_basis, os_entry, fx_entry = fill_prices(arrays, entry_i)
+        tw_entry, entry_basis, os_entry, fx_entry = signal_fill(
+            entry_i, sells_spread=trade["side"] == "short"
+        )
         if trade["exit_reason"] == "signal":
-            tw_exit, exit_basis, os_exit, fx_exit = fill_prices(arrays, exit_i)
+            tw_exit, exit_basis, os_exit, fx_exit = signal_fill(
+                exit_i, sells_spread=trade["side"] == "long"
+            )
         else:
             tw_exit, exit_basis = float(arrays["tw_close_filled"][exit_i]), "close"
             os_exit = float(arrays["overseas_close"][exit_i])
@@ -2569,6 +2794,216 @@ def self_test() -> None:
         audit_trades(frame, spec, trades)
         audit_fx_ledger(acct, spec)
 
+    def with_hl(frame: pd.DataFrame, *, os_high=None, os_low=None, tw_high=None, tw_low=None) -> pd.DataFrame:
+        """Add the legs' highs and lows -- each bar's own open/close bracket
+        unless the frame already has them -- then the given {bar: price}
+        overrides. tw_* stay NaN where the futures leg did not trade, as
+        spread.py writes them."""
+        out = frame.copy()
+        native = out["tw_open"].notna()
+        for leg, close, hi, lo in (
+            ("tw", "tw_close_filled", tw_high, tw_low),
+            ("overseas", "overseas_close", os_high, os_low),
+        ):
+            if f"{leg}_high" not in out.columns:
+                out[f"{leg}_high"] = np.maximum(out[f"{leg}_open"], out[close])
+                out[f"{leg}_low"] = np.minimum(out[f"{leg}_open"], out[close])
+            for bar, price in (hi or {}).items():
+                out.loc[bar, f"{leg}_high"] = price
+            for bar, price in (lo or {}).items():
+                out.loc[bar, f"{leg}_low"] = price
+        out.loc[~native, ["tw_high", "tw_low"]] = np.nan
+        return out
+
+    def overseas_at(spread_value: float, tw: float = 100.0) -> float:
+        """The overseas price that puts the synthetic frame's spread at a value."""
+        return tw * (200 + spread_value) / (200 - spread_value)
+
+    def touch_tape() -> pd.DataFrame:
+        # Every close stays in the +/-0.1 band. Bar 30's overseas HIGH reaches
+        # spread 3.0 (short entry) and bar 40's overseas LOW reaches -3.0.
+        frame = _synthetic_frame(_base_spread(60), _minutes("2026-01-05 09:00", 60))
+        return with_hl(frame, os_high={30: overseas_at(3.0)}, os_low={40: overseas_at(-3.0)})
+
+    def touch(**kw) -> Params:
+        return Params(window=10, entry_z=2.0, exit_z=0.0, trigger="hl", **kw)
+
+    def test_hl_columns_ignored_by_default():
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        plain = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        hl_frame = with_hl(plain, os_high={20: overseas_at(5.0)})
+        a, b = run_backtest(plain, spec, params), run_backtest(hl_frame, spec, params)
+        explicit = run_backtest(hl_frame, spec, replace(params, trigger="close", fill="next_open"))
+        for other in (b, explicit):
+            pd.testing.assert_frame_equal(a["trades"], other["trades"])
+            pd.testing.assert_frame_equal(a["equity"], other["equity"])
+            # via JSON, where a NaN Sharpe equals itself
+            assert json.dumps(a["summary"], default=str) == json.dumps(other["summary"], default=str)
+        assert "touch" not in a["summary"] and "touch" not in a["summary"]["params"]
+
+    def test_spread_bar_inverted_and_stale():
+        # Bar 0: the futures range is wider than the overseas one, so H-H is
+        # BELOW L-L and the bar's high is L-L. Bar 1 has no futures print:
+        # every combination uses the forward-filled close.
+        spec = _synthetic_spec()
+        frame = _synthetic_frame(np.array([0.0, 0.0]), _minutes("2026-01-05 09:00", 2), tw_open_missing=frozenset({1}))
+        frame = with_hl(frame, tw_high={0: 101.0}, tw_low={0: 99.0}, os_high={1: overseas_at(1.0)})
+        bar = spread_bar_legs(frame, spec)
+        hh, ll = BAR_COMBOS.index("HH"), BAR_COMBOS.index("LL")
+        assert bar["spread"][0, hh] < bar["spread"][0, ll], "a wide futures bar inverts H-H and L-L"
+        assert bar["spread"][0].argmax() == ll and bar["spread"][0].argmin() == hh
+        assert np.all(bar["tw"][1] == 100.0), "a stale futures leg uses its filled close everywhere"
+        assert abs(bar["spread"][1, hh] - 1.0) < 1e-12
+        assert not bar["tw_native"][1] and bar["tw_native"][0]
+        try:
+            spread_bar_legs(frame.drop(columns=["overseas_low"]), spec)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("a frame without highs/lows must be refused")
+
+    def test_touch_fires_where_close_does_not():
+        spec = _synthetic_spec()
+        frame = touch_tape()
+        close_run = run_backtest(frame, spec, Params(window=10, entry_z=2.0, exit_z=0.0))
+        assert len(close_run["trades"]) == 0, "no close leaves the band"
+        trades = run_backtest(frame, spec, touch())["trades"]
+        assert len(trades) == 2
+        first, second = trades.iloc[0], trades.iloc[1]
+        assert first["side"] == "short" and first["entry_signal_ts"] == frame["timestamp"][30]
+        assert first["entry_ts"] == frame["timestamp"][31], "next_open fills the bar after the touch"
+        assert first["tw_entry_basis"] == "open"
+        assert first["entry_signal_combo"] == "HH" and not first["entry_close_fired"]
+        assert second["side"] == "long" and second["entry_signal_ts"] == frame["timestamp"][40]
+        assert second["entry_signal_combo"] == "LL"
+        audit_trades(frame, spec, trades)
+
+    def test_same_bar_fill_prices():
+        spec = _synthetic_spec()
+        frame = touch_tape()
+        ts = frame["timestamp"]
+        # close: the touch bar's own close legs, labelled bar_close
+        c = run_backtest(frame, spec, touch(fill="close"))["trades"]
+        assert c.iloc[0]["entry_ts"] == c.iloc[0]["entry_signal_ts"] == ts[30]
+        assert c.iloc[0]["os_entry"] == frame["overseas_close"][30]
+        assert c.iloc[0]["tw_entry"] == 100.0 and c.iloc[0]["tw_entry_basis"] == "bar_close"
+        assert c.iloc[0]["entry_delay_minutes"] == 0.0
+        audit_trades(frame, spec, c, fill="close")
+        # extreme: the touch bar's H-H legs; the exit at the next bar's low,
+        # which on this tape is its close (a tie goes to C-C)
+        x = run_backtest(frame, spec, touch(fill="extreme"))["trades"]
+        assert x.iloc[0]["entry_ts"] == ts[30]
+        assert x.iloc[0]["os_entry"] == overseas_at(3.0) and x.iloc[0]["tw_entry_basis"] == "high"
+        assert x.iloc[0]["exit_ts"] == x.iloc[0]["exit_signal_ts"] == ts[31]
+        assert x.iloc[0]["tw_exit_basis"] == "bar_close"
+        assert x.iloc[1]["os_entry"] == overseas_at(-3.0) and x.iloc[1]["tw_entry_basis"] == "low"
+        audit_trades(frame, spec, x, fill="extreme")
+        # the extreme beats the close by construction, on the same trades
+        assert (x["net_pnl"].to_numpy() > c["net_pnl"].to_numpy()).all()
+
+    def test_same_bar_no_exit_on_entry_bar():
+        # Bar 30's low also touches the short's exit level, but a same-bar
+        # entry cannot exit on its own bar: the order of high and low is unknown.
+        spec = _synthetic_spec()
+        frame = with_hl(touch_tape(), os_low={30: overseas_at(-0.1)})
+        for fill in ("close", "extreme"):
+            t = run_backtest(frame, spec, touch(fill=fill))["trades"]
+            assert t.iloc[0]["entry_ts"] == frame["timestamp"][30]
+            assert t.iloc[0]["exit_ts"] == frame["timestamp"][31], fill
+            # ...and the exit bar does not re-enter: the next trade is bar 40's
+            assert t.iloc[1]["entry_signal_ts"] == frame["timestamp"][40], fill
+            audit_trades(frame, spec, t, fill=fill)
+
+    def test_ambiguous_bar_skipped():
+        spec = _synthetic_spec()
+        frame = with_hl(touch_tape(), os_low={30: overseas_at(-3.0)})
+        result = run_backtest(frame, spec, touch())
+        assert result["summary"]["touch"]["ambiguous_bars"] == 1
+        assert result["trades"].iloc[0]["entry_signal_ts"] == frame["timestamp"][40]
+
+    def test_touch_modes_refused():
+        spec = _synthetic_spec()
+        frame = touch_tape()
+        for bad in (
+            Params(window=10, entry_z=2.0, exit_z=0.0, fill="extreme"),  # close has no extreme
+            Params(window=10, entry_z=2.0, exit_z=0.0, trigger="touch"),
+            Params(window=10, entry_z=2.0, exit_z=0.0, fill="limit"),
+        ):
+            try:
+                run_backtest(frame, spec, bad)
+            except ValueError:
+                continue
+            raise AssertionError(f"{bad.trigger}/{bad.fill} must be refused")
+        no_hl = frame.drop(columns=["tw_high", "tw_low", "overseas_high", "overseas_low"])
+        try:
+            run_backtest(no_hl, spec, touch())
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("trigger hl on a frame without highs/lows must be refused")
+
+    def test_close_trigger_close_fill():
+        # The zero-latency control: the close-based signal, filled at its own close.
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0, fill="close")
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        first = expected_first_signal(s, spec, params)
+        trades = run_backtest(frame, spec, params)["trades"]
+        assert len(trades) == 1
+        assert trades.iloc[0]["entry_ts"] == trades.iloc[0]["entry_signal_ts"] == frame["timestamp"][first]
+        assert trades.iloc[0]["os_entry"] == frame["overseas_close"][first]
+        audit_trades(frame, spec, trades, fill="close")
+
+    def test_same_bar_not_on_last_bar():
+        # A touch on the final bar, which force-closes, opens nothing.
+        spec = _synthetic_spec()
+        frame = with_hl(
+            _synthetic_frame(_base_spread(60), _minutes("2026-01-05 09:00", 60)),
+            os_high={59: overseas_at(3.0)},
+        )
+        for fill in ("close", "extreme"):
+            assert len(run_backtest(frame, spec, touch(fill=fill))["trades"]) == 0, fill
+
+    def test_audit_catches_wrong_fill():
+        spec = _synthetic_spec()
+        frame = touch_tape()
+        trades = run_backtest(frame, spec, touch(fill="extreme"))["trades"]
+        for wrong in ("close", "next_open"):
+            try:
+                audit_trades(frame, spec, trades, fill=wrong)
+            except RuntimeError:
+                continue
+            raise AssertionError(f"an extreme-fill run must not pass a {wrong} audit")
+        tampered = trades.copy()
+        tampered.loc[0, "os_entry"] += 0.01
+        try:
+            audit_trades(frame, spec, tampered, fill="extreme")
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("a tampered extreme fill must fail the audit")
+
+    def test_touch_on_taifex_grid_with_halt():
+        # The halt rule still governs a same-bar run: no entries in the
+        # close-only session, the forced close lands before the halt.
+        spec = _synthetic_spec(session_model="taifex_grid", weekend_force_close=True)
+        fri_day = _minutes("2026-01-09 08:45", 100)
+        fri_night = _minutes("2026-01-09 17:25", 100)
+        mon_day = _minutes("2026-01-12 08:45", 60)
+        stamps = fri_day.append([fri_night, mon_day])
+        frame = _synthetic_frame(_base_spread(len(stamps)), stamps)
+        frame = with_hl(frame, os_high={50: overseas_at(3.0), 150: overseas_at(3.0), 230: overseas_at(3.0)})
+        t = run_backtest(frame, spec, touch(fill="close"))["trades"]
+        assert list(t["entry_ts"]) == [stamps[50], stamps[230]], "the Friday-night touch is close-only"
+        audit_trades(frame, spec, t, fill="close")
+
     print("engine self-tests:")
     check("one trade at the expected bar", test_one_trade)
     check("displacement gates entry", test_displacement_gates_entry)
@@ -2604,6 +3039,17 @@ def self_test() -> None:
     check("fx accounts: a trade carries its USD leg's FX, by hand", test_fx_accounts_trade_carries_fx)
     check("fx accounts: the USD principal is marked and repatriated", test_fx_accounts_principal_marked)
     check("fx accounts: monthly sweep restores the principal, by hand", test_fx_accounts_monthly_sweep)
+    check("touch: high/low columns are ignored by the default path", test_hl_columns_ignored_by_default)
+    check("touch: the spread bar's high is the max over the leg combinations", test_spread_bar_inverted_and_stale)
+    check("touch: an intrabar high fires where the close does not", test_touch_fires_where_close_does_not)
+    check("touch: same-bar fills at the bar's close and its extreme", test_same_bar_fill_prices)
+    check("touch: no exit on the entry bar, no re-entry on the exit bar", test_same_bar_no_exit_on_entry_bar)
+    check("touch: a bar touching both thresholds takes no entry", test_ambiguous_bar_skipped)
+    check("touch: bad trigger/fill and missing columns are refused", test_touch_modes_refused)
+    check("touch: close trigger with close fill is zero latency", test_close_trigger_close_fill)
+    check("touch: the final bar opens nothing", test_same_bar_not_on_last_bar)
+    check("touch: the audit re-derives the fill mode", test_audit_catches_wrong_fill)
+    check("touch: the halt rule still governs same-bar fills", test_touch_on_taifex_grid_with_halt)
     if failures:
         raise SystemExit(f"{len(failures)} self-test(s) failed: {failures}")
     print("all self-tests passed")
@@ -2741,6 +3187,22 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=0.0,
         help="Cost of each conversion, bps of its TWD amount (accounts mode; default 0).",
     )
+    parser.add_argument(
+        "--trigger",
+        choices=list(TRIGGERS),
+        default="close",
+        help="'close' (default): signals on the bar's closing spread. 'hl': on the "
+        "spread bar's high/low, built leg by leg (O-O, H-H, L-L, C-C) -- an intrabar "
+        "touch fires. Needs a spread file with the legs' highs and lows.",
+    )
+    parser.add_argument(
+        "--fill",
+        choices=list(FILLS),
+        default="next_open",
+        help="Where a signal fills: 'next_open' (default), 'close' (the signal bar's "
+        "own close, zero latency) or 'extreme' (the signal bar's own high/low -- a "
+        "ceiling, not an executable price; needs --trigger hl).",
+    )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
 
@@ -2785,12 +3247,18 @@ def main(argv: list[str]) -> int:
         usd_capital_twd=args.usd_capital_twd,
         fx_sweep=args.fx_sweep,
         fx_cost_bps=args.fx_cost_bps,
+        trigger=args.trigger,
+        fill=args.fill,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
     result = run_backtest(frame, spec, params)
     audit_trades(
-        frame, spec, result["trades"], displacement_scale=params.displacement_scale
+        frame,
+        spec,
+        result["trades"],
+        displacement_scale=params.displacement_scale,
+        fill=params.fill,
     )
     print("independent trade audit passed")
     if params.fx_accounts:
@@ -2816,6 +3284,7 @@ def main(argv: list[str]) -> int:
             else ""
         )
         + params.fx_label()
+        + params.touch_label()
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)

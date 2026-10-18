@@ -135,6 +135,23 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         "overseas open/close equal the raw bars on every row",
     )
 
+    # The legs' highs and lows, which only the intrabar-touch trigger reads:
+    # the futures leg's exactly where it printed, the overseas leg's everywhere.
+    if {"tw_high", "tw_low", "overseas_high", "overseas_low"}.issubset(frame.columns):
+        ok = True
+        for column in ("high", "low"):
+            raw = tw_by_ts[column].reindex(index).to_numpy()
+            mine = frame[f"tw_{column}"].to_numpy()
+            ok &= bool(np.allclose(mine[native], raw[native]) and np.isnan(mine[~native]).all())
+        c.ok(ok, "tw_high / tw_low equal the raw TW bar on native minutes, NaN elsewhere")
+        c.ok(
+            bool(
+                np.allclose(frame["overseas_high"].to_numpy(), overseas["high"].reindex(index).to_numpy())
+                and np.allclose(frame["overseas_low"].to_numpy(), overseas["low"].reindex(index).to_numpy())
+            ),
+            "overseas high/low equal the raw bars on every row",
+        )
+
     # fair & spread arithmetic on every row
     fair = frame["overseas_close"].to_numpy() * frame["fx_close"].to_numpy() / spec.share_ratio
     tw_filled = frame["tw_close_filled"].to_numpy()
@@ -261,10 +278,17 @@ def validate_trade_invariants(
     index = pd.DatetimeIndex(frame["timestamp"])
     ts_ns = asi8_ns(index)
 
-    c.ok(
-        bool((trades["entry_ts"] > trades["entry_signal_ts"]).all()),
-        "every entry fills strictly after its signal bar",
-    )
+    if params.same_bar_fill:
+        # a same-bar fill is the signal bar's own close or extreme, by definition
+        c.ok(
+            bool((trades["entry_ts"] == trades["entry_signal_ts"]).all()),
+            f"every entry fills on its own signal bar (fill={params.fill})",
+        )
+    else:
+        c.ok(
+            bool((trades["entry_ts"] > trades["entry_signal_ts"]).all()),
+            "every entry fills strictly after its signal bar",
+        )
     delay_ns = (
         asi8_ns(pd.DatetimeIndex(trades["entry_ts"]))
         - asi8_ns(pd.DatetimeIndex(trades["entry_signal_ts"]))
@@ -274,10 +298,19 @@ def validate_trade_invariants(
         f"every entry fills within {spec.max_entry_delay_minutes:g} minutes of its signal",
     )
     signal_exits = trades[trades["exit_reason"] == "signal"]
-    c.ok(
-        bool((signal_exits["exit_ts"] > signal_exits["exit_signal_ts"]).all()),
-        "every signal exit fills strictly after its signal bar",
-    )
+    if params.same_bar_fill:
+        c.ok(
+            bool(
+                (signal_exits["exit_ts"] == signal_exits["exit_signal_ts"]).all()
+                and (trades["exit_ts"] > trades["entry_ts"]).all()
+            ),
+            "every signal exit fills on its own signal bar, never on the entry bar",
+        )
+    else:
+        c.ok(
+            bool((signal_exits["exit_ts"] > signal_exits["exit_signal_ts"]).all()),
+            "every signal exit fills strictly after its signal bar",
+        )
 
     if spec.weekend_force_close:
         halt_gap_ns = int(spec.halt_gap_hours * 3600 * 1e9)
@@ -327,6 +360,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--window", type=int, default=1170)
     parser.add_argument("--entry-z", type=float, default=2.0)
     parser.add_argument("--exit-z", type=float, default=0.25)
+    parser.add_argument("--trigger", choices=["close", "hl"], default="close")
+    parser.add_argument("--fill", choices=["next_open", "close", "extreme"], default="next_open")
     parser.add_argument("--spread-file", type=Path, default=None)
     return parser.parse_args(argv)
 
@@ -334,7 +369,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     spec = get_pair(args.pair)
-    params = Params(window=args.window, entry_z=args.entry_z, exit_z=args.exit_z)
+    params = Params(
+        window=args.window, entry_z=args.entry_z, exit_z=args.exit_z,
+        trigger=args.trigger, fill=args.fill,
+    )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
     c = Checker()

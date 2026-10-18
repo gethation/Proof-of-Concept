@@ -30,13 +30,18 @@ Two market structures decide what index the formula is evaluated on:
 Data contract (one row per minute, sorted, unique, tz-aware Taipei):
 
     timestamp, tw_close, tw_close_filled, tw_was_filled, tw_open,
-    overseas_open, overseas_close, fx_open, fx_close, fair, spread
+    overseas_open, overseas_close, fx_open, fx_close, fair, spread,
+    tw_high, tw_low, overseas_high, overseas_low
     [, tw_staleness_minutes, fx_staleness_minutes]        # us_rth only
 
 ``tw_open`` is the native futures bar's open where one exists and NaN where it
 does not: it is the honest next-bar-open fill price, and its absence must stay
 visible so the engine can label a close-basis fill instead of silently
-substituting one (the old engine's worst shipped bug). **No mask columns**:
+substituting one (the old engine's worst shipped bug). ``tw_high`` /
+``tw_low`` follow the same rule; ``overseas_high`` / ``overseas_low`` are the
+overseas bar's own. Nothing in the default engine reads the four: they exist
+for the intrabar-touch trigger (engine ``Params.trigger="hl"``), which builds
+the spread bar leg by leg -- O-O, H-H, L-L, C-C. **No mask columns**:
 session masks are derived by the engine from lib.pairs, deliberately -- the old
 file-carried masks are how a weekend rule wrong for one pair reached it.
 """
@@ -113,9 +118,25 @@ def check_output(frame: pd.DataFrame, ratio: float) -> None:
         raise RuntimeError("tw_was_filled must match missing tw_close rows")
 
     # tw_open exists exactly where a native bar printed, so it may never be
-    # present on a forward-filled row.
+    # present on a forward-filled row. tw_high / tw_low follow the same rule.
     if bool((frame["tw_open"].notna() & frame["tw_was_filled"]).any()):
         raise RuntimeError("tw_open present on a forward-filled row")
+    for column in ("tw_high", "tw_low"):
+        if not frame[column].notna().equals(frame["tw_open"].notna()):
+            raise RuntimeError(f"{column} must exist exactly where tw_open does")
+    # A bar's high and low must bracket its open and close, on both legs.
+    native = ~frame["tw_was_filled"].astype(bool)
+    for leg, rows in (("tw", native), ("overseas", slice(None))):
+        o, c = frame.loc[rows, f"{leg}_open"], frame.loc[rows, f"{leg}_close"]
+        h, lo = frame.loc[rows, f"{leg}_high"], frame.loc[rows, f"{leg}_low"]
+        if h.isna().any() or lo.isna().any():
+            raise RuntimeError(f"{leg} high/low missing on a row that has a bar")
+        bad = (h < np.maximum(o, c) - 1e-9) | (lo > np.minimum(o, c) + 1e-9)
+        if bool(bad.any()):
+            raise RuntimeError(
+                f"{leg} high/low do not bracket open/close on {int(bad.sum())} rows, "
+                f"first at {frame.loc[bad[bad].index[0], 'timestamp']}"
+            )
 
     # Recompute the formula on three rows and insist the file agrees.
     for position in sorted({0, len(frame) // 2, len(frame) - 1}):
@@ -208,11 +229,19 @@ def build_taifex_grid(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
 
     tw_close = pd.Series(tw_in["close"].to_numpy(), index=observed)
     tw_open = pd.Series(tw_in["open"].to_numpy(), index=observed)
+    tw_high = pd.Series(tw_in["high"].to_numpy(), index=observed)
+    tw_low = pd.Series(tw_in["low"].to_numpy(), index=observed)
     os_close = pd.Series(
         overseas["close"].to_numpy(), index=pd.DatetimeIndex(overseas["timestamp"])
     )
     os_open = pd.Series(
         overseas["open"].to_numpy(), index=pd.DatetimeIndex(overseas["timestamp"])
+    )
+    os_high = pd.Series(
+        overseas["high"].to_numpy(), index=pd.DatetimeIndex(overseas["timestamp"])
+    )
+    os_low = pd.Series(
+        overseas["low"].to_numpy(), index=pd.DatetimeIndex(overseas["timestamp"])
     )
     fx_close = pd.Series(fx["close"].to_numpy(), index=pd.DatetimeIndex(fx["timestamp"]))
     fx_open = pd.Series(fx["open"].to_numpy(), index=pd.DatetimeIndex(fx["timestamp"]))
@@ -245,6 +274,10 @@ def build_taifex_grid(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
             "fx_close": fx_close.reindex(index).to_numpy(),
             "fair": fair,
             "spread": spread,
+            "tw_high": tw_high.reindex(index).to_numpy(),
+            "tw_low": tw_low.reindex(index).to_numpy(),
+            "overseas_high": os_high.reindex(index).to_numpy(),
+            "overseas_low": os_low.reindex(index).to_numpy(),
         }
     )
 
@@ -329,6 +362,8 @@ def build_us_rth(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
     # forward-fill across no-trade minutes, staleness recorded.
     tw_closes = pd.Series(tw["close"].to_numpy(), index=pd.DatetimeIndex(tw["timestamp"]))
     tw_opens = pd.Series(tw["open"].to_numpy(), index=pd.DatetimeIndex(tw["timestamp"]))
+    tw_highs = pd.Series(tw["high"].to_numpy(), index=pd.DatetimeIndex(tw["timestamp"]))
+    tw_lows = pd.Series(tw["low"].to_numpy(), index=pd.DatetimeIndex(tw["timestamp"]))
     tw_exact = tw_closes.reindex(index)
     union = tw_closes.index.union(index)
     tw_filled = tw_closes.reindex(union).sort_index().ffill().reindex(index)
@@ -365,6 +400,10 @@ def build_us_rth(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
             "fx_staleness_minutes": fx_aligned["fx_close_staleness_minutes"].to_numpy(),
             "fair": fair,
             "spread": spread,
+            "tw_high": tw_highs.reindex(index).to_numpy(),
+            "tw_low": tw_lows.reindex(index).to_numpy(),
+            "overseas_high": us_kept["high"].to_numpy(),
+            "overseas_low": us_kept["low"].to_numpy(),
         }
     )
 
