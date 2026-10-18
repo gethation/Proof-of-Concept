@@ -63,7 +63,7 @@ class PairSpec:
     name: str
 
     # market structure
-    session_model: str  # "taifex_grid" | "us_rth"
+    session_model: str  # "taifex_grid" | "us_rth" | "us_rth_ovn"
     share_ratio: float
     multiplier: int  # shares per futures contract
     regimes: tuple[Regime, ...]  # ascending by effective date
@@ -91,13 +91,25 @@ class PairSpec:
     weekend_force_close: bool = False
     halt_gap_hours: float = 24.0  # inter-session gap that counts as a halt
     # Which sessions may OPEN a position: "all", "day" (TAIFEX day session
-    # only), or "night" (TAIFEX night session only). Only meaningful on the
-    # taifex_grid model -- the us_rth window has no overlap with either.
+    # only), or "night" (TAIFEX night session only) on the taifex_grid model;
+    # "all", "rth" or "ovn" on us_rth_ovn. The us_rth window has no overlap
+    # with either TAIFEX half, so it takes "all" only.
     entry_sessions: str = "all"
     # Which sessions may CLOSE a position: "all" (default -- exits fill at the
-    # first open bar), or "night". Restricting exits requires the same or a
-    # narrower entry restriction, or a position could open it cannot close.
+    # first open bar), or "night" (taifex_grid) / "rth" (us_rth_ovn).
+    # Restricting exits requires the same or a narrower entry restriction, or
+    # a position could open it cannot close.
     exit_sessions: str = "all"
+
+    # The overnight window (us_rth_ovn only). UMC's overnight session -- IBKR
+    # exchange OVERNIGHT, 20:00-03:50 New York -- is the only ADR price while
+    # TAIFEX's day session trades, so the us_rth_ovn model adds those minutes
+    # to the RTH ones. Its book is quoted, not measured once: the ADR half of
+    # the crossing cost on an overnight bar is that bar's own quoted
+    # half-spread (from ``overseas_ovn_bidask``), and the futures half is half
+    # a tick -- the same one-tick book the RTH displacement was measured on,
+    # on a session with ~7x the volume. None everywhere else.
+    overseas_ovn_bidask: Path | None = None
 
     # engine defaults
     max_entry_delay_minutes: float = 15.0
@@ -151,6 +163,37 @@ PAIRS: dict[str, PairSpec] = {
             "validated three independent ways against live fills to ~1%"
         ),
         weekend_force_close=False,
+    ),
+    # ccf_umc plus the overnight window: the same RTH minutes, and TAIFEX's
+    # day session (08:45-13:45) wherever UMC's overnight session is open
+    # beside it. Everything RTH is ccf_umc's verbatim -- same bars, same
+    # measured displacement -- so a difference between the two runs is the
+    # overnight window and nothing else.
+    "ccf_umc_ovn": PairSpec(
+        name="ccf_umc_ovn",
+        session_model="us_rth_ovn",
+        share_ratio=ADR_SHARE_RATIO,
+        multiplier=2000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.5,
+                displacement=0.2317,
+                displacement_ref_price=121.50,
+            ),
+        ),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.UMC_1M,
+        fx_mode="splice",
+        fx_bars=None,
+        funding_bars=None,
+        overseas_fee_model="ibkr_adr",
+        displacement_provenance=(
+            "RTH: ccf_umc's measured 0.2317 at 121.50. Overnight: half a CCF "
+            "tick plus each bar's quoted UMC half-spread on IBKR OVERNIGHT"
+        ),
+        weekend_force_close=False,
+        overseas_ovn_bidask=paths.UMC_OVN_BIDASK_1M,
     ),
     # TAIFEX QFF (TSMC stock futures, 100 shares) vs OKX TSM-USDT perpetual
     # (1 unit = 5 shares). Runs on the TAIFEX clock; the perp trades 24/7, so
