@@ -470,15 +470,78 @@ def backtests() -> None:
         print(cohorts.to_string())
 
 
+def posthoc() -> None:
+    """Two checks NOT in the plan, asked by what the backtests showed.
+
+    1. The window opening at 09:30: two thirds of H1's overnight exits fill in
+       08:45-09:30, where the quoted book is widest and the 1-minute
+       time-averaged quote is least trustworthy. Drop those rows and rerun.
+    2. Is B0p's gain the overnight information or just a shorter clock? The
+       mixed w1560 spans ~2.3 days; an RTH-only window of the same span is
+       ~890 bars. Sweep the RTH-only window around it.
+    """
+    frames = load_frames()
+    rth, both = frames["ccf_umc"], frames["ccf_umc_ovn"]
+    ts = pd.DatetimeIndex(both["timestamp"])
+    minute = np.asarray(ts.hour) * 60 + np.asarray(ts.minute)
+    trimmed = both[~(ovn_bars(ts) & (minute < 9 * 60 + 30))].reset_index(drop=True)
+    runs = {"B0": run_variant(rth, "ccf_umc", BASE)}
+    for w in (1560, 2730):
+        p = replace(BASE, window=w)
+        for label, frame in (("full", both), ("from0930", trimmed)):
+            for v, over in (
+                ("B0p", {"entry_sessions": "rth", "exit_sessions": "rth"}),
+                ("H1", {"entry_sessions": "rth"}),
+                ("H3", {}),
+            ):
+                runs[f"{v}_w{w}_{label}"] = run_variant(frame, "ccf_umc_ovn", p, **over)
+    for w in (780, 890, 1170, 1950):
+        runs[f"B0_rthframe_w{w}"] = run_variant(rth, "ccf_umc", replace(BASE, window=w))
+
+    dailies = {k: daily_equity(r["equity"]) for k, r in runs.items()}
+    common = pd.DatetimeIndex(sorted(set().union(*[set(d.index) for d in dailies.values()])))
+    dailies = {k: d.reindex(common).ffill().fillna(get_pair("ccf_umc").capital_twd) for k, d in dailies.items()}
+    blocks = pd.DataFrame({k: monthly_blocks(d) for k, d in dailies.items()})
+    month = common.strftime("%Y-%m")
+    rows = []
+    for k, r in runs.items():
+        t = r["trades"]
+        eq = r["equity"].set_index("timestamp")["equity"]
+        on_rth = eq[~ovn_bars(pd.DatetimeIndex(eq.index))]
+        rows.append(
+            {
+                "variant": k,
+                "trades": len(t),
+                "net": float(t["net_pnl"].sum()),
+                "sharpe_daily": daily_sharpe(dailies[k]),
+                "blocks_ahead_of_B0": int((blocks[k] > blocks["B0"]).sum()),
+                "lomo_wins_vs_B0": sum(
+                    daily_sharpe(dailies[k][month != m]) > daily_sharpe(dailies["B0"][month != m])
+                    for m in sorted(set(month))
+                ),
+                "max_dd_rth_bars": float(((on_rth - on_rth.cummax()) / on_rth.cummax()).min()),
+                "ovn_entries": int((t["entry_session"] == "ovn").sum()),
+                "ovn_exits": int((t["exit_session"] == "ovn").sum()) if "exit_session" in t else 0,
+                "median_ticks": float(t["ticks"].median()),
+            }
+        )
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / "posthoc.csv", index=False)
+    with pd.option_context("display.width", 250, "display.max_columns", 20):
+        print(table.to_string())
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("stage", choices=["feasibility", "backtests"])
+    parser.add_argument("stage", choices=["feasibility", "backtests", "posthoc"])
     args = parser.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     if args.stage == "feasibility":
         feasibility()
-    else:
+    elif args.stage == "backtests":
         backtests()
+    else:
+        posthoc()
     return 0
 
 
