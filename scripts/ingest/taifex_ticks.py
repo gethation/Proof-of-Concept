@@ -642,7 +642,12 @@ def main(argv: list[str]) -> int:
             normalize_time_sales(frame, path, link.source_trade_date, product)
         )
 
-    ticks = pd.concat(normalized_parts, ignore_index=True)
+    # A product listed partway through the window has empty frames for the
+    # days before it; concatenated with the rest, their object columns turn
+    # the timestamp column into object too, and every .dt call downstream
+    # fails. They carry no rows, so they are dropped.
+    nonempty = [part for part in normalized_parts if not part.empty]
+    ticks = pd.concat(nonempty, ignore_index=True) if nonempty else empty_ticks_frame()
     print(f"Loaded {len(ticks):,} normalized {product} tick/leg rows")
 
     if args.validate_daily:
