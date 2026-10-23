@@ -720,13 +720,188 @@ def robust() -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------
+# posthoc: not in the plan -- where a carried ozf_asx trade's money is made
+# --------------------------------------------------------------------------
+
+
+def gap_split(frame: pd.DataFrame, spec, trades: pd.DataFrame) -> pd.DataFrame:
+    """Per trade: the mark-to-market change across every gap it was held
+    through (a window's last bar close to the next window's first bar close),
+    the rest of its gross, and its costs. Marks on the notional book, as the
+    engine's equity is."""
+    ts = pd.DatetimeIndex(frame["timestamp"])
+    tw = frame["tw_close_filled"].to_numpy()
+    os_ = frame["overseas_close"].to_numpy()
+    fx = frame["fx_close"].to_numpy()
+    day = ts.normalize()
+    last = np.flatnonzero(np.r_[day[1:] != day[:-1], True])
+    rows = []
+    for _, t in trades.iterrows():
+        e, x = ts.get_loc(t["entry_ts"]), ts.get_loc(t["exit_ts"])
+        tw_dir, os_dir = (1, -1) if t["side"] == "short" else (-1, 1)
+
+        def mark(i: int) -> float:
+            return (
+                (tw[i] - t["tw_entry"]) * spec.multiplier * t["contracts"] * tw_dir
+                + os_dir * t["qty"] * (os_[i] * fx[i] - t["os_entry"] * t["fx_entry"])
+            )
+
+        gaps = [i for i in last if e <= i < x]
+        gap_pnl = sum(mark(i + 1) - mark(i) for i in gaps)
+        costs = t["gross_pnl"] - t["net_pnl"]
+        tw_leg = (t["tw_exit"] - t["tw_entry"]) * spec.multiplier * t["contracts"] * tw_dir
+        entry_minute = (t["entry_ts"] - t["entry_ts"].normalize()).total_seconds() / 60
+        rows.append(
+            {
+                "entry_ts": t["entry_ts"],
+                "exit_ts": t["exit_ts"],
+                "side": t["side"],
+                "entry_minute": entry_minute,
+                "entry_phase": "open45" if entry_minute < 9 * 60 + 30 else "later",
+                "gaps_held": len(gaps),
+                "tw_leg": tw_leg,
+                "adr_leg": t["gross_pnl"] - tw_leg,
+                "gross": t["gross_pnl"],
+                "gap_pnl": gap_pnl,
+                "window_pnl": t["gross_pnl"] - gap_pnl,
+                "costs": costs,
+                "net": t["net_pnl"],
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def posthoc() -> dict:
+    out = {}
+    name = "ozf_asx"
+    spec = get_pair(name)
+    frame = load_frame(name)
+    table = pd.read_csv(OUT / "grid.csv")
+    carry = table[(table["pair"] == name) & (~table["flat"])]
+    rows = []
+    monthly = []
+    for _, r in carry.iterrows():
+        p = Params(window=int(r["window"]), entry_z=float(r["entry_z"]), exit_z=float(r["exit_z"]))
+        res = run_backtest(frame, spec, p)
+        day_pnl = daily_pnl(res["equity"], spec.capital_twd)
+        month_pnl = day_pnl.groupby(day_pnl.index.strftime("%Y-%m")).sum()
+        monthly.append({"window": p.window, "entry_z": p.entry_z, "exit_z": p.exit_z, **month_pnl.round(0).to_dict()})
+        g = gap_split(frame, spec, res["trades"])
+        held = g[g["gaps_held"] > 0]
+        rows.append(
+            {
+                "window": p.window, "entry_z": p.entry_z, "exit_z": p.exit_z,
+                "n_trades": len(g), "carried": len(held),
+                "gross": g["gross"].sum(), "gap_pnl": g["gap_pnl"].sum(),
+                "window_pnl": g["window_pnl"].sum(), "costs": g["costs"].sum(), "net": g["net"].sum(),
+                "net_same_day_trades": g.loc[g["gaps_held"] == 0, "net"].sum(),
+                "net_carried_trades": held["net"].sum(),
+            }
+        )
+    split = pd.DataFrame(rows)
+    split.to_csv(OUT / "posthoc_gap_split.csv", index=False)
+    # month by month, every carry cell, and what the window's open looked like
+    monthly = pd.DataFrame(monthly)
+    monthly.to_csv(OUT / "posthoc_monthly_all_carry_cells.csv", index=False)
+    months = [c for c in monthly.columns if c.startswith("20")]
+    early = [m for m in months if "2026-03" <= m <= "2026-07"]
+    late = [m for m in months if m >= "2026-08"]
+    ts_ = pd.DatetimeIndex(frame["timestamp"])
+    k = frame.groupby(ts_.normalize()).cumcount().to_numpy()
+    dev = (frame["spread"] - frame["spread"].rolling(600).mean()).to_numpy()
+    half_pct = (frame["overseas_half_spread"] / frame["overseas_close"] * 100).to_numpy()
+    opening = pd.DataFrame({"m": ts_.strftime("%Y-%m"), "dev": np.abs(dev), "half": half_pct})[k < 15]
+    out["by_month"] = {
+        "median_cell_net_twd": monthly[months].median().round(0).to_dict(),
+        "cells_late_monthly_mean_below_early": int(
+            (monthly[late].sum(axis=1) / 2.5 < monthly[early].sum(axis=1) / len(early)).sum()
+        ),
+        "late_months_counted_as": 2.5,  # October's bars end on the 15th
+        "open15_abs_dev_w600_p90": opening.groupby("m")["dev"].quantile(0.9).round(2).to_dict(),
+        "open15_adr_half_pct_median": opening.groupby("m")["half"].median().round(2).to_dict(),
+    }
+    # the best carry cell, trade by trade
+    best = carry.sort_values("sharpe_daily", ascending=False).iloc[0]
+    p = Params(window=int(best["window"]), entry_z=float(best["entry_z"]), exit_z=float(best["exit_z"]))
+    trades = run_backtest(frame, spec, p)["trades"]
+    g = gap_split(frame, spec, trades)
+    g.to_csv(OUT / "posthoc_best_carry_trades.csv", index=False)
+    by_phase = g.groupby("entry_phase").agg(
+        n=("net", "size"), net=("net", "sum"), gross=("gross", "sum"), costs=("costs", "sum"),
+        tw_leg=("tw_leg", "sum"), adr_leg=("adr_leg", "sum"), gap_pnl=("gap_pnl", "sum"),
+        win=("net", lambda v: float((v > 0).mean())),
+    )
+    print(by_phase.round(0))
+    out["best_carry_cell"] = {
+        "cell": [p.window, p.entry_z, p.exit_z],
+        "by_entry_phase": by_phase.round(1).to_dict(orient="index"),
+        "entry_minute_counts": g["entry_minute"].map(lambda m: f"{int(m // 60):02d}:{int(m % 60):02d}").value_counts().head(8).to_dict(),
+        "tw_leg_total": float(g["tw_leg"].sum()),
+        "adr_leg_total": float(g["adr_leg"].sum()),
+        "gap_pnl_total": float(g["gap_pnl"].sum()),
+        "gross_total": float(g["gross"].sum()),
+        "costs_total": float(g["costs"].sum()),
+    }
+    # How fast the edge decays if the ADR entry fills k bars later than the
+    # engine's next-bar fill (same-day bars only; the futures fill and every
+    # cost unchanged): the ADR price moved against the trade in the meantime.
+    ts = pd.DatetimeIndex(frame["timestamp"])
+    day = ts.normalize()
+    mid = frame["overseas_close"].to_numpy()
+    fxc = frame["fx_close"].to_numpy()
+    lag_rows = []
+    for k in (1, 2, 5, 10, 30):
+        delta = []
+        for _, t in trades.iterrows():
+            i = ts.get_loc(t["entry_ts"])
+            j = min(i + k, len(ts) - 1)
+            if day[j] != day[i] or ts[j] >= t["exit_ts"]:
+                j = i  # no later bar in the same window before the exit: unchanged
+            os_dir = -1 if t["side"] == "short" else 1
+            # buying (selling) the ADR at a later mid: the change in the leg's PnL
+            delta.append(-os_dir * t["qty"] * (mid[j] * fxc[j] - mid[i] * fxc[i]))
+        delta = np.array(delta)
+        lag_rows.append({"lag_bars": k, "gross_change_twd": float(delta.sum()),
+                         "net_after": float(trades["net_pnl"].sum() + delta.sum()),
+                         "open45_change_twd": float(delta[(g["entry_phase"] == "open45").to_numpy()].sum())})
+    lag = pd.DataFrame(lag_rows)
+    print(lag.round(0).to_string(index=False))
+    out["best_carry_cell"]["adr_entry_lag"] = lag.round(1).to_dict(orient="records")
+    # H6 beyond the one cell the plan named: the open block on every carry cell
+    sweep = []
+    for _, r in carry.iterrows():
+        q = Params(window=int(r["window"]), entry_z=float(r["entry_z"]), exit_z=float(r["exit_z"]),
+                   open_minutes=45.0, open_entry_z=99.0)
+        s_ = run_backtest(frame, spec, q)["summary"]
+        sweep.append({"window": q.window, "entry_z": q.entry_z, "exit_z": q.exit_z,
+                      "net": r["net_pnl_twd"], "net_open45_blocked": s_.get("net_pnl_twd", 0.0),
+                      "n": r["n_trades"], "n_open45_blocked": s_["n_trades"]})
+    sweep = pd.DataFrame(sweep)
+    sweep.to_csv(OUT / "posthoc_open45_all_carry_cells.csv", index=False)
+    out["open45_block_all_carry_cells"] = {
+        "cells_net_falls": int((sweep["net_open45_blocked"] < sweep["net"]).sum()),
+        "cells": int(len(sweep)),
+        "net_kept_median": float((sweep["net_open45_blocked"] / sweep["net"]).median()),
+        "trades_kept_median": float((sweep["n_open45_blocked"] / sweep["n"]).median()),
+    }
+    out["gap_split_all_carry_cells"] = {
+        "gap_share_of_gross_median": float((split["gap_pnl"] / split["gross"]).median()),
+        "cells_where_window_pnl_net_of_costs_is_negative": int(((split["window_pnl"] - split["costs"]) < 0).sum()),
+        "cells": int(len(split)),
+    }
+    print(split.round(0).to_string(index=False))
+    write_json("posthoc.json", out)
+    return out
+
+
+# --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["tw_book", "feasibility", "grid", "robust"])
+    parser.add_argument("step", choices=["tw_book", "feasibility", "grid", "robust", "posthoc"])
     parser.add_argument("--pairs", default=None, help="feasibility only: a comma list, printed not written")
     args = parser.parse_args(argv)
     if args.step == "feasibility" and args.pairs:
