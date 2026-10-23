@@ -182,6 +182,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         raise ValueError(
             "scaled.py books FX on notional only; account-level FX lives in engine.py"
         )
+    if params.session_flat:
+        raise ValueError("scaled.py has no session_flat; it lives in engine.py")
     sig = compute_signals(frame, spec, params)
     index = sig["index"]
     n = len(frame)

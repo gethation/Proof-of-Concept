@@ -43,6 +43,18 @@ UMC_1M = NYSE / "umc_1m.csv"
 IBKR_OVERNIGHT = BARS / "ibkr_overnight"
 UMC_OVN_TRADES_1M = IBKR_OVERNIGHT / "umc_trades_1m.csv"
 UMC_OVN_BIDASK_1M = IBKR_OVERNIGHT / "umc_bidask_1m.csv"
+# Three more TAIFEX stock futures with an ADR on that venue. The futures trade
+# a day session only, so the overnight window is their only pairing.
+OZF1_1M = TAIFEX / "ozf1_1m.csv"  # ASE Technology (3711), 2,000 shares
+VPF1_1M = TAIFEX / "vpf1_1m.csv"  # ASE Technology mini, 100 shares
+DLF1_1M = TAIFEX / "dlf1_1m.csv"  # Chunghwa Telecom (2412), 2,000 shares
+QUF1_1M = TAIFEX / "quf1_1m.csv"  # ChipMOS (8150), 2,000 shares
+
+
+def ibkr_overnight(symbol: str, what: str) -> Path:
+    """An ADR's IBKR OVERNIGHT series, what = 'trades' or 'bidask'
+    (scripts/ingest/ibkr_overnight.py)."""
+    return IBKR_OVERNIGHT / f"{symbol.lower()}_{what}_1m.csv"
 OKX_TSMUSDTP_1M = OKX / "tsmusdtp_1m.csv"
 BINANCE_TSMUSDTP_1M = BINANCE / "tsmusdtp_1m.csv"
 OKX_TSMUSDTP_FUNDING = FUNDING / "okx_tsmusdtp.csv"

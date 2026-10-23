@@ -198,6 +198,71 @@ def _ccf_tier(
     return PriceTier(floor, tick, displacement, ref_price)
 
 
+# TAIFEX single stock futures tick by price, the underlying's TWSE schedule:
+# (floor, tick). Checked on OZF's bars: 99.7% of prints in 100-500 sit on the
+# 0.5 grid and 51% on the 1.0 grid, 99.9% of prints above 500 on the 1.0 grid.
+TAIFEX_STOCK_TICKS = (
+    (0.0, 0.01),
+    (10.0, 0.05),
+    (50.0, 0.1),
+    (100.0, 0.5),
+    (500.0, 1.0),
+    (1000.0, 5.0),
+)
+
+
+def _half_tick_tiers() -> tuple[PriceTier, ...]:
+    """The tick schedule with each tier's book set to the futures half-tick
+    alone (ref price 1.0, so the resolved width is half a tick over the bar's
+    price). On us_ovn every bar's width is resolved as that half-tick plus the
+    bar's own quoted ADR half-spread, so this is the futures share of it."""
+    return tuple(PriceTier(floor, tick, 100.0 * tick / 2, 1.0) for floor, tick in TAIFEX_STOCK_TICKS)
+
+
+def _ovn_pair(
+    name: str,
+    *,
+    multiplier: int,
+    share_ratio: float,
+    tw_bars: Path,
+    symbol: str,
+    taifex_fee_twd: float = 88.0,
+) -> PairSpec:
+    """A TAIFEX stock future against its ADR on IBKR OVERNIGHT, window only.
+
+    These futures trade no night session, so the overnight window -- TAIFEX's
+    day session while the ADR's overnight venue is open -- is the only time
+    both legs trade. The ADR price is the quote mid and every fill pays half
+    the bar's quoted ADR spread plus half the futures tick at the bar's
+    price. The ADR trades through the futures' daily halt (US RTH), so a
+    position carried to the next window is an unhedged ADR leg for those
+    hours; the engine's session_flat is the version that never carries it.
+    """
+    return PairSpec(
+        name=name,
+        session_model="us_ovn",
+        share_ratio=share_ratio,
+        multiplier=multiplier,
+        # one date regime, required beside a price schedule; the tiers decide
+        regimes=(Regime("2000-01-01", 0.5, 25.0, 1.0),),
+        price_tiers=_half_tick_tiers(),
+        tw_bars=tw_bars,
+        overseas_bars=paths.ibkr_overnight(symbol, "trades"),
+        fx_mode="splice",
+        fx_bars=None,
+        funding_bars=None,  # an ADR pays no funding
+        overseas_fee_model="ibkr_adr",
+        displacement_provenance=(
+            f"per bar: half the TAIFEX tick at the bar's price plus {symbol}'s "
+            "quoted half-spread on IBKR OVERNIGHT (time-averaged 1m BID_ASK); "
+            "the futures book is assumed one tick wide, not measured"
+        ),
+        taifex_fee_twd=taifex_fee_twd,
+        weekend_force_close=False,
+        overseas_ovn_bidask=paths.ibkr_overnight(symbol, "bidask"),
+    )
+
+
 PAIRS: dict[str, PairSpec] = {
     # TAIFEX CCF (UMC stock futures, 2,000 shares) vs NYSE:UMC ADR (1 ADR = 5
     # shares). Tradable only inside NYSE RTH, both legs halt together at the
@@ -394,6 +459,24 @@ PAIRS: dict[str, PairSpec] = {
             "same numbers against OKX, where they are inherited and thin"
         ),
         weekend_force_close=True,
+    ),
+    # Three TAIFEX stock futures with no night session, against their ADRs'
+    # overnight quotes (study adr-overnight). ADS ratios from the depositary
+    # terms, checked against the data: ASX 1 ADS = 2 shares of 3711, CHT 1 =
+    # 10 of 2412, IMOS 1 = 20 of 8150.
+    "ozf_asx": _ovn_pair(
+        "ozf_asx", multiplier=2000, share_ratio=2.0, tw_bars=paths.OZF1_1M, symbol="ASX"
+    ),
+    # ASE's mini future (100 shares) against the same ADR quotes: the same
+    # spread series at a twentieth of the contract.
+    "vpf_asx": _ovn_pair(
+        "vpf_asx", multiplier=100, share_ratio=2.0, tw_bars=paths.VPF1_1M, symbol="ASX"
+    ),
+    "dlf_cht": _ovn_pair(
+        "dlf_cht", multiplier=2000, share_ratio=10.0, tw_bars=paths.DLF1_1M, symbol="CHT"
+    ),
+    "quf_imos": _ovn_pair(
+        "quf_imos", multiplier=2000, share_ratio=20.0, tw_bars=paths.QUF1_1M, symbol="IMOS"
     ),
 }
 

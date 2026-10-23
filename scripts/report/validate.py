@@ -42,6 +42,7 @@ from backtest.engine import (  # noqa: E402
     DAY_START_MINUTE,
     NIGHT_END_MINUTE,
     NIGHT_START_MINUTE,
+    OVN_MODELS,
     Params,
     asi8_ns,
     load_spread_frame,
@@ -128,7 +129,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
     # us_rth_ovn: the overnight rows' ADR price is the quote mid, checked
     # against the raw BID_ASK bars below; every other row is an RTH bar.
     ovn = (
-        ovn_bars(index) if spec.session_model == "us_rth_ovn" else np.zeros(len(index), dtype=bool)
+        ovn_bars(index) if spec.session_model in OVN_MODELS else np.zeros(len(index), dtype=bool)
     )
     os_close = overseas["close"].reindex(index[~ovn])
     os_open = overseas["open"].reindex(index[~ovn])
@@ -140,7 +141,9 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         ),
         "overseas open/close equal the raw bars on every RTH row",
     )
-    if spec.session_model == "us_rth_ovn":
+    if spec.session_model == "us_ovn":
+        c.ok(bool(ovn.all()), "every us_ovn row sits on the TAIFEX day clock (the window alone)")
+    if spec.session_model in OVN_MODELS:
         quotes = pd.read_csv(spec.overseas_ovn_bidask)
         quotes["timestamp"] = pd.to_datetime(
             quotes["timestamp"], utc=True, format="mixed"
@@ -167,7 +170,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         et_minute = np.asarray(et.hour) * 60 + np.asarray(et.minute)
         c.ok(
             bool(((et_minute >= 20 * 60) | (et_minute < 3 * 60 + 50)).all()),
-            "every overnight row sits inside UMC's overnight session (20:00-03:50 New York)",
+            "every overnight row sits inside the ADR's overnight session (20:00-03:50 New York)",
         )
         native_day = (
             tw.assign(day=lambda d: d["timestamp"].dt.normalize())
@@ -177,7 +180,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         first_native = native_day.reindex(index[ovn].normalize()).to_numpy()
         c.ok(
             bool((index[ovn].to_numpy() >= first_native).all()),
-            "no overnight row precedes that day session's first native CCF bar",
+            "no overnight row precedes that day session's first native futures bar",
         )
 
     # fair & spread arithmetic on every row
