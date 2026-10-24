@@ -118,3 +118,79 @@ days) can carry A without raising the requirement, which needs a rule for
 which strategy waits when both want the same money; and whether a parameter
 choice inside each strategy (a shorter hold frees capital sooner) earns more
 per million than the configurations as they stand.
+
+## Round 1 -- what came back (`round1.csv`, commit d8ef484)
+
+H1 holds (UMC beats ASX at every level), H2 holds (fill UMC first), H3 half
+(one pool beats two halves everywhere, but saves 24-29% of capital, not
+5-15%), H4 holds (past UMC's cap ASX is next; above 5.4M nothing more is
+used), H5 partly (on full-sample rates ASX comes first at 1M and reaches its
+cap at 5M, 2-3M stay mixed), H6 holds (margin stress moves a contract or
+two). Best at August-October rates: 1M 3U 37.6k a month; 2M 7U+1A 113k;
+3M 12U+1A 176k; 5M 15U+3A 265k; 5.4M+ 15U+4A 291k. Combined daily Sharpe
+6.3-6.8, drawdown 3-6%.
+
+**What round 1 got wrong.** Its requirement credits realised profit toward
+later needs and prices each contract at the sample's own prices (CCF 49 in
+January, 137.5 at the end; OZF 294 then, 673 now). For someone starting now,
+neither holds. Measured before round 2 (the worst over each trade of margin
+plus each leg's loss, as a share of that trade's entry notional, times the
+last price's notional): U 1.072 x 275,000 = **295k a contract** (round 1:
+258k); A 1.025 x 1,346,000 = **1.38M a contract** (round 1: 872k). The
+median trade's worst is 0.67 / 0.65 of notional, the 90th percentile 0.80 /
+0.73. August-October net per trade per contract: U 1,649, A 4,582.
+
+## Round 2 -- capital as it is today, and two ways to use it better
+
+**The capital model changes for every round-2 scheme**: at each bar a
+position needs its need fraction (margin plus each leg's loss, over its entry
+notional) times one contract's notional at the last price, with no credit
+for profit made earlier. A sizing's requirement is the worst of the joint
+need over the sample.
+
+- **F3 one pool, optimised, forward capital** -- round 1's S3 under this
+  model; the benchmark for the rest.
+- **D1 dynamic, first come** -- no fixed counts. Each trade, as it opens,
+  takes as many contracts as the free capital allows, up to its strategy's
+  cap, reserving per contract its strategy's worst observed need fraction
+  times today's notional (U 295k, A 1.38M). Free capital is C less the open
+  trades' reservations; an exit releases its reservation. A trade that gets
+  no contract is skipped. Built from each strategy's own trade list, so a
+  skipped trade is simply absent (the engine, flat, might have entered again
+  later; the list cannot say).
+- **D2 dynamic, lighter reservation** -- D1 with the 90th-percentile need
+  fraction as the reservation (U 0.80, A 0.73 of notional). More contracts,
+  and the actual need can then exceed C; every bar where it does is counted.
+- **V ASX in mini contracts** -- F3 with ASX in units of one VPF (100
+  shares, a twentieth of OZF), priced off OZF's trades at a twentieth, plus
+  VPF's own fees: 88 TWD a contract a side, so 167 TWD more a VPF round trip
+  than a twentieth of OZF's (3,344 per OZF-equivalent). VPF's own prints
+  cover 50 days only; its book is taken as OZF's.
+
+Same capital levels, same caps (U 15, A 4 OZF-equivalents), August-October
+expectation, and every scheme reports expected profit a month, full-sample
+net, drawdown, Sharpe, requirement, contracts, and for D1/D2 the skipped
+trades and bars over C.
+
+### Hypotheses
+
+**H7 -- today's capital makes ASX dearer, not UMC.** The per-contract
+requirement rises 14% for U and 58% for A; F3 holds no more A than round 1's
+S3 at any C, and at least one fewer at some C. *Falsified* if F3 holds more
+A anywhere, or the same A everywhere.
+
+**H8 -- dynamic sizing uses the idle capital.** U is flat on 36% of days and
+A on 63%, so first-come sizing puts capital to work that fixed counts leave
+idle. *Predicts* D1's expected profit at least 10% above F3's at 2M and 3M.
+*Falsified* if D1 is at or below F3 at both.
+
+**H9 -- the lighter reservation is a risk choice, not a free gain.** D2
+earns more than D1, and its actual need exceeds C on at least one bar at
+every level where it holds more contracts than D1. *Falsified* if D2 gains
+without ever exceeding C (then the worst-case reservation was simply too
+cautious).
+
+**H10 -- mini contracts are not worth their fees.** V's expected profit is
+within 5% of F3's at every C: a VPF round trip pays 167 TWD of extra fees
+against ~229 TWD of edge (a twentieth of OZF's 4,582). *Falsified* if V
+gains 5% or more anywhere.
