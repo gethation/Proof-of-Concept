@@ -247,3 +247,16 @@ stays positive; R's total stays positive in every stress. *Falsified* if ASX
 x2 still contributes, UMC x1.5 does not, or any stress turns R negative.
 
 After round 3 the study stops (the agreed maximum).
+
+## Round 3 -- what came back (`round3.csv`, `round3_stress.csv`)
+
+H11 holds: R beats round 2's fixed optimum by 11.1 / 5.5 / 5.5 / 3.7 / 1.9 /
+0 / 0% (0.5M to 20M) and is never behind V. H12 holds: the rule run on 31
+July ranks UMC first and earns 2.5-16% more than R in August-October, but
+at 1, 2, 3 and 5M its counts needed more than the capital at
+August-October prices -- the extra profit is the leverage July's lower
+prices allowed. H13 half falsified: ASX's book doubled still leaves it a
+positive, smaller contribution (24.5k a month at 10M against 102.6k); UMC at
+1.5x stays positive; no stress turns the total negative. The study stops
+here (three rounds, as agreed); the write-up is
+[`adr_umc_portfolio.md`](adr_umc_portfolio.md) and its zh-TW twin.

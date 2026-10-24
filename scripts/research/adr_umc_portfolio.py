@@ -33,7 +33,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -109,7 +109,7 @@ def strategy_path(key: str, margin: dict = MARGIN) -> Path1:
     frame = load_spread_frame(paths.feature(name, "spread_1m"), spec)
     res = run_backtest(frame, spec, params)
     trades = res["trades"].copy()
-    audit_trades(frame, spec, trades)
+    audit_trades(frame, spec, trades, displacement_scale=params.displacement_scale)
     ts = pd.DatetimeIndex(frame["timestamp"])
     n = len(ts)
     tw = frame["tw_close_filled"].to_numpy(dtype=float)
@@ -681,13 +681,163 @@ def round2() -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------
+# round 3: the combined rule, chosen in July, and under stress
+# --------------------------------------------------------------------------
+
+STRESS = {
+    "ASX book x1.5": {"A": 1.5},
+    "ASX book x2": {"A": 2.0},
+    "UMC book x1.5": {"U": 1.5},
+    "both x1.5": {"U": 1.5, "A": 1.5},
+}
+JULY_CUT = pd.Timestamp("2026-08-01", tz=TAIPEI_TZ)
+JULY_FROM = pd.Timestamp("2026-05-01", tz=TAIPEI_TZ)
+
+
+def scaled_strategy(key: str, scale: float) -> str:
+    """Register a strategy whose book is rescaled, and return its key."""
+    name, params = STRATEGIES[key]
+    new = f"{key}_x{scale:g}"
+    STRATEGIES[new] = (name, replace(params, displacement_scale=scale))
+    return new
+
+
+def recommend(books: dict, capital: float, caps: dict, rate: dict, union: pd.DatetimeIndex) -> dict:
+    """UMC, whole OZF, then VPF minis: for each OZF count, the few largest UMC
+    counts that fit and the most minis that fit with both."""
+    best, score = {"U": 0, "A": 0, "V": 0}, -np.inf
+
+    def req(k: dict) -> float:
+        return forward_requirement(books, k, union)
+
+    for ka in range(0, caps["A"] + 1):
+        if ka and req({"U": 0, "A": ka, "V": 0}) > capital:
+            break
+        ku_max = 0
+        for kk in range(1, caps["U"] + 1):
+            if req({"U": kk, "A": ka, "V": 0}) <= capital:
+                ku_max = kk
+            else:
+                break
+        for ku in range(ku_max, max(-1, ku_max - 4), -1):
+            lo, hi = 0, (caps["A"] - ka) * VPF_PER_OZF
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if req({"U": ku, "A": ka, "V": mid}) <= capital:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            s = ku * rate["U"] + ka * rate["A"] + lo * rate["V"]
+            if s > score:
+                best, score = {"U": ku, "A": ka, "V": lo}, s
+    return best
+
+
+def rate_between(b: Book, union: pd.DatetimeIndex, start: pd.Timestamp, end: pd.Timestamp) -> float:
+    e, _ = sized_paths(b, np.ones(len(b.net_pc)))
+    e = pad(b.ts, e, union)
+    before = e[union < start]
+    s0 = float(before[-1]) if len(before) else 0.0
+    s1 = float(e[union < end][-1])
+    months = (end - start).total_seconds() / 86400 / 30.4375
+    return (s1 - s0) / months
+
+
+def actual_need_book(p: Path1, b: Book, per: float = 1.0) -> Book:
+    """b, with each bar's need being the contract's actual need at that bar's
+    prices (margin + legs' losses, no profit credit), divided by `per`."""
+    return Book(b.key, b.ts, b.owner, p.need_ex_realised / per, b.open_net, b.net_pc,
+                b.entry_i, b.exit_i, b.entry_ts, b.exit_ts, 1.0)
+
+
+def july_books(p: Path1, b: Book) -> Book:
+    """b as of 31 July: notional at the last July price."""
+    name, _ = STRATEGIES[p.key]
+    spec = get_pair(name)
+    frame = load_spread_frame(paths.feature(name, "spread_1m"), spec)
+    tw = pd.Series(frame["tw_close_filled"].to_numpy(dtype=float), index=pd.DatetimeIndex(frame["timestamp"]))
+    px = float(tw[tw.index < JULY_CUT].iloc[-1])
+    return Book(b.key, b.ts, b.owner, b.need_frac, b.open_net, b.net_pc, b.entry_i, b.exit_i,
+                b.entry_ts, b.exit_ts, px * spec.multiplier)
+
+
+def three_books(bu: Book, ba: Book) -> dict:
+    return {"U": bu, "A": ba, "V": as_mini(ba)}
+
+
+def round3() -> pd.DataFrame:
+    pu, pa = strategy_path("U"), strategy_path("A")
+    bu, ba = book_of(pu), book_of(pa)
+    union = bu.ts.union(ba.ts)
+    caps = {"U": ccf_cap_strict(pu), "A": capacity(pa, (EXPECT_START, EXPECT_END))}
+    books = three_books(bu, ba)
+    rate = {"U": per_contract_rate_book(bu, union), "A": per_contract_rate_book(ba, union),
+            "V": per_contract_rate_book(books["V"], union)}
+    # July's view: May-July rates, trades closed before August, July-end prices
+    bu_j, ba_j = july_books(pu, bu), july_books(pa, ba)
+    books_j = three_books(bu_j, ba_j)
+    union_j = union[union < JULY_CUT]
+    rate_j = {k: rate_between(books_j[k], union, JULY_FROM, JULY_CUT) for k in ("U", "A", "V")}
+    # capital actually needed at each bar's own prices
+    books_actual = {"U": actual_need_book(pu, bu), "A": actual_need_book(pa, ba),
+                    "V": actual_need_book(pa, as_mini(ba), per=VPF_PER_OZF)}
+    union_late = union[(union >= EXPECT_START) & (union <= EXPECT_END)]
+    r2 = pd.read_csv(OUT / "round2.csv")
+    rows = []
+    for c in CAPITALS:
+        k = recommend(books, c, caps, rate, union)
+        st = evaluate(books, fixed_sizes(books, k), c, union)
+        ref = r2[r2["capital"] == c].set_index("scheme")["net_expect_per_month"]
+        rows.append({"capital": c, "scheme": "R recommended", **{f"k_{s}": k[s] for s in k}, **st,
+                     "vs_F3": st["net_expect_per_month"] / ref["F3 one pool, optimised"] - 1,
+                     "vs_V": st["net_expect_per_month"] / ref["V one pool, ASX in minis"] - 1})
+        kj = recommend(books_j, c, caps, rate_j, union_j)
+        sj = evaluate(books, fixed_sizes(books, kj), c, union)
+        need_late = evaluate(books_actual, fixed_sizes(books_actual, kj), 0.0, union_late)["peak_need"]
+        rows.append({"capital": c, "scheme": "W chosen on 31 July", **{f"k_{s}": kj[s] for s in kj}, **sj,
+                     "vs_R": sj["net_expect_per_month"] / st["net_expect_per_month"] - 1 if st["net_expect_per_month"] else np.nan,
+                     "aug_oct_actual_need": need_late, "aug_oct_need_over_capital": need_late > c,
+                     "july_rate_U": rate_j["U"], "july_rate_A": rate_j["A"]})
+        print(f"{c / 1e6:g}M: R {k} {st['net_expect_per_month']:,.0f}/month; W {kj} {sj['net_expect_per_month']:,.0f}/month, "
+              f"needs {need_late:,.0f} in Aug-Oct", flush=True)
+    table = pd.DataFrame(rows)
+    # stress: R's counts held, books rescaled
+    srows = []
+    rec = table[table["scheme"] == "R recommended"].set_index("capital")
+    for label, scale in STRESS.items():
+        ku_key = scaled_strategy("U", scale["U"]) if "U" in scale else "U"
+        ka_key = scaled_strategy("A", scale["A"]) if "A" in scale else "A"
+        bu_s = book_of(strategy_path(ku_key)) if ku_key != "U" else bu
+        ba_s = book_of(strategy_path(ka_key)) if ka_key != "A" else ba
+        bks = three_books(bu_s, ba_s)
+        for c in CAPITALS:
+            k = {s: int(rec.loc[c, f"k_{s}"]) for s in ("U", "A", "V")}
+            parts = {}
+            for s in ("U", "A", "V"):
+                only = {x: (k[x] if x == s else 0) for x in k}
+                parts[s] = evaluate(bks, fixed_sizes(bks, only), c, union)["net_expect_per_month"]
+            tot = evaluate(bks, fixed_sizes(bks, k), c, union)
+            srows.append({"stress": label, "capital": c, **{f"k_{s}": k[s] for s in k},
+                          "net_expect_per_month": tot["net_expect_per_month"], "net_full": tot["net_full"],
+                          "umc_part": parts["U"], "asx_part": parts["A"] + parts["V"]})
+    stress = pd.DataFrame(srows)
+    OUT.mkdir(parents=True, exist_ok=True)
+    table.to_csv(OUT / "round3.csv", index=False)
+    stress.to_csv(OUT / "round3_stress.csv", index=False)
+    write_json("round3_facts.json", {"caps": caps, "rate_aug_oct": rate, "rate_may_jul": rate_j,
+                                      "notional_july": {"U": bu_j.notional_now, "A": ba_j.notional_now}})
+    print(f"wrote {OUT / 'round3.csv'} and round3_stress.csv")
+    return table
+
+
+# --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["phase0", "round1", "round2"])
+    parser.add_argument("step", choices=["phase0", "round1", "round2", "round3"])
     args = parser.parse_args(argv)
     globals()[args.step]()
     return 0
