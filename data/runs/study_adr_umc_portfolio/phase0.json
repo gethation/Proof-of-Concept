@@ -1,0 +1,103 @@
+{
+  "margin": {
+    "tw": 0.135,
+    "adr": 0.5
+  },
+  "expectation_window": [
+    "2026-08-01 00:00:00+08:00",
+    "2026-10-15 23:59:00+08:00"
+  ],
+  "U": {
+    "pair": "ccf_umc",
+    "trades": 53,
+    "contracts_median_at_1M_leg": 4.0,
+    "net_per_contract_full": 120036.86982789468,
+    "net_per_contract_expect_per_month": 12529.702100031465,
+    "trades_expect": 19,
+    "net_per_contract_by_month": {
+      "2026-01": 625.0,
+      "2026-02": -1444.0,
+      "2026-03": 140.0,
+      "2026-04": 6420.0,
+      "2026-05": 17428.0,
+      "2026-06": 39713.0,
+      "2026-07": 25831.0,
+      "2026-08": 22155.0,
+      "2026-09": 9447.0,
+      "2026-10": -279.0
+    },
+    "required_capital_one_contract": 257813.5266876471,
+    "need_median_in_position": 153833.26810753878,
+    "share_of_bars_in_position": 0.4918142819622377,
+    "capacity_contracts_full": 388,
+    "capacity_contracts_expect": 337,
+    "expect_profit_per_month_per_million_required": 48599.863091015286,
+    "sample_months": 9.239539128450831,
+    "full_profit_per_month_per_million_required": 50391.658618442656
+  },
+  "A": {
+    "pair": "ozf_asx",
+    "trades": 48,
+    "contracts_median_at_1M_leg": 1.0,
+    "net_per_contract_full": 528000.1467794141,
+    "net_per_contract_expect_per_month": 25658.283957357828,
+    "trades_expect": 14,
+    "net_per_contract_by_month": {
+      "2026-01": 8159.0,
+      "2026-03": 53313.0,
+      "2026-04": 98850.0,
+      "2026-05": 122880.0,
+      "2026-06": 75583.0,
+      "2026-07": 105069.0,
+      "2026-08": 24476.0,
+      "2026-09": 14979.0,
+      "2026-10": 24690.0
+    },
+    "required_capital_one_contract": 872240.9058525602,
+    "need_median_in_position": 777352.4545025643,
+    "share_of_bars_in_position": 0.19177206863500534,
+    "capacity_contracts_full": 4,
+    "capacity_contracts_expect": 4,
+    "expect_profit_per_month_per_million_required": 29416.510719912272,
+    "sample_months": 9.402783481633584,
+    "full_profit_per_month_per_million_required": 64378.54505197614
+  },
+  "U_live": {
+    "pair": "ccf_umc",
+    "trades": 51,
+    "contracts_median_at_1M_leg": 4.0,
+    "net_per_contract_full": 83822.11917591553,
+    "net_per_contract_expect_per_month": 9328.603374597562,
+    "trades_expect": 20,
+    "net_per_contract_by_month": {
+      "2026-01": 1147.0,
+      "2026-02": -1177.0,
+      "2026-03": 632.0,
+      "2026-04": 3581.0,
+      "2026-05": 16641.0,
+      "2026-06": 11900.0,
+      "2026-07": 27777.0,
+      "2026-08": 15774.0,
+      "2026-09": 10169.0,
+      "2026-10": -2622.0
+    },
+    "required_capital_one_contract": 272619.7212213124,
+    "need_median_in_position": 148359.16541445372,
+    "share_of_bars_in_position": 0.4763475063472145,
+    "capacity_contracts_full": 380,
+    "capacity_contracts_expect": 336,
+    "expect_profit_per_month_per_million_required": 34218.37324462896,
+    "sample_months": 9.239539128450831,
+    "full_profit_per_month_per_million_required": 33277.52803943509
+  },
+  "overlap": {
+    "days_U_held": 117,
+    "days_A_held": 68,
+    "days_both_held": 44,
+    "days": 184,
+    "daily_pnl_corr_full": 0.010192506683841425,
+    "daily_pnl_corr_expect": -0.009001490842767355,
+    "required_one_each_joint": 1000546.4449788696,
+    "required_one_each_separate": 1130054.4325402072
+  }
+}

@@ -1,0 +1,120 @@
+# ccf_umc and ozf_asx on one pool of capital: rounds, written before each runs
+
+Branch `adr-umc-portfolio`, cut from `adr-overnight` (64baaee). Script
+`scripts/research/adr_umc_portfolio.py`; outputs
+`data/runs/study_adr_umc_portfolio/`. Bars to 2026-10-15.
+
+## What the user asked (2026-10-24), and how it was narrowed with them
+
+Research a strategy that runs the ASX pair and the UMC pair at the same time,
+to make the most money. Agreed before any run:
+
+- **Scope:** the two existing strategies, each on its own signals, sharing one
+  pool of capital. No new trading windows, no cross-pair signals, no spread
+  between the two premiums.
+- **Objective:** the most net profit at a fixed capital, drawn as a frontier
+  over capital levels.
+- **ASX's fills:** as backtested, but the expectation is August-October (the
+  edge shrank there). UMC is judged on the same months, and both are also
+  shown on the full sample.
+- **Process:** up to three rounds, run back to back; each round's schemes and
+  hypotheses are written here and committed before it runs.
+
+The strategies: **U** = `ccf_umc_best` (w1560, e1.5/x0.5, NYSE RTH), the
+tracked configuration; **A** = ozf_asx's best carry cell (w600, e2.5/x0,
+overnight window), from study `adr-overnight`. Project Lux's live ccf_umc
+parameters (w2500, e1.0/x0.25) are a sensitivity, **U_live**.
+
+## How capital is counted
+
+One unit is one futures contract and the ADRs that hedge it (U: 1 CCF + ~400
+UMC; A: 1 OZF + ~1,000 ASX), priced bar by bar from each pair's frame. The
+futures sit at a TAIFEX broker and the ADRs at IBKR, so each leg's loss is
+funded in its own account. At every bar a position needs both legs' initial
+margin (TAIFEX stock futures 13.5%, IBKR ADR 50% Reg T -- assumptions) plus
+each leg's own unrealised loss, less realised profit to date. A sizing's
+required capital is the worst of that over the whole sample, both
+strategies' needs added at the same bar. Money moves between accounts only
+while flat.
+
+## Phase 0 (`phase0.json`)
+
+| | U (ccf_umc_best) | A (ozf_asx) | U_live |
+|---|---|---|---|
+| trades | 53 | 48 | 51 |
+| net per contract, full sample | 120,037 | 528,000 | 83,822 |
+| net per contract per month, Aug-Oct | 12,530 (19 trades) | 25,658 (14) | 9,329 (20) |
+| required capital, one contract | 257,814 | 872,241 | 272,620 |
+| Aug-Oct net a month per 1M of required capital | **48,600** | 29,417 | 34,218 |
+| full-sample net a month per 1M of required capital | 50,392 | 64,379 | 33,278 |
+
+The two strategies' daily PnL is uncorrelated (0.01 full sample, -0.01
+August-October). U held a position on 117 of 184 days, A on 68, both on 44.
+One contract of each needs 1.00M from one pool against 1.13M in two.
+
+Capacity, the most contracts before a fill takes too much of its market:
+A, a median fill at most 10% of ASX's printed volume in that day's window --
+**4 OZF contracts** (4,000 ADRs against a median 44k). U, a median fill at
+most 25% of CCF's volume in the five minutes around it -- **15 contracts**
+(median 63.5 contracts in those five minutes in August-October, 122 over the
+sample; 18.5 in the fill minute itself). The looser rule used for A (10% of
+the session's volume) would allow 337 CCF contracts; it is a sensitivity, not
+a market-impact estimate.
+
+## Round 1 -- five ways to split the capital
+
+At C = 0.5, 1, 2, 3, 5, 10 and 20 million TWD:
+
+- **S0a UMC only** -- the most U contracts the capital and U's cap allow.
+- **S0b ASX only** -- the same for A.
+- **S1 two halves** -- C/2 each, each sized on its own requirement and cap.
+- **S2 one pool, equal capital** -- contract counts in the ratio 1/required
+  per contract, scaled up until the joint requirement reaches C; a capped
+  strategy stops and the other keeps scaling.
+- **S3 one pool, optimised** -- every integer pair (k_U, k_A) within the caps
+  whose joint requirement fits C; the one with the most August-October
+  profit a month (ties: most full-sample net).
+
+Every allocation is reported with its expected profit a month
+(August-October), full-sample net, maximum drawdown as a share of C, daily
+Sharpe over the sample and over August-October, required capital and the
+contract counts. The same five are rerun under four sensitivities: the
+full-sample expectation instead of August-October, TAIFEX margin at 20.25%
+(its third tier), U's loose session cap, and U_live in place of U.
+
+### Hypotheses
+
+**H1 -- UMC is the better use of capital.** S0a's expected profit is at
+least S0b's at every capital level (48.6k vs 29.4k a month per million; A's
+first contract needs 0.87M, so at 0.5M A cannot trade at all). *Falsified*
+at any level where S0b is ahead.
+
+**H2 -- the optimum fills UMC first.** At every C, S3's k_U is U's affordable
+maximum or U's cap (within one contract, for integer leftovers), and k_A
+takes what is left. *Falsified* if S3 holds A contracts while k_U is two or
+more below both its affordable maximum and its cap.
+
+**H3 -- one pool beats two halves by the overlap.** S2 and S3 are at least
+S1 at every C, and at S1's own contract counts the joint requirement is 5-15%
+below the two halves' (phase 0: 11.5% for one each). *Falsified* if S1 is
+ahead of S2 at more than one capital level, or the saving is outside 5-15%.
+
+**H4 -- past UMC's cap, ASX is the next money.** Once C exceeds what 15 U
+contracts need, S3 adds A and beats S0a; past the cost of 15 U plus 4 A, no
+scheme can use more capital. *Falsified* if S3 does not add A above U's cap.
+
+**H5 -- on the full-sample expectation the order flips.** With each
+strategy's full-sample monthly rate, A earns more per million of required
+capital (64k vs 50k) and S3 fills A first, to its cap of 4. *Falsified* if
+U still comes first.
+
+**H6 -- margin is not what decides it.** With TAIFEX margin at 20.25%, S3's
+ordering and the ranking of the five schemes are unchanged at every C.
+*Falsified* if either moves.
+
+What round 1 cannot answer, and what a later round may take up depending on
+its results: whether capital U leaves idle while flat (it is flat on 36% of
+days) can carry A without raising the requirement, which needs a rule for
+which strategy waits when both want the same money; and whether a parameter
+choice inside each strategy (a shorter hold frees capital sooner) earns more
+per million than the configurations as they stand.
