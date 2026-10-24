@@ -194,3 +194,56 @@ cautious).
 within 5% of F3's at every C: a VPF round trip pays 167 TWD of extra fees
 against ~229 TWD of edge (a twentieth of OZF's 4,582). *Falsified* if V
 gains 5% or more anywhere.
+
+## Round 2 -- what came back (`round2.csv`, commit 53ba703)
+
+A bug came first, found in round 2's own output: carrying a closed trade's
+need from its exit bar through the other strategy's session. Fixed in both
+rounds' code; round 1 re-run with no row changed. Then: H7 holds (today's
+capital makes ASX dearer: F3 holds 0 A at 2M and 1 at 5M; profit tops out at
+291k a month only from 8.1M). H8 falsified: first-come sizing adds ~6% at
+2-3M, not 10%, and loses at 5M, where ASX takes capital UMC uses better. H9
+holds: the 90th-percentile reservation's large gain (+60% at 2M) comes with
+the need exceeding capital on 1-7 days. H10 falsified: mini contracts add
+5-11% at 2M and below by using leftover capital, and lose at 5M+ to fees.
+
+## Round 3 -- the combined rule, judged out of sample and under stress
+
+Measured before round 3: at 31 July, the trailing three months (May-July)
+gave U 27,657 a month per contract and A 101,177, against a requirement at
+July prices of 264,868 and 1,164,467 -- 104k vs 87k a month per million,
+so the same order as now. Both then fell: August-October is 12,530 and
+25,658.
+
+- **R recommended** -- one pool, forward capital: UMC first up to its cap,
+  then whole OZF contracts, then VPF minis for what is left (ASX in all at
+  most 4 OZF-equivalents). The search tries each OZF count, the few largest
+  UMC counts that fit with it, and the most minis that fit with both.
+- **W chosen in July** -- R's rule run on 31 July's information only:
+  May-July rates and the requirement from trades closed before August at
+  July-end prices. Its counts are then scored on August-October: profit,
+  and whether the capital they actually needed at August-October prices
+  (margin plus each leg's loss, no profit credit) stayed under C.
+- **S stress** -- R's counts held fixed, the book rescaled
+  (`displacement_scale`): ASX x1.5, ASX x2, UMC x1.5, both x1.5. Scored on
+  August-October.
+
+### Hypotheses
+
+**H11 -- the combined rule is the best of round 2's.** R is at least F3 and
+V at every C; it beats F3 by 5% or more at C <= 2M (minis use the leftover)
+and by under 3% at C >= 5M. *Falsified* if R trails either anywhere, or the
+gains fall outside those bands.
+
+**H12 -- the decision would have been made the same way in July.** W ranks
+UMC first and earns at least 80% of R's August-October profit at every C >=
+1M. But both strategies' prices rose after July, so at some C W's counts
+need more than C at August-October prices. *Falsified* if W earns under 80%
+anywhere at C >= 1M, or never exceeds C.
+
+**H13 -- ASX's share depends on its book; UMC's does not.** With ASX's book
+doubled, ASX's August-October contribution is <= 0; with UMC's at 1.5x, UMC's
+stays positive; R's total stays positive in every stress. *Falsified* if ASX
+x2 still contributes, UMC x1.5 does not, or any stress turns R negative.
+
+After round 3 the study stops (the agreed maximum).
