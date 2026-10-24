@@ -177,10 +177,20 @@ def on_union(paths_: list[Path1]) -> tuple[pd.DatetimeIndex, dict]:
         idx = p.ts.get_indexer(union, method="pad")
         valid = idx >= 0
         safe = np.where(valid, idx, 0)
+        # Between a strategy's own bars a position is held only if it was
+        # still open after the last one: its exit bar closes it, and carrying
+        # that bar's need through the other strategy's session would charge
+        # capital for a position that no longer exists.
+        exit_bar = np.zeros(len(p.ts), dtype=bool)
+        exit_bar[p.ts.get_indexer(pd.DatetimeIndex(p.trades["exit_ts"]))] = True
+        open_after = p.in_pos & ~exit_bar
+        exact = valid & (p.ts[safe] == union)
+        held = np.where(exact, p.in_pos[safe], open_after[safe])
+        need = np.where(held, p.need_ex_realised[safe], 0.0)
         out[p.key] = {
-            "need_net": np.where(valid, p.need_ex_realised[safe] - p.realised[safe], 0.0),
+            "need_net": np.where(valid, need - p.realised[safe], 0.0),
             "equity": np.where(valid, p.equity[safe], 0.0),
-            "in_pos": np.where(valid, p.in_pos[safe], False),
+            "in_pos": np.where(valid, held, False),
         }
     return union, out
 
@@ -423,13 +433,261 @@ def round1() -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------
+# round 2: capital as it is today; dynamic sizing; ASX in mini contracts
+# --------------------------------------------------------------------------
+
+VPF_PER_OZF = 20  # 100-share mini against the 2,000-share contract
+VPF_EXTRA_FEE_ROUND_TRIP = 2 * 88.0 * (1 - 1 / VPF_PER_OZF)  # per VPF, beyond a twentieth of OZF's
+
+
+@dataclass
+class Book:
+    """One strategy per contract, bar by bar, with the trade owning each bar."""
+
+    key: str
+    ts: pd.DatetimeIndex
+    owner: np.ndarray  # trade index holding the bar, -1 when flat
+    need_frac: np.ndarray  # margin + legs' losses over the owning trade's entry notional
+    open_net: np.ndarray  # per contract, entry costs paid, 0 on the exit bar
+    net_pc: np.ndarray  # per trade
+    entry_i: np.ndarray
+    exit_i: np.ndarray
+    entry_ts: pd.DatetimeIndex
+    exit_ts: pd.DatetimeIndex
+    notional_now: float
+
+
+def book_of(p: Path1, margin: dict = MARGIN) -> Book:
+    name, _ = STRATEGIES[p.key]
+    spec = get_pair(name)
+    frame = load_spread_frame(paths.feature(name, "spread_1m"), spec)
+    tw = frame["tw_close_filled"].to_numpy(dtype=float)
+    n = len(p.ts)
+    owner = np.full(n, -1)
+    frac = np.zeros(n)
+    open_net = p.equity - p.realised  # open MTM per contract (0 when flat and on exit bars)
+    e_i, x_i = [], []
+    for j, t in p.trades.iterrows():
+        e, x = p.ts.get_loc(t["entry_ts"]), p.ts.get_loc(t["exit_ts"])
+        owner[e:x + 1] = j
+        frac[e:x + 1] = p.need_ex_realised[e:x + 1] / (t["tw_entry"] * spec.multiplier)
+        e_i.append(e)
+        x_i.append(x)
+    return Book(
+        p.key, p.ts, owner, frac, open_net, p.trades["net_pc"].to_numpy(dtype=float),
+        np.array(e_i), np.array(x_i), pd.DatetimeIndex(p.trades["entry_ts"]),
+        pd.DatetimeIndex(p.trades["exit_ts"]), float(tw[-1] * spec.multiplier),
+    )
+
+
+def as_mini(b: Book) -> Book:
+    """ASX in VPF units: a twentieth of OZF's trade, plus VPF's extra fee
+    (half charged at entry, half at exit)."""
+    extra = VPF_EXTRA_FEE_ROUND_TRIP
+    open_net = np.where(b.owner >= 0, b.open_net / VPF_PER_OZF - extra / 2, 0.0)
+    exit_bar = np.zeros(len(b.ts), dtype=bool)
+    exit_bar[b.exit_i] = True
+    open_net[exit_bar] = 0.0
+    return Book(
+        b.key, b.ts, b.owner, b.need_frac, open_net, b.net_pc / VPF_PER_OZF - extra,
+        b.entry_i, b.exit_i, b.entry_ts, b.exit_ts, b.notional_now / VPF_PER_OZF,
+    )
+
+
+def sized_paths(b: Book, sizes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(equity, forward need) on the book's bars for per-trade contract counts."""
+    n_bar = np.where(b.owner >= 0, sizes[np.maximum(b.owner, 0)], 0.0)
+    realised_step = np.zeros(len(b.ts))
+    np.add.at(realised_step, b.exit_i, sizes * b.net_pc)
+    equity = np.cumsum(realised_step) + n_bar * b.open_net
+    need = n_bar * b.need_frac * b.notional_now
+    return equity, need
+
+
+def pad(ts_from: pd.DatetimeIndex, values: np.ndarray, union: pd.DatetimeIndex, flat_value: float = 0.0) -> np.ndarray:
+    idx = ts_from.get_indexer(union, method="pad")
+    return np.where(idx >= 0, values[np.maximum(idx, 0)], flat_value)
+
+
+def evaluate(books: dict, sizes: dict, capital: float, union: pd.DatetimeIndex) -> dict:
+    eq = np.zeros(len(union))
+    need = np.zeros(len(union))
+    for k, b in books.items():
+        e, nd = sized_paths(b, sizes[k])
+        eq += pad(b.ts, e, union)
+        # held on the book's own bars as the owner says; between them only if
+        # still open after the last one (an exit bar closes the position)
+        idx = b.ts.get_indexer(union, method="pad")
+        valid = idx >= 0
+        safe = np.maximum(idx, 0)
+        exit_bar = np.zeros(len(b.ts), dtype=bool)
+        exit_bar[b.exit_i] = True
+        open_after = (b.owner >= 0) & ~exit_bar
+        exact = valid & (b.ts[safe] == union)
+        held = valid & np.where(exact, b.owner[safe] >= 0, open_after[safe])
+        need += np.where(held, nd[safe], 0.0)
+    keys = day_key(union)
+    level = pd.Series(capital + eq, index=keys).groupby(level=0).last()
+    r = level.pct_change().replace([np.inf, -np.inf], np.nan).dropna() if capital > 0 else pd.Series(dtype=float)
+    sharpe = float(r.mean() / r.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR)) if len(r) > 2 and r.std(ddof=1) > 0 else float("nan")
+    lev = capital + eq
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dd = float(np.nanmin(lev / np.maximum.accumulate(np.maximum(lev, capital)) - 1)) if capital > 0 else float("nan")
+    before = eq[union < EXPECT_START]
+    start = float(before[-1]) if len(before) else 0.0
+    end = float(eq[union <= EXPECT_END][-1])
+    over = need > capital + 1e-6
+    return {
+        "net_expect_per_month": (end - start) / EXPECT_MONTHS,
+        "net_full": float(eq[-1]),
+        "max_drawdown": dd,
+        "sharpe_full": sharpe,
+        "peak_need": float(need.max()),
+        "bars_over_capital": int(over.sum()),
+        "days_over_capital": int(pd.Series(over, index=keys).groupby(level=0).any().sum()),
+    }
+
+
+def fixed_sizes(books: dict, k: dict) -> dict:
+    return {key: np.full(len(b.net_pc), float(k[key])) for key, b in books.items()}
+
+
+def forward_requirement(books: dict, k: dict, union: pd.DatetimeIndex) -> float:
+    return evaluate(books, fixed_sizes(books, k), 0.0, union)["peak_need"]
+
+
+def static_optimum(books: dict, capital: float, caps: dict, rate: dict, union: pd.DatetimeIndex) -> dict:
+    """F3: for every A count, the most U that fits the forward requirement."""
+    best, score = {"U": 0, "A": 0}, -np.inf
+    for ka in range(0, caps["A"] + 1):
+        if ka and forward_requirement(books, {"U": 0, "A": ka}, union) > capital:
+            break
+        ku = 0
+        for kk in range(1, caps["U"] + 1):
+            if forward_requirement(books, {"U": kk, "A": ka}, union) <= capital:
+                ku = kk
+            else:
+                break
+        s = ku * rate["U"] + ka * rate["A"]
+        if s > score:
+            best, score = {"U": ku, "A": ka}, s
+    return best
+
+
+def dynamic_sizes(books: dict, capital: float, caps: dict, reserve: dict) -> tuple[dict, dict]:
+    """First come: each trade takes what the free capital allows, up to its
+    cap, reserving `reserve[key]` per contract until it exits."""
+    events = []
+    for key, b in books.items():
+        for j in range(len(b.net_pc)):
+            events.append((b.entry_ts[j], 1, key, j))
+            events.append((b.exit_ts[j], 0, key, j))
+    events.sort(key=lambda e: (e[0], e[1]))  # exits before entries at the same minute
+    sizes = {key: np.zeros(len(b.net_pc)) for key, b in books.items()}
+    held: dict = {}
+    free = capital
+    skipped = {key: 0 for key in books}
+    for _, kind, key, j in events:
+        if kind == 0:
+            free += held.pop((key, j), 0.0)
+            continue
+        n = min(caps[key], int(np.floor(free / reserve[key])))
+        if n <= 0:
+            skipped[key] += 1
+            continue
+        sizes[key][j] = n
+        held[(key, j)] = n * reserve[key]
+        free -= n * reserve[key]
+    return sizes, skipped
+
+
+def per_contract_rate_book(b: Book, union: pd.DatetimeIndex) -> float:
+    e, _ = sized_paths(b, np.ones(len(b.net_pc)))
+    e = pad(b.ts, e, union)
+    before = e[union < EXPECT_START]
+    start = float(before[-1]) if len(before) else 0.0
+    return (float(e[union <= EXPECT_END][-1]) - start) / EXPECT_MONTHS
+
+
+def round2() -> pd.DataFrame:
+    pu, pa = strategy_path("U"), strategy_path("A")
+    bu, ba = book_of(pu), book_of(pa)
+    bmini = as_mini(ba)
+    union = bu.ts.union(ba.ts)
+    caps = {"U": ccf_cap_strict(pu), "A": capacity(pa, (EXPECT_START, EXPECT_END))}
+    books = {"U": bu, "A": ba}
+    mini = {"U": bu, "A": bmini}
+    caps_mini = {"U": caps["U"], "A": caps["A"] * VPF_PER_OZF}
+    rate = {"U": per_contract_rate_book(bu, union), "A": per_contract_rate_book(ba, union)}
+    rate_mini = {"U": rate["U"], "A": per_contract_rate_book(bmini, union)}
+
+    def worst(b: Book, q: float | None) -> float:
+        per_trade = np.array([b.need_frac[b.entry_i[j]:b.exit_i[j] + 1].max() for j in range(len(b.net_pc))])
+        f = per_trade.max() if q is None else float(np.quantile(per_trade, q))
+        return f * b.notional_now
+
+    res_max = {"U": worst(bu, None), "A": worst(ba, None)}
+    res_p90 = {"U": worst(bu, 0.9), "A": worst(ba, 0.9)}
+    facts = {
+        "caps": caps, "rate_per_contract_month": rate, "rate_mini_per_unit_month": rate_mini["A"],
+        "reserve_worst": res_max, "reserve_p90": res_p90,
+        "forward_requirement_one_contract": {
+            "U": forward_requirement(books, {"U": 1, "A": 0}, union),
+            "A": forward_requirement(books, {"U": 0, "A": 1}, union),
+        },
+        "notional_now": {"U": bu.notional_now, "A": ba.notional_now},
+    }
+    print(json.dumps(facts, indent=1, default=float))
+    rows = []
+    for c in CAPITALS:
+        k0 = {"U": 0, "A": 0}
+        ku = 0
+        for kk in range(1, caps["U"] + 1):
+            if forward_requirement(books, {"U": kk, "A": 0}, union) <= c:
+                ku = kk
+            else:
+                break
+        cand = {
+            "F0 UMC only": (books, fixed_sizes(books, {"U": ku, "A": 0}), {"U": ku, "A": 0}, None),
+        }
+        k3 = static_optimum(books, c, caps, rate, union)
+        cand["F3 one pool, optimised"] = (books, fixed_sizes(books, k3), k3, None)
+        s1, sk1 = dynamic_sizes(books, c, caps, res_max)
+        cand["D1 dynamic, worst-case reservation"] = (books, s1, None, sk1)
+        s2, sk2 = dynamic_sizes(books, c, caps, res_p90)
+        cand["D2 dynamic, p90 reservation"] = (books, s2, None, sk2)
+        kv = static_optimum(mini, c, caps_mini, rate_mini, union)
+        cand["V one pool, ASX in minis"] = (mini, fixed_sizes(mini, kv), kv, None)
+        for scheme, (bk, sizes, k, skipped) in cand.items():
+            st = evaluate(bk, sizes, c, union)
+            row = {"capital": c, "scheme": scheme, **st}
+            if k is not None:
+                row.update({"k_U": k["U"], "k_A": k["A"], "requirement": st["peak_need"]})
+            else:
+                row.update({
+                    "k_U_mean": float(sizes["U"][sizes["U"] > 0].mean()) if (sizes["U"] > 0).any() else 0.0,
+                    "k_A_mean": float(sizes["A"][sizes["A"] > 0].mean()) if (sizes["A"] > 0).any() else 0.0,
+                    "skipped_U": skipped["U"], "skipped_A": skipped["A"],
+                })
+            rows.append(row)
+        del k0
+        print(f"{c / 1e6:g}M done", flush=True)
+    table = pd.DataFrame(rows)
+    OUT.mkdir(parents=True, exist_ok=True)
+    table.to_csv(OUT / "round2.csv", index=False)
+    write_json("round2_facts.json", facts)
+    print(f"wrote {OUT / 'round2.csv'}")
+    return table
+
+
+# --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["phase0", "round1"])
+    parser.add_argument("step", choices=["phase0", "round1", "round2"])
     args = parser.parse_args(argv)
     globals()[args.step]()
     return 0
