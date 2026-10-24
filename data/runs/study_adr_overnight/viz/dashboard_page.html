@@ -1,0 +1,830 @@
+<style>
+  .ox { display: grid; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); max-width: 76rem; margin-inline: auto; }
+  .ox-head { display: grid; gap: var(--cds-gap-sm); }
+  .ox-head h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
+  .ox-take { margin: 0; max-width: 70ch; line-height: 1.7; font-size: var(--cds-font-size-body); }
+  .ox-take b, .ox p b, .ox .ox-tile b { font-weight: 600; }
+  .ox-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); gap: var(--cds-gap-md); }
+  .ox-tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md); display: grid; gap: var(--cds-gap-xs); align-content: start; min-width: 0; }
+  .ox-tile .lab { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ox-tile .val { font-family: var(--font-anthropic-serif); font-size: var(--cds-font-size-title); font-weight: 400; line-height: 1.15; }
+  .ox-tile .sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ox-tile .bad { color: var(--color-bad); }
+  .ox-tile .ok { color: var(--color-ok); }
+  .ox-sec { display: grid; gap: var(--cds-gap-md); }
+  .ox-sec > h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+  .ox-sec > p { margin: 0; color: var(--color-fg-muted); max-width: 70ch; line-height: 1.7; }
+  .ox-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--cds-gap-md); }
+  .ox-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); align-content: start; min-width: 0; }
+  .ox-card h3 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+  .ox-card .note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0; line-height: 1.6; }
+  .ox-chart { position: relative; min-height: 17rem; }
+  .ox-chart.tall { min-height: 20rem; }
+  .ox-chart svg { display: block; overflow: visible; }
+  .ox-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0; padding: 0; list-style: none; }
+  .ox-legend li { display: flex; align-items: center; gap: var(--cds-gap-xs); }
+  .ox-legend .sw { width: 0.75rem; height: 0.25rem; border-radius: 2px; display: inline-block; }
+  .ox-legend .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; display: inline-block; }
+  .ox-axis text { fill: var(--color-fg-muted); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .ox-axis .domain { stroke: var(--cds-chart-axis); }
+  .ox-axis line { stroke: var(--cds-chart-axis); }
+  .ox-gridline line { stroke: var(--cds-chart-grid); stroke-width: 1; }
+  .ox-gridline .domain { display: none; }
+  .ox-lab { fill: var(--color-fg); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .ox-lab.muted { fill: var(--color-fg-muted); }
+  .ox-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); border-radius: var(--cds-radius); box-shadow: var(--cds-shadow-popover); padding: var(--cds-pad-xs) var(--cds-pad-sm); font-size: var(--cds-font-size-caption); min-width: 9rem; z-index: 2; }
+  .ox-tip .h { color: var(--cds-text-secondary); margin-bottom: 2px; }
+  .ox-tip .r { display: flex; align-items: center; gap: var(--cds-gap-xs); }
+  .ox-tip .r .sw { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; }
+  .ox-tip .r .n { flex: 1; color: var(--color-fg-muted); }
+  .ox-tip .r .v { font-variant-numeric: tabular-nums; color: var(--color-fg); }
+  .ox-failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--cds-gap-xs); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .ox-failed .ox-dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--color-bad); }
+  .ox-tablewrap { max-height: 28rem; overflow: auto; }
+  .ox-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .ox-table th { position: sticky; top: 0; background: var(--color-panel); text-align: right; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .ox-table th:first-child, .ox-table td:first-child, .ox-table th:nth-child(2), .ox-table td:nth-child(2) { text-align: left; }
+  .ox-table th button { all: unset; cursor: pointer; }
+  .ox-table th button:focus-visible { outline: 2px solid var(--cds-chart-axis); outline-offset: 2px; }
+  .ox-table td { text-align: right; padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .ox-table tr.hi td { color: var(--color-fg); font-weight: 600; }
+  .ox-table td.neg { color: var(--color-bad); }
+  .ox-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.7; max-width: 76ch; margin: 0; }
+  [data-dash-source-state=empty] { color: transparent; }
+  [data-dash-source-state=refreshing] { opacity: .5; transition: opacity var(--cds-dur-slow); }
+</style>
+
+<div class="ox">
+  <header class="ox-head" id="summary">
+    <h1>日月光 overnight 配對回測</h1>
+    <p class="ox-take">
+      台指 OZF（日月光投控）對 ASX 美股存託憑證，只在台股日盤與美股 overnight 同時開的時段交易，
+      回測期間 <span data-source="period" data-field="first" data-row="0">—</span> 至
+      <span data-source="period" data-field="last" data-row="0">—</span>。
+      留倉的 <b data-source="grid_summary" data-field="carry_cells" data-row="0">—</b> 組參數裡有
+      <b data-source="grid_summary" data-field="carry_profitable" data-row="0">—</b> 組賺錢，但通過篩選的是
+      <b data-source="grid_summary" data-field="carry_passing" data-row="0">—</b> 組。
+      錢賺在台股開盤那幾分鐘、從還沒跟上的 ADR 報價上賺來，八月起明顯縮小。
+    </p>
+  </header>
+
+  <section class="ox-tiles" id="tiles" aria-label="最佳留倉格">
+    <div class="ox-tile">
+      <span class="lab">最佳留倉格的淨利（元）</span>
+      <span class="val" data-source="grid" data-field="net_pnl_twd" data-where="key=carry w600 e2.5/x0">—</span>
+      <span class="sub">參數 <span data-source="grid" data-field="cell" data-where="key=carry w600 e2.5/x0">—</span>，單腿名目一百萬台幣</span>
+    </div>
+    <div class="ox-tile">
+      <span class="lab">日 Sharpe</span>
+      <span class="val" data-source="grid" data-field="sharpe_daily" data-where="key=carry w600 e2.5/x0">—</span>
+      <span class="sub">每天一個交易時段</span>
+    </div>
+    <div class="ox-tile">
+      <span class="lab">交易筆數</span>
+      <span class="val" data-source="grid" data-field="n_trades" data-where="key=carry w600 e2.5/x0">—</span>
+      <span class="sub">勝率 <span data-source="grid" data-field="win_rate" data-where="key=carry w600 e2.5/x0">—</span></span>
+    </div>
+    <div class="ox-tile">
+      <span class="lab">低於一檔 tick 的交易</span>
+      <span class="val bad" data-source="grid" data-field="pct_under_1_tick" data-where="key=carry w600 e2.5/x0">—</span>
+      <span class="sub ox-limit-note">—</span>
+    </div>
+    <div class="ox-tile">
+      <span class="lab">成本加倍後的淨利（元）</span>
+      <span class="val" data-source="book" data-field="net" data-where="mode=carry&amp;book=2">—</span>
+      <span class="sub">過價與報價半價差都乘以二</span>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="equity">
+    <h2>每一組留倉參數都賺錢，最佳格的曲線最穩</h2>
+    <div class="ox-card">
+      <h3>累積損益（元）</h3>
+      <p class="note">每天最後一根的權益減去起始資金，含未平倉部位的市值。灰線是其他留倉參數；橘、紫兩條是同一組參數改成當日平倉、或擋掉開盤 45 分鐘的進場。</p>
+      <ul class="ox-legend" id="equity-legend" data-source="equity_daily"></ul>
+      <div class="ox-chart tall dash-skeleton" id="equity-chart" data-source="equity_daily"></div>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="screen">
+    <h2>但沒有一組通過篩選：賺不到一檔的交易太多</h2>
+    <p>每個點是一組參數。repo 的篩選要求交易數、中位數 tick、鄰近參數的 Sharpe 都夠，而且賺不到一檔期貨 tick 的交易不能太多；虛線是那條上限，所有留倉參數都落在它右邊或剛好壓線。</p>
+    <div class="ox-card">
+      <h3>低於一檔的交易比例 × 日 Sharpe</h3>
+      <ul class="ox-legend" id="screen-legend" data-source="grid"></ul>
+      <div class="ox-chart dash-skeleton" id="screen-chart" data-source="grid"></div>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="mechanism">
+    <h2>錢賺在台股開盤那幾分鐘，而且是 ADR 那條腿賺的</h2>
+    <p>期貨在 08:45 先反映開盤的資訊，ASX 的 overnight 報價還停在原處，幾分鐘後才追上。最佳格的進場大多擠在開盤，損益幾乎全來自 ADR 腿。</p>
+    <div class="ox-grid2">
+      <div class="ox-card">
+        <h3>最佳格每一筆交易：進場時刻與淨利（元）</h3>
+        <p class="note">陰影是 09:30 以前。冬令時間（三月初以前）視窗 09:00 才開。</p>
+        <div class="ox-chart dash-skeleton" id="trades-chart" data-source="trades_best"></div>
+      </div>
+      <div class="ox-card">
+        <h3>最佳格的損益拆解（元）</h3>
+        <p class="note">兩條腿的毛利加總，扣掉過價、手續費與稅，就是淨利。</p>
+        <div class="ox-chart dash-skeleton" id="legs-chart" data-source="legs"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="lag">
+    <h2>跟時間賽跑：ADR 晚一點成交，優勢就沒了</h2>
+    <p>把最佳格每一筆的 ADR 進場改用訊號後更晚幾分鐘的報價，期貨成交與成本不變。晚
+      <b data-source="lag" data-field="lag_minutes" data-where="lag_minutes=10">—</b> 分鐘，淨利剩
+      <b data-source="lag" data-field="net_after" data-where="lag_minutes=10">—</b> 元；晚
+      <b data-source="lag" data-field="lag_minutes" data-where="lag_minutes=30">—</b> 分鐘變成
+      <b data-source="lag" data-field="net_after" data-where="lag_minutes=30">—</b> 元。</p>
+    <div class="ox-card">
+      <h3>ADR 延遲成交的分鐘數 × 淨利（元）</h3>
+      <div class="ox-chart dash-skeleton" id="lag-chart" data-source="lag"></div>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="months">
+    <h2>優勢在縮小：八月以後每個月賺得少很多</h2>
+    <p>ASX 的 overnight 成交量變大以後，開盤時報價落後得越來越少，能吃到的偏離跟著縮小。十月的資料只到 15 日。</p>
+    <div class="ox-grid2">
+      <div class="ox-card">
+        <h3>每月淨利，所有留倉參數的中位數（元）</h3>
+        <div class="ox-chart dash-skeleton" id="month-chart" data-source="monthly"></div>
+      </div>
+      <div class="ox-card">
+        <h3>開盤前 15 分鐘的價差偏離，p90（價差單位）</h3>
+        <p class="note">價差相對 600 根滾動均值的絕對偏離；一個價差單位約為名目的 1%。</p>
+        <div class="ox-chart dash-skeleton" id="dev-chart" data-source="monthly"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="costs">
+    <h2>成本敏感度：留倉版扛得住兩倍成本，當日平倉版扛不住</h2>
+    <div class="ox-card">
+      <h3>同一組參數在不同成本倍數下的淨利（元）</h3>
+      <ul class="ox-legend" id="book-legend" data-source="book"></ul>
+      <div class="ox-chart dash-skeleton" id="book-chart" data-source="book"></div>
+    </div>
+  </section>
+
+  <section class="ox-sec" id="cells">
+    <h2>全部參數組合</h2>
+    <div class="ox-card">
+      <p class="note">點欄名排序。粗體是最佳留倉格。</p>
+      <div class="ox-tablewrap">
+        <table class="ox-table" id="grid-table" data-source="grid_table" data-row-key="key">
+          <thead><tr>
+            <th data-field="cell"><button type="button" data-sort="cell">配置</button></th>
+            <th data-field="mode_zh"><button type="button" data-sort="mode_zh">模式</button></th>
+            <th data-field="n_trades"><button type="button" data-sort="n_trades">交易筆數</button></th>
+            <th data-field="net_pnl_twd"><button type="button" data-sort="net_pnl_twd">淨利（元）</button></th>
+            <th data-field="sharpe_daily"><button type="button" data-sort="sharpe_daily">日 Sharpe</button></th>
+            <th data-field="median_ticks"><button type="button" data-sort="median_ticks">中位數 tick</button></th>
+            <th data-field="pct_under_1_tick"><button type="button" data-sort="pct_under_1_tick">低於一檔</button></th>
+            <th data-field="max_drawdown"><button type="button" data-sort="max_drawdown">最大回撤</button></th>
+            <th data-field="passes_zh"><button type="button" data-sort="passes_zh">通過篩選</button></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <p class="ox-foot" id="caveat">回測看不到的一件事：台股開盤那幾分鐘，ASX overnight 報價上實際掛了多少股。IBKR 的歷史報價沒有掛單量，回測假設每次都能在下一分鐘的平均報價、加上當分鐘的平均半價差，成交約一千股 ADR。如果那個時刻只掛一百股，這裡的結果在這個部位大小就做不到。期貨資料到 2026-10-15，ADR 報價 2026-10-24 從 IBKR 取得。</p>
+</div>
+
+<script>
+window.OX = (() => {
+  const intFmt = d3.format(',');
+  const twd = (v) => (v < 0 ? '−' : '') + intFmt(Math.round(Math.abs(v)));
+  const wan = (v) => {
+    const a = Math.abs(v), s = v < 0 ? '−' : '';
+    if (a === 0) return '0';
+    if (a >= 1e4) return s + d3.format(',.4~')(a / 1e4) + ' 萬';
+    return s + intFmt(Math.round(a));
+  };
+  const wanTick = (v) => (v === 0 ? '0' : (v < 0 ? '−' : '') + d3.format(',~')(Math.abs(v) / 1e4) + ' 萬');
+  const pct = d3.format('.0%');
+  const num2 = d3.format('.2f');
+  function state(box, status) {
+    box.replaceChildren();
+    box.classList.toggle('dash-skeleton', status === 'loading');
+    if (status !== 'ok' && status !== 'loading') {
+      const f = document.createElement('div');
+      f.className = 'ox-failed';
+      const dot = document.createElement('span');
+      dot.className = 'ox-dot';
+      f.append(dot, document.createTextNode('Failed to load'));
+      box.append(f);
+    }
+  }
+  function svgIn(box, height) {
+    box.replaceChildren();
+    box.classList.remove('dash-skeleton');
+    const w = Math.max(280, box.clientWidth);
+    const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${w} ${height}`).attr('height', height);
+    return { svg, w, h: height };
+  }
+  function measure(svg, texts) {
+    const g = svg.append('g').attr('class', 'ox-axis').style('visibility', 'hidden');
+    let m = 0;
+    for (const t of texts) m = Math.max(m, g.append('text').text(t).node().getComputedTextLength());
+    g.remove();
+    return m;
+  }
+  function axis(g, ax) {
+    g.call(ax).attr('font-size', null).attr('font-family', null).attr('class', 'ox-axis');
+    return g;
+  }
+  function tip(box) {
+    const t = document.createElement('div');
+    t.className = 'ox-tip';
+    t.hidden = true;
+    box.append(t);
+    return t;
+  }
+  function fill(t, head, rows) {
+    t.replaceChildren();
+    const h = document.createElement('div');
+    h.className = 'h';
+    h.textContent = head;
+    t.append(h);
+    for (const r of rows) {
+      const line = document.createElement('div');
+      line.className = 'r';
+      if (r.color) {
+        const sw = document.createElement('span');
+        sw.className = 'sw';
+        sw.style.background = r.color;
+        line.append(sw);
+      }
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = r.name;
+      const v = document.createElement('span');
+      v.className = 'v';
+      v.textContent = r.value;
+      line.append(n, v);
+      t.append(line);
+    }
+  }
+  function place(t, box, x, y) {
+    t.hidden = false;
+    const bw = box.clientWidth, tw = t.offsetWidth, th = t.offsetHeight;
+    let left = x + 14;
+    if (left + tw > bw) left = x - tw - 14;
+    left = Math.max(0, Math.min(left, bw - tw));
+    let top = y - th - 10;
+    if (top < 0) top = y + 14;
+    t.style.left = left + 'px';
+    t.style.top = top + 'px';
+  }
+  function legend(ul, items) {
+    ul.replaceChildren();
+    for (const it of items) {
+      const li = document.createElement('li');
+      const sw = document.createElement('span');
+      sw.className = it.shape === 'dot' ? 'dot' : 'sw';
+      sw.style.background = it.color;
+      li.append(sw, document.createTextNode(it.name));
+      ul.append(li);
+    }
+  }
+  function spread(items, minGap) {
+    items.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < items.length; i++) if (items[i].y - items[i - 1].y < minGap) items[i].y = items[i - 1].y + minGap;
+    return items;
+  }
+  const BEST_KEY = 'carry w600 e2.5/x0';
+  const SUBTICK_LIMIT = 0.15;
+  return { twd, wan, wanTick, pct, num2, state, svgIn, measure, axis, tip, fill, place, legend, spread, BEST_KEY, SUBTICK_LIMIT };
+})();
+
+dash.calc('period', {
+  inputs: ['equity_daily'],
+  title: '回測期間',
+  description: '權益曲線裡最早與最晚的交易日。',
+  fn: (equity_daily) => {
+    const days = equity_daily.map((r) => r.day).sort();
+    return [{ first: days[0], last: days[days.length - 1] }];
+  },
+});
+
+dash.calc('grid_summary', {
+  inputs: ['grid'],
+  title: '參數網格摘要',
+  description: '留倉參數的組數、其中淨利為正的組數、通過篩選的組數。',
+  fn: (grid) => {
+    const carry = grid.filter((r) => r.mode === 'carry');
+    return [{
+      carry_cells: carry.length,
+      carry_profitable: carry.filter((r) => Number(r.net_pnl_twd) > 0).length,
+      carry_passing: carry.filter((r) => r.passes_screen === true || r.passes_screen === 'True').length,
+    }];
+  },
+});
+
+dash.calc('legs', {
+  inputs: ['trades_best'],
+  title: '最佳格損益拆解',
+  description: '最佳留倉格 48 筆交易的 ADR 腿毛利、期貨腿毛利、成本與淨利加總。',
+  fn: (trades_best) => {
+    const total = (col) => trades_best.reduce((acc, r) => acc + Number(r[col]), 0);
+    return [
+      { step: 'ADR 腿', value: total('adr_leg') },
+      { step: '期貨腿', value: total('tw_leg') },
+      { step: '成本', value: -total('costs') },
+      { step: '淨利', value: total('net') },
+    ];
+  },
+});
+
+dash.calc('grid_table', {
+  inputs: ['grid'],
+  title: '參數網格（中文標籤）',
+  description: '參數網格每一列，模式與是否通過篩選換成中文。',
+  fn: (grid) => grid.map((r) => ({
+    key: r.key,
+    cell: r.cell,
+    mode_zh: r.mode === 'carry' ? '留倉' : '當日平倉',
+    n_trades: r.n_trades,
+    net_pnl_twd: r.net_pnl_twd,
+    sharpe_daily: r.sharpe_daily,
+    median_ticks: r.median_ticks,
+    pct_under_1_tick: r.pct_under_1_tick,
+    max_drawdown: r.max_drawdown,
+    passes_zh: r.passes_screen === true || r.passes_screen === 'True' ? '是' : '否',
+  })),
+});
+</script>
+
+<script>
+(() => {
+  // header, tiles
+  const set = (sel, text) => document.querySelectorAll(sel).forEach((el) => { el.textContent = text; });
+  dash.onData(() => {
+    const p = dash.data('period'), s = dash.data('grid_summary'), g = dash.data('grid'), b = dash.data('book');
+    const per = p.status === 'ok' ? p.data[0] : null;
+    set('[data-source="period"][data-field="first"]', per ? per.first : '—');
+    set('[data-source="period"][data-field="last"]', per ? per.last : '—');
+    const sum = s.status === 'ok' ? s.data[0] : null;
+    for (const f of ['carry_cells', 'carry_profitable', 'carry_passing']) set(`[data-source="grid_summary"][data-field="${f}"]`, sum ? String(sum[f]) : '—');
+    const best = g.status === 'ok' ? g.data.find((r) => r.key === OX.BEST_KEY) : null;
+    const tile = (field, fmt) => set(`.ox-tiles [data-source="grid"][data-field="${field}"]`, best ? fmt(best[field]) : '—');
+    tile('net_pnl_twd', (v) => OX.twd(Number(v)));
+    tile('cell', (v) => String(v));
+    tile('sharpe_daily', (v) => OX.num2(Number(v)));
+    tile('n_trades', (v) => String(v));
+    tile('win_rate', (v) => OX.pct(Number(v)));
+    tile('pct_under_1_tick', (v) => OX.pct(Number(v)));
+    document.querySelector('.ox-limit-note').textContent = `篩選上限 ${OX.pct(OX.SUBTICK_LIMIT)}`;
+    const b2 = b.status === 'ok' ? b.data.find((r) => r.mode === 'carry' && Number(r.book) === 2) : null;
+    set('.ox-tiles [data-source="book"]', b2 ? OX.twd(Number(b2.net)) : '—');
+    const l = dash.data('lag');
+    for (const k of [10, 30]) {
+      const row = l.status === 'ok' ? l.data.find((r) => Number(r.lag_minutes) === k) : null;
+      set(`[data-source="lag"][data-field="lag_minutes"][data-where="lag_minutes=${k}"]`, row ? String(row.lag_minutes) : '—');
+      set(`[data-source="lag"][data-field="net_after"][data-where="lag_minutes=${k}"]`, row ? OX.twd(Number(row.net_after)) : '—');
+    }
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // equity curves
+  const box = document.getElementById('equity-chart');
+  const ul = document.getElementById('equity-legend');
+  const HI = [
+    { key: 'best', name: '最佳留倉格', color: () => dash.colors[0] },
+    { key: 'flat', name: '同一組・當日平倉', color: () => dash.colors[1] },
+    { key: 'open45', name: '同一組・擋掉開盤 45 分鐘', color: () => dash.colors[2] },
+  ];
+  dash.onData(() => {
+    const d = dash.data('equity_daily');
+    if (d.status !== 'ok') { OX.state(box, d.status); ul.replaceChildren(); return; }
+    const rows = d.data.map((r) => ({ day: new Date(r.day + 'T00:00:00Z'), series: r.series, cell: r.cell, v: Number(r.cum_net) }));
+    const groups = d3.group(rows, (r) => (r.series === 'carry' ? 'carry:' + r.cell : r.series));
+    const bestCell = (groups.get('best') || [{}])[0].cell || '';
+    const others = [...groups.keys()].filter((k) => k.startsWith('carry:'));
+    OX.legend(ul, [
+      ...HI.map((h) => ({ name: h.key === 'best' ? `${h.name}（${bestCell}）` : h.name, color: h.color() })),
+      { name: `其他 ${others.length} 組留倉參數`, color: 'var(--cds-chart-muted)' },
+    ]);
+    const H = 320;
+    const { svg, w } = OX.svgIn(box, H);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...rows.map((r) => r.v)])).nice();
+    const yt = y.ticks(5);
+    const ml = OX.measure(svg, yt.map(OX.wanTick)) + 10;
+    const ends = HI.map((h) => { const s = groups.get(h.key) || []; const last = s[s.length - 1]; return { h, last, text: last ? OX.wan(last.v) : '' }; });
+    const showEnds = w >= 520;
+    const mr = showEnds ? OX.measure(svg, ends.map((e) => e.text)) + 16 : 12;
+    const m = { t: 8, r: mr, b: 26, l: ml };
+    const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.day)).range([m.l, w - m.r]);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(OX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).ticks(Math.max(3, Math.floor((w - m.l - m.r) / 90))).tickFormat((t) => `${t.getUTCMonth() + 1} 月`).tickSizeOuter(0));
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)').attr('stroke-width', 1);
+    const line = d3.line().x((r) => x(r.day)).y((r) => y(r.v));
+    for (const k of others) svg.append('path').attr('d', line(groups.get(k))).style('fill', 'none').style('stroke', 'var(--cds-chart-muted)').attr('stroke-width', 1).attr('opacity', 0.7);
+    for (const h of [...HI].reverse()) {
+      const s = groups.get(h.key);
+      if (!s) continue;
+      svg.append('path').attr('d', line(s)).style('fill', 'none').style('stroke', h.color()).attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round');
+    }
+    if (showEnds) {
+      const labs = OX.spread(ends.filter((e) => e.last).map((e) => ({ ...e, y: y(e.last.v) })), 14);
+      for (const e of labs) {
+        svg.append('circle').attr('cx', x(e.last.day)).attr('cy', y(e.last.v)).attr('r', 3).style('fill', e.h.color());
+        svg.append('text').attr('class', 'ox-lab').attr('x', w - m.r + 8).attr('y', e.y).attr('dy', '0.32em').text(e.text);
+      }
+    }
+    const tipEl = OX.tip(box);
+    const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').attr('stroke-width', 1).style('display', 'none');
+    const dots = HI.map((h) => svg.append('circle').attr('r', 4).style('fill', h.color()).style('stroke', 'var(--color-panel)').attr('stroke-width', 2).style('display', 'none'));
+    const base = groups.get('best') || [];
+    const bis = d3.bisector((r) => r.day).center;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', w - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        if (!base.length) return;
+        const [px] = d3.pointer(ev);
+        const i = bis(base, x.invert(px));
+        const day = base[i].day;
+        rule.attr('x1', x(day)).attr('x2', x(day)).style('display', null);
+        const out = [];
+        HI.forEach((h, j) => {
+          const s = groups.get(h.key) || [];
+          const r = s.find((q) => +q.day === +day);
+          if (r) { dots[j].attr('cx', x(day)).attr('cy', y(r.v)).style('display', null); out.push({ color: h.color(), name: h.name, value: OX.twd(r.v) }); }
+          else dots[j].style('display', 'none');
+        });
+        OX.fill(tipEl, d3.utcFormat('%Y-%m-%d')(day), out);
+        OX.place(tipEl, box, x(day) * box.clientWidth / w, y(base[i].v));
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; rule.style('display', 'none'); dots.forEach((dt) => dt.style('display', 'none')); });
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // the screen: sub-tick share vs Sharpe
+  const box = document.getElementById('screen-chart');
+  const ul = document.getElementById('screen-legend');
+  dash.onData(() => {
+    const d = dash.data('grid');
+    if (d.status !== 'ok') { OX.state(box, d.status); ul.replaceChildren(); return; }
+    const rows = d.data.map((r) => ({ ...r, xv: Number(r.pct_under_1_tick), yv: Number(r.sharpe_daily) })).filter((r) => Number.isFinite(r.xv) && Number.isFinite(r.yv));
+    OX.legend(ul, [
+      { name: '留倉', color: dash.colors[0], shape: 'dot' },
+      { name: '當日平倉', color: 'var(--cds-chart-muted)', shape: 'dot' },
+    ]);
+    const H = 300;
+    const { svg, w } = OX.svgIn(box, H);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...rows.map((r) => r.yv)])).nice();
+    const yt = y.ticks(6);
+    const ml = OX.measure(svg, yt.map((v) => d3.format('~')(v))) + 10;
+    const m = { t: 18, r: 14, b: 48, l: ml };
+    const x = d3.scaleLinear().domain([0, Math.max(OX.SUBTICK_LIMIT, d3.max(rows, (r) => r.xv)) * 1.05]).nice().range([m.l, w - m.r]);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(d3.format('~')).tickSize(0).tickPadding(6)).select('.domain').remove();
+    OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).ticks(6).tickFormat(d3.format('.0%')).tickSizeOuter(0));
+    svg.append('text').attr('class', 'ox-lab muted').attr('x', w - m.r).attr('y', H - 6).attr('text-anchor', 'end').text('低於一檔 tick 的交易比例 →');
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)');
+    const xl = x(OX.SUBTICK_LIMIT);
+    svg.append('line').attr('x1', xl).attr('x2', xl).attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-reference)').attr('stroke-width', 1.5).attr('stroke-dasharray', '4 3');
+    svg.append('text').attr('class', 'ox-lab muted').attr('x', xl + 6).attr('y', m.t - 4).text(`篩選上限 ${OX.pct(OX.SUBTICK_LIMIT)}`);
+    const order = [...rows.filter((r) => r.mode === 'flat'), ...rows.filter((r) => r.mode === 'carry')];
+    svg.selectAll('circle.pt').data(order).join('circle').attr('class', 'pt')
+      .attr('cx', (r) => x(r.xv)).attr('cy', (r) => y(r.yv)).attr('r', 5)
+      .style('fill', (r) => (r.mode === 'carry' ? dash.colors[0] : 'var(--cds-chart-muted)'))
+      .style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+    const best = rows.find((r) => r.key === OX.BEST_KEY);
+    if (best) {
+      svg.append('circle').attr('cx', x(best.xv)).attr('cy', y(best.yv)).attr('r', 9).style('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 1.5);
+      svg.append('text').attr('class', 'ox-lab').attr('x', x(best.xv) + 13).attr('y', y(best.yv)).attr('dy', '0.32em').text(`最佳格 ${best.cell}`);
+    }
+    const tipEl = OX.tip(box);
+    const del = d3.Delaunay.from(order, (r) => x(r.xv), (r) => y(r.yv));
+    const halo = svg.append('circle').attr('r', 8).style('fill', 'none').style('stroke', 'var(--color-fg)').attr('stroke-width', 1.5).style('display', 'none');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', w - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px, py] = d3.pointer(ev);
+        const r = order[del.find(px, py)];
+        if (!r || Math.hypot(x(r.xv) - px, y(r.yv) - py) > 28) { tipEl.hidden = true; halo.style('display', 'none'); return; }
+        halo.attr('cx', x(r.xv)).attr('cy', y(r.yv)).style('display', null);
+        OX.fill(tipEl, `${r.mode === 'carry' ? '留倉' : '當日平倉'} ${r.cell}`, [
+          { name: '日 Sharpe', value: OX.num2(r.yv) },
+          { name: '低於一檔', value: OX.pct(r.xv) },
+          { name: '交易筆數', value: String(r.n_trades) },
+          { name: '淨利', value: OX.twd(Number(r.net_pnl_twd)) },
+          { name: '中位數 tick', value: OX.num2(Number(r.median_ticks)) },
+        ]);
+        OX.place(tipEl, box, x(r.xv) * box.clientWidth / w, y(r.yv));
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; halo.style('display', 'none'); });
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // the best cell's trades by entry time
+  const box = document.getElementById('trades-chart');
+  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  dash.onData(() => {
+    const d = dash.data('trades_best');
+    if (d.status !== 'ok') { OX.state(box, d.status); return; }
+    const rows = d.data.map((r) => ({ ...r, xm: Number(r.entry_minute), yv: Number(r.net) }));
+    const H = 280;
+    const { svg, w } = OX.svgIn(box, H);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...rows.map((r) => r.yv)])).nice();
+    const yt = y.ticks(5);
+    const ml = OX.measure(svg, yt.map(OX.wanTick)) + 10;
+    const m = { t: 18, r: 12, b: 26, l: ml };
+    const x = d3.scaleLinear().domain([8 * 60 + 45, 13 * 60 + 45]).range([m.l, w - m.r]);
+    y.range([H - m.b, m.t]);
+    svg.append('rect').attr('x', x(8 * 60 + 45)).attr('y', m.t).attr('width', x(9 * 60 + 30) - x(8 * 60 + 45)).attr('height', H - m.t - m.b).style('fill', 'var(--cds-chart-grid)').attr('opacity', 0.6);
+    svg.append('text').attr('class', 'ox-lab muted').attr('x', x(8 * 60 + 45) + 4).attr('y', m.t - 5).text('09:30 以前');
+    svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(OX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    const xt = [9, 10, 11, 12, 13].map((h) => h * 60);
+    OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickValues(w < 420 ? [9 * 60, 11 * 60, 13 * 60] : xt).tickFormat(clock).tickSizeOuter(0));
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)');
+    svg.selectAll('circle.pt').data(rows).join('circle').attr('class', 'pt')
+      .attr('cx', (r) => x(r.xm)).attr('cy', (r) => y(r.yv)).attr('r', 4.5)
+      .style('fill', dash.colors[0]).style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+    const tipEl = OX.tip(box);
+    const del = d3.Delaunay.from(rows, (r) => x(r.xm), (r) => y(r.yv));
+    const halo = svg.append('circle').attr('r', 7).style('fill', 'none').style('stroke', 'var(--color-fg)').attr('stroke-width', 1.5).style('display', 'none');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', w - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px, py] = d3.pointer(ev);
+        const r = rows[del.find(px, py)];
+        if (!r || Math.hypot(x(r.xm) - px, y(r.yv) - py) > 24) { tipEl.hidden = true; halo.style('display', 'none'); return; }
+        halo.attr('cx', x(r.xm)).attr('cy', y(r.yv)).style('display', null);
+        OX.fill(tipEl, `${r.entry} 進場`, [
+          { name: '方向', value: r.side },
+          { name: '持有', value: `${r.hold_hours} 小時` },
+          { name: '淨利', value: OX.twd(r.yv) },
+          { name: 'ADR 腿', value: OX.twd(Number(r.adr_leg)) },
+          { name: '期貨腿', value: OX.twd(Number(r.tw_leg)) },
+          { name: '成本', value: OX.twd(-Number(r.costs)) },
+        ]);
+        OX.place(tipEl, box, x(r.xm) * box.clientWidth / w, y(r.yv));
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; halo.style('display', 'none'); });
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // waterfall of the best cell's PnL
+  const box = document.getElementById('legs-chart');
+  dash.onData(() => {
+    const d = dash.data('legs');
+    if (d.status !== 'ok') { OX.state(box, d.status); return; }
+    const steps = d.data;
+    let run = 0;
+    const bars = steps.map((s) => {
+      if (s.step === '淨利') return { ...s, y0: 0, y1: s.value, kind: 'total' };
+      const b = { ...s, y0: run, y1: run + s.value, kind: s.value >= 0 ? 'up' : 'down' };
+      run += s.value;
+      return b;
+    });
+    const H = 280;
+    const { svg, w } = OX.svgIn(box, H);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...bars.flatMap((b) => [b.y0, b.y1])])).nice();
+    const yt = y.ticks(5);
+    const ml = OX.measure(svg, yt.map(OX.wanTick)) + 10;
+    const m = { t: 22, r: 12, b: 26, l: ml };
+    const x = d3.scaleBand().domain(bars.map((b) => b.step)).range([m.l, w - m.r]).padding(0.35);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(OX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickSizeOuter(0));
+    const color = (b) => (b.kind === 'total' ? dash.colors[0] : b.kind === 'up' ? dash.colors[3] : dash.colors[1]);
+    const bw = Math.min(56, x.bandwidth());
+    const g = svg.selectAll('g.bar').data(bars).join('g').attr('class', 'bar');
+    g.append('rect')
+      .attr('x', (b) => x(b.step) + (x.bandwidth() - bw) / 2).attr('width', bw)
+      .attr('y', (b) => y(Math.max(b.y0, b.y1))).attr('height', (b) => Math.max(1, Math.abs(y(b.y0) - y(b.y1))))
+      .attr('rx', 4).style('fill', color);
+    g.append('text').attr('class', 'ox-lab').attr('text-anchor', 'middle')
+      .attr('x', (b) => x(b.step) + x.bandwidth() / 2).attr('y', (b) => y(Math.max(b.y0, b.y1)) - 6)
+      .text((b) => OX.wan(b.value));
+    for (let i = 0; i < bars.length - 1; i++) {
+      const a = bars[i];
+      if (a.kind === 'total') continue;
+      svg.append('line').attr('x1', x(a.step) + (x.bandwidth() + bw) / 2).attr('x2', x(bars[i + 1].step) + (x.bandwidth() - bw) / 2)
+        .attr('y1', y(a.y1)).attr('y2', y(a.y1)).style('stroke', 'var(--cds-chart-reference)').attr('stroke-dasharray', '3 3');
+    }
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-axis)');
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // the ADR entry filled later
+  const box = document.getElementById('lag-chart');
+  dash.onData(() => {
+    const d = dash.data('lag');
+    if (d.status !== 'ok') { OX.state(box, d.status); return; }
+    const rows = d.data.map((r) => ({ k: Number(r.lag_minutes), v: Number(r.net_after) })).sort((a, b) => a.k - b.k);
+    const H = 260;
+    const { svg, w } = OX.svgIn(box, H);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...rows.map((r) => r.v)])).nice();
+    const yt = y.ticks(5);
+    const ml = OX.measure(svg, yt.map(OX.wanTick)) + 10;
+    const m = { t: 22, r: 24, b: 48, l: ml };
+    const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.k)]).range([m.l, w - m.r]);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(OX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickValues(rows.map((r) => r.k)).tickFormat((v) => `${v}`).tickSizeOuter(0));
+    svg.append('text').attr('class', 'ox-lab muted').attr('x', w - m.r).attr('y', H - 6).attr('text-anchor', 'end').text('ADR 晚幾分鐘成交 →');
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)').attr('stroke-width', 1.5);
+    svg.append('path').attr('d', d3.line().x((r) => x(r.k)).y((r) => y(r.v))(rows)).style('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round');
+    svg.selectAll('circle.pt').data(rows).join('circle').attr('class', 'pt').attr('cx', (r) => x(r.k)).attr('cy', (r) => y(r.v)).attr('r', 4.5).style('fill', dash.colors[0]).style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+    const labelled = new Set([0, 10, d3.max(rows, (r) => r.k)]);
+    for (const r of rows.filter((q) => labelled.has(q.k))) {
+      const last = r.k === d3.max(rows, (q) => q.k);
+      svg.append('text').attr('class', 'ox-lab').attr('x', x(r.k) - (last ? 8 : 0)).attr('y', y(r.v) - 10).attr('text-anchor', r.k === 0 ? 'start' : last ? 'end' : 'middle').text(OX.wan(r.v));
+    }
+    const tipEl = OX.tip(box);
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', w - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev);
+        const r = rows[d3.minIndex(rows, (q) => Math.abs(x(q.k) - px))];
+        OX.fill(tipEl, `晚 ${r.k} 分鐘成交`, [{ name: '淨利', value: OX.twd(r.v) }]);
+        OX.place(tipEl, box, x(r.k) * box.clientWidth / w, y(r.v));
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; });
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // month by month: median cell net, and the open's dislocation
+  const mbox = document.getElementById('month-chart');
+  const dbox = document.getElementById('dev-chart');
+  const mlab = (s) => `${Number(s.slice(5, 7))} 月`;
+  dash.onData(() => {
+    const d = dash.data('monthly');
+    if (d.status !== 'ok') { OX.state(mbox, d.status); OX.state(dbox, d.status); return; }
+    const rows = d.data.map((r) => ({ month: r.month, net: Number(r.median_cell_net), best: Number(r.best_cell_net), dev: Number(r.open15_dev_p90), half: Number(r.open15_adr_half_pct) }));
+    // bars
+    {
+      const H = 260;
+      const { svg, w } = OX.svgIn(mbox, H);
+      const y = d3.scaleLinear().domain(d3.extent([0, ...rows.map((r) => r.net)])).nice();
+      const yt = y.ticks(5);
+      const ml = OX.measure(svg, yt.map(OX.wanTick)) + 10;
+      const m = { t: 10, r: 8, b: 26, l: ml };
+      const x = d3.scaleBand().domain(rows.map((r) => r.month)).range([m.l, w - m.r]).padding(0.25);
+      y.range([H - m.b, m.t]);
+      svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+      OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(OX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+      const every = w < 420 ? 2 : 1;
+      OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickValues(rows.map((r) => r.month).filter((_, i) => i % every === 0)).tickFormat(mlab).tickSizeOuter(0));
+      const bw = Math.min(32, x.bandwidth());
+      svg.selectAll('rect.b').data(rows).join('rect').attr('class', 'b')
+        .attr('x', (r) => x(r.month) + (x.bandwidth() - bw) / 2).attr('width', bw)
+        .attr('y', (r) => y(Math.max(0, r.net))).attr('height', (r) => Math.max(r.net === 0 ? 0 : 1, Math.abs(y(r.net) - y(0))))
+        .attr('rx', 4).style('fill', dash.colors[0]);
+      svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-axis)');
+      const tipEl = OX.tip(mbox);
+      svg.selectAll('rect.hit').data(rows).join('rect').attr('class', 'hit')
+        .attr('x', (r) => x(r.month)).attr('width', x.bandwidth()).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+        .on('pointermove', (ev, r) => {
+          OX.fill(tipEl, r.month, [{ name: '32 組中位數', value: OX.twd(r.net) }, { name: '最佳留倉格', value: OX.twd(r.best) }]);
+          OX.place(tipEl, mbox, (x(r.month) + x.bandwidth() / 2) * mbox.clientWidth / w, y(Math.max(0, r.net)));
+        })
+        .on('pointerleave', () => { tipEl.hidden = true; });
+    }
+    // the open's dislocation
+    {
+      const H = 260;
+      const { svg, w } = OX.svgIn(dbox, H);
+      const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.dev)]).nice();
+      const yt = y.ticks(5);
+      const ml = OX.measure(svg, yt.map((v) => d3.format('~')(v))) + 10;
+      const m = { t: 10, r: 12, b: 26, l: ml };
+      const x = d3.scalePoint().domain(rows.map((r) => r.month)).range([m.l, w - m.r]).padding(0.5);
+      y.range([H - m.b, m.t]);
+      svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+      OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(d3.format('~')).tickSize(0).tickPadding(6)).select('.domain').remove();
+      const every = w < 420 ? 2 : 1;
+      OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickValues(rows.map((r) => r.month).filter((_, i) => i % every === 0)).tickFormat(mlab).tickSizeOuter(0));
+      svg.append('path').attr('d', d3.line().x((r) => x(r.month)).y((r) => y(r.dev))(rows)).style('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round');
+      svg.selectAll('circle.pt').data(rows).join('circle').attr('class', 'pt').attr('cx', (r) => x(r.month)).attr('cy', (r) => y(r.dev)).attr('r', 4.5).style('fill', dash.colors[0]).style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+      const tipEl = OX.tip(dbox);
+      svg.selectAll('rect.hit').data(rows).join('rect').attr('class', 'hit')
+        .attr('x', (r) => x(r.month) - x.step() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+        .on('pointermove', (ev, r) => {
+          OX.fill(tipEl, r.month, [{ name: '偏離 p90', value: OX.num2(r.dev) }, { name: '開盤 ADR 半價差', value: d3.format('.2f')(r.half) + '%' }]);
+          OX.place(tipEl, dbox, x(r.month) * dbox.clientWidth / w, y(r.dev));
+        })
+        .on('pointerleave', () => { tipEl.hidden = true; });
+    }
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // the book scaled
+  const box = document.getElementById('book-chart');
+  const ul = document.getElementById('book-legend');
+  const modes = [{ key: 'carry', name: '留倉', c: 0 }, { key: 'flat', name: '當日平倉', c: 1 }];
+  dash.onData(() => {
+    const d = dash.data('book');
+    if (d.status !== 'ok') { OX.state(box, d.status); ul.replaceChildren(); return; }
+    const rows = d.data.map((r) => ({ mode: r.mode, book: Number(r.book), net: Number(r.net) }));
+    OX.legend(ul, modes.map((md) => ({ name: md.name, color: dash.colors[md.c] })));
+    const H = 260;
+    const { svg, w } = OX.svgIn(box, H);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...rows.map((r) => r.net)])).nice();
+    const yt = y.ticks(5);
+    const ml = OX.measure(svg, yt.map(OX.wanTick)) + 10;
+    const m = { t: 22, r: 8, b: 26, l: ml };
+    const books = [...new Set(rows.map((r) => r.book))].sort((a, b) => a - b);
+    const x = d3.scaleBand().domain(books).range([m.l, w - m.r]).padding(0.3);
+    const xi = d3.scaleBand().domain(modes.map((md) => md.key)).range([0, x.bandwidth()]).padding(0.12);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'ox-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    OX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(OX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    OX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickFormat((b) => `成本 ×${b}`).tickSizeOuter(0));
+    const bw = Math.min(32, xi.bandwidth());
+    const col = (k) => dash.colors[modes.find((md) => md.key === k).c];
+    const g = svg.selectAll('g.b').data(rows).join('g').attr('class', 'b');
+    g.append('rect')
+      .attr('x', (r) => x(r.book) + xi(r.mode) + (xi.bandwidth() - bw) / 2).attr('width', bw)
+      .attr('y', (r) => y(Math.max(0, r.net))).attr('height', (r) => Math.max(1, Math.abs(y(r.net) - y(0))))
+      .attr('rx', 4).style('fill', (r) => col(r.mode));
+    g.append('text').attr('class', 'ox-lab').attr('text-anchor', 'middle')
+      .attr('x', (r) => x(r.book) + xi(r.mode) + xi.bandwidth() / 2)
+      .attr('y', (r) => (r.net >= 0 ? y(r.net) - 6 : y(r.net) + 14))
+      .text((r) => OX.wan(r.net));
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-axis)');
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // the table
+  const table = document.getElementById('grid-table');
+  const tbody = table.querySelector('tbody');
+  let sortKey = 'sharpe_daily', dir = -1;
+  const cols = [
+    { k: 'cell', f: (r) => r.cell },
+    { k: 'mode_zh', f: (r) => r.mode_zh },
+    { k: 'n_trades', f: (r) => String(r.n_trades) },
+    { k: 'net_pnl_twd', f: (r) => OX.twd(Number(r.net_pnl_twd)), neg: (r) => Number(r.net_pnl_twd) < 0 },
+    { k: 'sharpe_daily', f: (r) => OX.num2(Number(r.sharpe_daily)), neg: (r) => Number(r.sharpe_daily) < 0 },
+    { k: 'median_ticks', f: (r) => OX.num2(Number(r.median_ticks)) },
+    { k: 'pct_under_1_tick', f: (r) => OX.pct(Number(r.pct_under_1_tick)) },
+    { k: 'max_drawdown', f: (r) => d3.format('.1%')(Number(r.max_drawdown)) },
+    { k: 'passes_zh', f: (r) => r.passes_zh },
+  ];
+  table.querySelectorAll('th button').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.sort;
+    if (k === sortKey) dir = -dir; else { sortKey = k; dir = k === 'cell' || k === 'mode_zh' || k === 'passes_zh' ? 1 : -1; }
+    draw();
+  }));
+  function draw() {
+    const d = dash.data('grid_table');
+    table.querySelectorAll('th').forEach((th) => th.setAttribute('aria-sort', th.dataset.field === sortKey ? (dir > 0 ? 'ascending' : 'descending') : 'none'));
+    if (d.status !== 'ok') { tbody.replaceChildren(); return; }
+    const rows = [...d.data].sort((a, b) => {
+      const va = a[sortKey], vb = b[sortKey];
+      const na = Number(va), nb = Number(vb);
+      if (typeof va !== 'string' || (Number.isFinite(na) && Number.isFinite(nb))) return dir * (na - nb);
+      return dir * String(va).localeCompare(String(vb));
+    });
+    tbody.replaceChildren(...rows.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = r.key;
+      if (r.key === OX.BEST_KEY) tr.className = 'hi';
+      for (const c of cols) {
+        const td = document.createElement('td');
+        td.textContent = c.f(r);
+        if (c.neg && c.neg(r)) td.className = 'neg';
+        tr.append(td);
+      }
+      return tr;
+    }));
+  }
+  dash.onData(draw);
+})();
+</script>
