@@ -40,7 +40,7 @@ Three things decide how much of this is real:
    OZF is 10% of ASX's printed overnight-window volume, and its touch size is
    still unmeasured.
 2. **The rates are falling.** August-October is 45% of May-July for UMC
-   (12.5k vs 27.7k a month per contract) and 25% for ASX (25.7k vs 101k).
+   (12.5k vs 27.5k a month per contract) and 25% for ASX (25.7k vs 100k).
 3. **Size must follow price.** A fixed number of contracts needs more capital
    as the stocks rise: the same rule run on 31 July would have bought more
    contracts than August-October prices allowed at 1, 2, 3 and 5M.

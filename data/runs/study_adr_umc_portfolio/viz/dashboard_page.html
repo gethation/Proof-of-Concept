@@ -1,0 +1,546 @@
+<style>
+  .cx { display: grid; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); max-width: 76rem; margin-inline: auto; }
+  .cx-head { display: grid; gap: var(--cds-gap-sm); }
+  .cx-head h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
+  .cx-take { margin: 0; max-width: 72ch; line-height: 1.7; font-size: var(--cds-font-size-body); }
+  .cx-take b, .cx p b, .cx .cx-tile b { font-weight: 600; }
+  .cx-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--cds-gap-md); }
+  .cx-tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md); display: grid; gap: var(--cds-gap-xs); align-content: start; min-width: 0; }
+  .cx-tile .lab { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .cx-tile .val { font-family: var(--font-anthropic-serif); font-size: var(--cds-font-size-title); font-weight: 400; line-height: 1.15; }
+  .cx-tile .sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.5; }
+  .cx-tile .bad { color: var(--color-bad); }
+  .cx-sec { display: grid; gap: var(--cds-gap-md); }
+  .cx-sec > h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+  .cx-sec > p { margin: 0; color: var(--color-fg-muted); max-width: 72ch; line-height: 1.7; }
+  .cx-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: var(--cds-gap-md); }
+  .cx-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); align-content: start; min-width: 0; }
+  .cx-card h3 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+  .cx-card .note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0; line-height: 1.6; }
+  .cx-chart { position: relative; min-height: 19rem; }
+  .cx-chart svg { display: block; overflow: visible; }
+  .cx-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0; padding: 0; list-style: none; }
+  .cx-legend li { display: flex; align-items: center; gap: var(--cds-gap-xs); }
+  .cx-legend .sw { width: 0.75rem; height: 0.25rem; border-radius: 2px; display: inline-block; }
+  .cx-legend .ring { width: 0.55rem; height: 0.55rem; border-radius: 50%; border: 2px solid var(--color-bad); display: inline-block; }
+  .cx-axis text { fill: var(--color-fg-muted); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .cx-axis .domain, .cx-axis line { stroke: var(--cds-chart-axis); }
+  .cx-gridline line { stroke: var(--cds-chart-grid); stroke-width: 1; }
+  .cx-gridline .domain { display: none; }
+  .cx-lab { fill: var(--color-fg); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .cx-lab.muted { fill: var(--color-fg-muted); }
+  .cx-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); border-radius: var(--cds-radius); box-shadow: var(--cds-shadow-popover); padding: var(--cds-pad-xs) var(--cds-pad-sm); font-size: var(--cds-font-size-caption); min-width: 10rem; z-index: 2; }
+  .cx-tip .h { color: var(--cds-text-secondary); margin-bottom: 2px; }
+  .cx-tip .r { display: flex; align-items: center; gap: var(--cds-gap-xs); }
+  .cx-tip .r .sw { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; }
+  .cx-tip .r .n { flex: 1; color: var(--color-fg-muted); }
+  .cx-tip .r .v { font-variant-numeric: tabular-nums; color: var(--color-fg); }
+  .cx-failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--cds-gap-xs); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .cx-failed .cx-dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--color-bad); }
+  .cx-tablewrap { overflow-x: auto; }
+  .cx-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .cx-table th { text-align: right; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .cx-table td { text-align: right; padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .cx-table th:first-child, .cx-table td:first-child { text-align: left; }
+  .cx-table td.warn { color: var(--color-bad); }
+  .cx-table tr.hi td { font-weight: 600; }
+  .cx-seg { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs); }
+  .cx-seg button { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-xs) var(--cds-pad-sm); cursor: pointer; }
+  .cx-seg button[aria-pressed="true"] { border-color: var(--cds-chart-axis); background: var(--color-panel); font-weight: 600; }
+  .cx-seg button:focus-visible { outline: 2px solid var(--cds-chart-axis); outline-offset: 2px; }
+  .cx-list { margin: 0; padding-left: 1.2rem; display: grid; gap: var(--cds-gap-xs); color: var(--color-fg-muted); line-height: 1.7; max-width: 76ch; }
+  [data-dash-source-state=empty] { color: transparent; }
+  [data-dash-source-state=refreshing] { opacity: .5; transition: opacity var(--cds-dur-slow); }
+</style>
+
+<div class="cx">
+  <header class="cx-head" id="summary">
+    <h1>UMC 與日月光資金配置</h1>
+    <p class="cx-take">
+      兩個現有策略照各自的訊號交易、合用一筆資金。固定資金下要賺最多：先把資金給 UMC，最多
+      <b data-source="strategies" data-field="cap_contracts" data-where="strategy=UMC">—</b> 口 CCF；再放整口 OZF；剩下的錢放小型 VPF。
+      資金到 <b data-source="frontier" data-field="required" data-where="key=rec 20000000">—</b> 元就用滿，每月最多約
+      <b data-source="frontier" data-field="expected_per_month" data-where="key=rec 20000000">—</b> 元（以 8–10 月的獲利速度估）。
+    </p>
+  </header>
+
+  <section class="cx-tiles" id="tiles" aria-label="重點數字">
+    <div class="cx-tile">
+      <span class="lab">最多每月淨利（元）</span>
+      <span class="val" data-source="frontier" data-field="expected_per_month" data-where="key=rec 20000000">—</span>
+      <span class="sub">需要資金 <span data-source="frontier" data-field="required" data-where="key=rec 20000000">—</span> 元</span>
+    </div>
+    <div class="cx-tile">
+      <span class="lab">UMC：每百萬資金每月（元）</span>
+      <span class="val" data-source="strategies" data-field="per_million_aug_oct" data-where="strategy=UMC">—</span>
+      <span class="sub">每口 CCF 需要 <span data-source="strategies" data-field="required_per_contract" data-where="strategy=UMC">—</span> 元</span>
+    </div>
+    <div class="cx-tile">
+      <span class="lab">ASX：每百萬資金每月（元）</span>
+      <span class="val" data-source="strategies" data-field="per_million_aug_oct" data-where="strategy=ASX">—</span>
+      <span class="sub">每口 OZF 需要 <span data-source="strategies" data-field="required_per_contract" data-where="strategy=ASX">—</span> 元</span>
+    </div>
+    <div class="cx-tile">
+      <span class="lab">UMC 每口每月：8–10 月</span>
+      <span class="val bad" data-source="strategies" data-field="rate_aug_oct" data-where="strategy=UMC">—</span>
+      <span class="sub">5–7 月是 <span data-source="strategies" data-field="rate_may_jul" data-where="strategy=UMC">—</span> 元</span>
+    </div>
+    <div class="cx-tile">
+      <span class="lab">ASX 每口每月：8–10 月</span>
+      <span class="val bad" data-source="strategies" data-field="rate_aug_oct" data-where="strategy=ASX">—</span>
+      <span class="sub">5–7 月是 <span data-source="strategies" data-field="rate_may_jul" data-where="strategy=ASX">—</span> 元</span>
+    </div>
+  </section>
+
+  <section class="cx-sec" id="frontier">
+    <h2>資金規模曲線：超過一定規模，多的錢就用不上</h2>
+    <p>每一點是在那個資金規模下最賺錢的配置。資金以今天的價格計算：兩條腿各自在自己的券商放保證金、扛自己的虧損，過去賺的錢不抵用。</p>
+    <div class="cx-card">
+      <h3>每月預期淨利（元，8–10 月速度）</h3>
+      <ul class="cx-legend" id="frontier-legend" data-source="frontier"></ul>
+      <div class="cx-chart" id="frontier-chart" data-source="frontier"></div>
+    </div>
+    <div class="cx-card">
+      <h3>各資金規模的最佳配置</h3>
+      <p class="note">VPF 是 100 股的日月光小型期貨，二十口等於一口 OZF。</p>
+      <div class="cx-tablewrap">
+        <table class="cx-table" id="frontier-table" data-source="frontier" data-row-key="key">
+          <thead><tr>
+            <th data-field="capital">資金（元）</th>
+            <th data-field="k_ccf">CCF 口數</th>
+            <th data-field="k_ozf">OZF 口數</th>
+            <th data-field="k_vpf">VPF 口數</th>
+            <th data-field="expected_per_month">每月預期淨利</th>
+            <th data-field="net_full">全樣本淨利</th>
+            <th data-field="required">實際需要資金</th>
+            <th data-field="max_drawdown">最大回撤</th>
+            <th data-field="sharpe">日 Sharpe</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="cx-sec" id="rounds">
+    <h2>三輪比較：怎麼一步步走到這個規則</h2>
+    <ul class="cx-list">
+      <li>第一輪比了五種分法，最佳都是 UMC 優先；但它把賺到的錢算進可用資金，又用年初較低的價格算保證金，數字偏樂觀。</li>
+      <li>第二輪改用今天的價格。先到先得的動態分配只多賺一點；把預留資金放寬雖然多賺很多，但有幾天實際需要的資金超過帳戶（紅圈）；小型 VPF 在小資金時能用掉剩下的錢。</li>
+      <li>第三輪把這些合成組合規則。用 7/31 的資料決定同一套規則，在 8–10 月看起來賺更多，但那是多買了口數，照後來的價格資金不夠（紅圈）。</li>
+    </ul>
+    <div class="cx-card">
+      <h3>各方案的每月預期淨利（元，8–10 月速度）</h3>
+      <p class="note">第一輪的線用的是舊的資金算法，跟後兩輪不能直接比，留著是為了看算法修正後少了多少。</p>
+      <ul class="cx-legend" id="rounds-legend" data-source="rounds"></ul>
+      <div class="cx-chart" id="rounds-chart" data-source="rounds"></div>
+    </div>
+    <div class="cx-card">
+      <h3>各方案在每個資金規模的每月預期淨利（元）</h3>
+      <div class="cx-tablewrap">
+        <table class="cx-table" id="rounds-table" data-source="rounds"><thead></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="cx-sec" id="stress">
+    <h2>壓力測試：成本放大後，UMC 的部分扛得住，ASX 的部分縮很多</h2>
+    <p>口數固定為組合規則的配置，只把成本（期貨半檔與 ADR 報價半價差）放大。成本也是引擎的進場門檻，所以交易本身也會跟著變。</p>
+    <div class="cx-grid2">
+      <div class="cx-card">
+        <h3>每月預期淨利拆成兩個策略（元）</h3>
+        <div class="cx-seg" id="stress-seg" role="group" aria-label="資金規模"></div>
+        <ul class="cx-legend" id="stress-legend" data-source="stress"></ul>
+        <div class="cx-chart" id="stress-chart" data-source="stress"></div>
+      </div>
+      <div class="cx-card">
+        <h3>每個資金規模的每月預期淨利（元）</h3>
+        <div class="cx-tablewrap">
+          <table class="cx-table" id="stress-table" data-source="stress"><thead></thead><tbody></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cx-sec" id="caveats">
+    <h2>這些數字沒看到的</h2>
+    <ul class="cx-list">
+      <li>容量上限是估計值：UMC 以 CCF 前後五分鐘成交量的四分之一為限，ASX 以視窗內 ASX 成交量的一成為限。台股開盤時 ASX 的掛單量、美股時段 CCF 的簿深度都還沒實測。</li>
+      <li>獲利速度在下降：兩個策略 8–10 月都明顯低於 5–7 月，這裡用的是較低的 8–10 月。</li>
+      <li>固定口數所需的資金會隨股價上漲而增加，價格變動時要重算口數。</li>
+      <li>保證金率是假設值（台指股票期貨 13.5%、IBKR 50%）；只在空手時才在兩家券商之間調資金。</li>
+      <li>一條腿在另一個市場休市期間的虧損看不到，所以需要的資金有低估。VPF 是用 OZF 的交易除以二十再加小型期貨手續費估算。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+window.CX = (() => {
+  const intFmt = d3.format(',');
+  const twd = (v) => (v < 0 ? '−' : '') + intFmt(Math.round(Math.abs(v)));
+  const wan = (v) => {
+    const a = Math.abs(v), s = v < 0 ? '−' : '';
+    if (a === 0) return '0';
+    if (a >= 1e4) return s + d3.format(',.4~')(a / 1e4) + ' 萬';
+    return s + intFmt(Math.round(a));
+  };
+  const wanTick = (v) => (v === 0 ? '0' : (v < 0 ? '−' : '') + d3.format(',~')(Math.abs(v) / 1e4) + ' 萬');
+  const capLabel = (c) => d3.format(',~')(c / 1e4) + ' 萬';
+  const pct1 = d3.format('.1%');
+  function state(box, status) {
+    box.replaceChildren();
+    box.classList.toggle('dash-skeleton', status === 'loading');
+    if (status !== 'ok' && status !== 'loading') {
+      const f = document.createElement('div');
+      f.className = 'cx-failed';
+      const dot = document.createElement('span');
+      dot.className = 'cx-dot';
+      f.append(dot, document.createTextNode('Failed to load'));
+      box.append(f);
+    }
+  }
+  function svgIn(box, height) {
+    box.replaceChildren();
+    box.classList.remove('dash-skeleton');
+    const w = Math.max(280, box.clientWidth);
+    const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${w} ${height}`).attr('height', height);
+    return { svg, w };
+  }
+  function measure(svg, texts) {
+    const g = svg.append('g').attr('class', 'cx-axis').style('visibility', 'hidden');
+    let m = 0;
+    for (const t of texts) m = Math.max(m, g.append('text').text(t).node().getComputedTextLength());
+    g.remove();
+    return m;
+  }
+  function axis(g, ax) {
+    g.call(ax).attr('font-size', null).attr('font-family', null).attr('class', 'cx-axis');
+    return g;
+  }
+  function tip(box) {
+    const t = document.createElement('div');
+    t.className = 'cx-tip';
+    t.hidden = true;
+    box.append(t);
+    return t;
+  }
+  function fill(t, head, rows) {
+    t.replaceChildren();
+    const h = document.createElement('div');
+    h.className = 'h';
+    h.textContent = head;
+    t.append(h);
+    for (const r of rows) {
+      const line = document.createElement('div');
+      line.className = 'r';
+      if (r.color) {
+        const sw = document.createElement('span');
+        sw.className = 'sw';
+        sw.style.background = r.color;
+        line.append(sw);
+      }
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = r.name;
+      const v = document.createElement('span');
+      v.className = 'v';
+      v.textContent = r.value;
+      line.append(n, v);
+      t.append(line);
+    }
+  }
+  function place(t, box, x, y) {
+    t.hidden = false;
+    const bw = box.clientWidth, tw = t.offsetWidth, th = t.offsetHeight;
+    let left = x + 14;
+    if (left + tw > bw) left = x - tw - 14;
+    left = Math.max(0, Math.min(left, bw - tw));
+    let top = y - th - 10;
+    if (top < 0) top = y + 14;
+    t.style.left = left + 'px';
+    t.style.top = top + 'px';
+  }
+  function legend(ul, items) {
+    ul.replaceChildren();
+    for (const it of items) {
+      const li = document.createElement('li');
+      const sw = document.createElement('span');
+      sw.className = it.shape === 'ring' ? 'ring' : 'sw';
+      if (it.shape !== 'ring') sw.style.background = it.color;
+      li.append(sw, document.createTextNode(it.name));
+      ul.append(li);
+    }
+  }
+  function spread(items, minGap) {
+    items.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < items.length; i++) if (items[i].y - items[i - 1].y < minGap) items[i].y = items[i - 1].y + minGap;
+    return items;
+  }
+  // a capital axis: log scale, ticks at the levels the study ran
+  function capAxis(svg, x, caps, h, w) {
+    const ticks = w < 460 ? caps.filter((c, i) => i % 2 === 0 || i === caps.length - 1) : caps;
+    return axis(svg.append('g').attr('transform', `translate(0,${h})`), d3.axisBottom(x).tickValues(ticks).tickFormat(capLabel).tickSizeOuter(0));
+  }
+  return { twd, wan, wanTick, capLabel, pct1, state, svgIn, measure, axis, tip, fill, place, legend, spread, capAxis };
+})();
+</script>
+
+<script>
+(() => {
+  // header and tiles
+  const set = (sel, text) => document.querySelectorAll(sel).forEach((el) => { el.textContent = text; });
+  dash.onData(() => {
+    const s = dash.data('strategies'), f = dash.data('frontier');
+    for (const who of ['UMC', 'ASX']) {
+      const row = s.status === 'ok' ? s.data.find((r) => r.strategy === who) : null;
+      for (const field of ['cap_contracts', 'per_million_aug_oct', 'required_per_contract', 'rate_aug_oct', 'rate_may_jul']) {
+        set(`[data-source="strategies"][data-field="${field}"][data-where="strategy=${who}"]`, row ? CX.twd(Number(row[field])) : '—');
+      }
+    }
+    const top = f.status === 'ok' ? f.data.find((r) => r.key === 'rec 20000000') : null;
+    for (const field of ['required', 'expected_per_month']) {
+      set(`[data-source="frontier"][data-field="${field}"][data-where="key=rec 20000000"]`, top ? CX.twd(Number(top[field])) : '—');
+    }
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // the frontier chart and its table
+  const box = document.getElementById('frontier-chart');
+  const ul = document.getElementById('frontier-legend');
+  const tbody = document.querySelector('#frontier-table tbody');
+  const SERIES = [{ key: '組合規則', c: 0 }, { key: '只做 UMC', c: 1 }];
+  dash.onData(() => {
+    const d = dash.data('frontier');
+    if (d.status !== 'ok') { CX.state(box, d.status); ul.replaceChildren(); tbody.replaceChildren(); return; }
+    const rows = d.data.map((r) => ({ ...r, cap: Number(r.capital), v: Number(r.expected_per_month) }));
+    const caps = [...new Set(rows.map((r) => r.cap))].sort((a, b) => a - b);
+    CX.legend(ul, SERIES.map((s) => ({ name: s.key, color: dash.colors[s.c] })));
+    const H = 300;
+    const { svg, w } = CX.svgIn(box, H);
+    const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.v)]).nice();
+    const yt = y.ticks(5);
+    const ml = CX.measure(svg, yt.map(CX.wanTick)) + 10;
+    const ends = SERIES.map((s) => { const last = rows.filter((r) => r.scheme === s.key).sort((a, b) => a.cap - b.cap).pop(); return { s, last, text: last ? CX.wan(last.v) : '' }; });
+    const mr = w >= 480 ? CX.measure(svg, ends.map((e) => e.text)) + 16 : 14;
+    const m = { t: 10, r: mr, b: 28, l: ml };
+    const x = d3.scaleLog().domain([caps[0], caps[caps.length - 1]]).range([m.l, w - m.r]);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'cx-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    CX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(CX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    CX.capAxis(svg, x, caps, H - m.b, w);
+    const line = d3.line().x((r) => x(r.cap)).y((r) => y(r.v));
+    for (const s of [...SERIES].reverse()) {
+      const pts = rows.filter((r) => r.scheme === s.key).sort((a, b) => a.cap - b.cap);
+      svg.append('path').attr('d', line(pts)).style('fill', 'none').style('stroke', dash.colors[s.c]).attr('stroke-width', s.c === 0 ? 2.5 : 2).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round');
+      svg.selectAll(null).data(pts).join('circle').attr('cx', (r) => x(r.cap)).attr('cy', (r) => y(r.v)).attr('r', 4.5).style('fill', dash.colors[s.c]).style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+    }
+    if (w >= 480) {
+      const labs = CX.spread(ends.filter((e) => e.last).map((e) => ({ ...e, y: y(e.last.v) })), 14);
+      for (const e of labs) svg.append('text').attr('class', 'cx-lab').attr('x', w - m.r + 8).attr('y', e.y).attr('dy', '0.32em').text(e.text);
+    }
+    const tipEl = CX.tip(box);
+    const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', w - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev);
+        const c = caps[d3.minIndex(caps, (q) => Math.abs(x(q) - px))];
+        rule.attr('x1', x(c)).attr('x2', x(c)).style('display', null);
+        const out = SERIES.map((s) => {
+          const r = rows.find((q) => q.scheme === s.key && q.cap === c);
+          const parts = r && s.key === '組合規則' ? `（${r.k_ccf} CCF・${r.k_ozf} OZF・${r.k_vpf} VPF）` : r ? `（${r.k_ccf} CCF）` : '';
+          return { color: dash.colors[s.c], name: s.key + parts, value: r ? CX.twd(r.v) : '—' };
+        });
+        CX.fill(tipEl, `資金 ${CX.capLabel(c)}`, out);
+        const top = rows.filter((q) => q.cap === c).reduce((a, q) => Math.max(a, q.v), 0);
+        CX.place(tipEl, box, x(c) * box.clientWidth / w, y(top));
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; rule.style('display', 'none'); });
+    // table: the recommended rule's rows
+    const rec = rows.filter((r) => r.scheme === '組合規則').sort((a, b) => a.cap - b.cap);
+    tbody.replaceChildren(...rec.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = r.key;
+      const cells = [CX.twd(r.cap), String(r.k_ccf), String(r.k_ozf), String(r.k_vpf), CX.twd(r.v), CX.twd(Number(r.net_full)), CX.twd(Number(r.required)), CX.pct1(Number(r.max_drawdown)), d3.format('.2f')(Number(r.sharpe))];
+      for (const text of cells) { const td = document.createElement('td'); td.textContent = text; tr.append(td); }
+      return tr;
+    }));
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // round by round
+  const box = document.getElementById('rounds-chart');
+  const ul = document.getElementById('rounds-legend');
+  const table = document.getElementById('rounds-table');
+  const ORDER = ['r3_rule', 'r2_fixed', 'r2_dynamic', 'r2_minis', 'r2_light', 'r3_july', 'r1_best'];
+  dash.onData(() => {
+    const d = dash.data('rounds');
+    if (d.status !== 'ok') { CX.state(box, d.status); ul.replaceChildren(); table.querySelector('thead').replaceChildren(); table.querySelector('tbody').replaceChildren(); return; }
+    const rows = d.data.map((r) => ({ ...r, cap: Number(r.capital), v: Number(r.expected_per_month), over: r.over_capital === true || r.over_capital === 'True' }));
+    const caps = [...new Set(rows.map((r) => r.cap))].sort((a, b) => a - b);
+    const series = ORDER.filter((s) => rows.some((r) => r.series === s)).map((s, i) => ({ id: s, name: rows.find((r) => r.series === s).scheme, color: dash.colors[i] }));
+    CX.legend(ul, [...series.map((s) => ({ name: s.name, color: s.color })), { name: '實際需要的資金超過帳戶', shape: 'ring' }]);
+    const H = 340;
+    const { svg, w } = CX.svgIn(box, H);
+    const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.v)]).nice();
+    const yt = y.ticks(5);
+    const ml = CX.measure(svg, yt.map(CX.wanTick)) + 10;
+    const m = { t: 10, r: 14, b: 28, l: ml };
+    const x = d3.scaleLog().domain([caps[0], caps[caps.length - 1]]).range([m.l, w - m.r]);
+    y.range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'cx-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickSize(-(w - m.l - m.r)).tickFormat(''));
+    CX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(y).tickValues(yt).tickFormat(CX.wanTick).tickSize(0).tickPadding(6)).select('.domain').remove();
+    CX.capAxis(svg, x, caps, H - m.b, w);
+    const line = d3.line().x((r) => x(r.cap)).y((r) => y(r.v));
+    for (const s of [...series].reverse()) {
+      const pts = rows.filter((r) => r.series === s.id).sort((a, b) => a.cap - b.cap);
+      const main = s.id === 'r3_rule';
+      svg.append('path').attr('d', line(pts)).style('fill', 'none').style('stroke', s.color).attr('stroke-width', main ? 3 : 1.5).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round').attr('stroke-dasharray', s.id === 'r1_best' ? '5 4' : null);
+      svg.selectAll(null).data(pts).join('circle').attr('cx', (r) => x(r.cap)).attr('cy', (r) => y(r.v)).attr('r', main ? 4.5 : 3.5).style('fill', s.color).style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+      svg.selectAll(null).data(pts.filter((r) => r.over)).join('circle').attr('cx', (r) => x(r.cap)).attr('cy', (r) => y(r.v)).attr('r', 8).style('fill', 'none').style('stroke', 'var(--color-bad)').attr('stroke-width', 1.5);
+    }
+    const tipEl = CX.tip(box);
+    const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', w - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev);
+        const c = caps[d3.minIndex(caps, (q) => Math.abs(x(q) - px))];
+        rule.attr('x1', x(c)).attr('x2', x(c)).style('display', null);
+        const out = series.map((s) => {
+          const r = rows.find((q) => q.series === s.id && q.cap === c);
+          return { color: s.color, name: s.name + (r && r.over ? '（超過資金）' : ''), value: r ? CX.twd(r.v) : '—' };
+        });
+        CX.fill(tipEl, `資金 ${CX.capLabel(c)}`, out);
+        CX.place(tipEl, box, x(c) * box.clientWidth / w, m.t + 20);
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; rule.style('display', 'none'); });
+    // the matrix: one mark per cell, since each cell is one row of the data
+    const head = document.createElement('tr');
+    const th0 = document.createElement('th');
+    th0.textContent = '方案';
+    head.append(th0);
+    for (const c of caps) { const th = document.createElement('th'); th.textContent = CX.capLabel(c); head.append(th); }
+    table.querySelector('thead').replaceChildren(head);
+    table.querySelector('tbody').replaceChildren(...series.map((s) => {
+      const tr = document.createElement('tr');
+      if (s.id === 'r3_rule') tr.className = 'hi';
+      const td0 = document.createElement('td');
+      td0.textContent = s.name;
+      tr.append(td0);
+      for (const c of caps) {
+        const r = rows.find((q) => q.series === s.id && q.cap === c);
+        const td = document.createElement('td');
+        if (r) {
+          td.dataset.source = 'rounds';
+          td.dataset.field = 'expected_per_month';
+          td.dataset.where = `key=${r.key}`;
+          td.textContent = CX.twd(r.v);
+          if (r.over) { td.className = 'warn'; td.title = r.note; }
+        } else td.textContent = '—';
+        tr.append(td);
+      }
+      return tr;
+    }));
+  });
+})();
+</script>
+
+<script>
+(() => {
+  // stress: one capital at a time as bars, all of them as a table
+  const box = document.getElementById('stress-chart');
+  const ul = document.getElementById('stress-legend');
+  const seg = document.getElementById('stress-seg');
+  const table = document.getElementById('stress-table');
+  let chosen = 5000000;
+  const PARTS = [{ key: 'umc_part', name: 'UMC 部分', c: 0 }, { key: 'asx_part', name: 'ASX 部分', c: 1 }];
+  function draw() {
+    const d = dash.data('stress');
+    if (d.status !== 'ok') { CX.state(box, d.status); ul.replaceChildren(); seg.replaceChildren(); table.querySelector('thead').replaceChildren(); table.querySelector('tbody').replaceChildren(); return; }
+    const rows = d.data.map((r) => ({ ...r, cap: Number(r.capital), total: Number(r.total), umc_part: Number(r.umc_part), asx_part: Number(r.asx_part), order: Number(r.order) }));
+    const caps = [...new Set(rows.map((r) => r.cap))].sort((a, b) => a - b);
+    const shown = caps.filter((c) => c >= 1000000 && c <= 10000000);
+    if (!shown.includes(chosen)) chosen = shown[0];
+    seg.replaceChildren(...shown.map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `資金 ${CX.capLabel(c)}`;
+      b.setAttribute('aria-pressed', String(c === chosen));
+      b.addEventListener('click', () => { chosen = c; draw(); });
+      return b;
+    }));
+    CX.legend(ul, PARTS.map((p) => ({ name: p.name, color: dash.colors[p.c] })));
+    const at = rows.filter((r) => r.cap === chosen).sort((a, b) => a.order - b.order);
+    const H = Math.max(220, at.length * 44 + 40);
+    const { svg, w } = CX.svgIn(box, H);
+    const ml = CX.measure(svg, at.map((r) => r.stress)) + 12;
+    const x = d3.scaleLinear().domain([0, d3.max(rows.filter((r) => r.cap === chosen), (r) => r.total)]).nice();
+    const xt = x.ticks(w < 420 ? 3 : 5);
+    const mr = CX.measure(svg, at.map((r) => CX.wan(r.total))) + 12;
+    const m = { t: 6, r: mr, b: 28, l: ml };
+    x.range([m.l, w - m.r]);
+    const yb = d3.scaleBand().domain(at.map((r) => r.stress)).range([m.t, H - m.b]).padding(0.3);
+    svg.append('g').attr('class', 'cx-gridline').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(xt).tickSize(-(H - m.t - m.b)).tickFormat(''));
+    CX.axis(svg.append('g').attr('transform', `translate(0,${H - m.b})`), d3.axisBottom(x).tickValues(xt).tickFormat(CX.wanTick).tickSizeOuter(0));
+    CX.axis(svg.append('g').attr('transform', `translate(${m.l},0)`), d3.axisLeft(yb).tickSize(0).tickPadding(6)).select('.domain').remove();
+    const bh = Math.min(28, yb.bandwidth());
+    for (const r of at) {
+      let x0 = 0;
+      PARTS.forEach((p, i) => {
+        const v = Math.max(0, r[p.key]);
+        const x1 = x0 + v;
+        const left = x(x0) + (i ? 2 : 0);
+        svg.append('rect').attr('x', left).attr('y', yb(r.stress) + (yb.bandwidth() - bh) / 2)
+          .attr('width', Math.max(0, x(x1) - left)).attr('height', bh).attr('rx', i === PARTS.length - 1 ? 4 : 0).style('fill', dash.colors[p.c]);
+        x0 = x1;
+      });
+      svg.append('text').attr('class', 'cx-lab').attr('x', x(r.total) + 6).attr('y', yb(r.stress) + yb.bandwidth() / 2).attr('dy', '0.32em').text(CX.wan(r.total));
+    }
+    const tipEl = CX.tip(box);
+    svg.selectAll('rect.hit').data(at).join('rect').attr('class', 'hit').attr('x', m.l).attr('width', w - m.l - m.r)
+      .attr('y', (r) => yb(r.stress)).attr('height', yb.bandwidth()).style('fill', 'transparent')
+      .on('pointermove', (ev, r) => {
+        CX.fill(tipEl, `${r.stress}・資金 ${CX.capLabel(r.cap)}`, [
+          { color: dash.colors[0], name: 'UMC 部分', value: CX.twd(r.umc_part) },
+          { color: dash.colors[1], name: 'ASX 部分', value: CX.twd(r.asx_part) },
+          { name: '合計', value: CX.twd(r.total) },
+        ]);
+        const [px] = d3.pointer(ev);
+        CX.place(tipEl, box, px * box.clientWidth / w, yb(r.stress));
+      })
+      .on('pointerleave', () => { tipEl.hidden = true; });
+    // table: stress x capital, one mark per cell
+    const order = [...new Set(rows.sort((a, b) => a.order - b.order).map((r) => r.stress))];
+    const head = document.createElement('tr');
+    const th0 = document.createElement('th');
+    th0.textContent = '情境';
+    head.append(th0);
+    for (const c of caps) { const th = document.createElement('th'); th.textContent = CX.capLabel(c); head.append(th); }
+    table.querySelector('thead').replaceChildren(head);
+    table.querySelector('tbody').replaceChildren(...order.map((s) => {
+      const tr = document.createElement('tr');
+      const td0 = document.createElement('td');
+      td0.textContent = s;
+      tr.append(td0);
+      for (const c of caps) {
+        const r = rows.find((q) => q.stress === s && q.cap === c);
+        const td = document.createElement('td');
+        if (r) {
+          td.dataset.source = 'stress';
+          td.dataset.field = 'total';
+          td.dataset.where = `key=${r.key}`;
+          td.textContent = CX.twd(r.total);
+        } else td.textContent = '—';
+        tr.append(td);
+      }
+      return tr;
+    }));
+  }
+  dash.onData(draw);
+})();
+</script>
