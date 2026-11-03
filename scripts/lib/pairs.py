@@ -243,6 +243,77 @@ PAIRS: dict[str, PairSpec] = {
         ),
         weekend_force_close=True,
     ),
+    # TAIFEX CCF against the perps that track 2303.TW itself (1 unit = 1 share,
+    # no ADR premium), built by scripts/research/umc_perp_bars.py. Research
+    # pairs on branch umc-perp: the perps listed 2026-09-24 (mexc) and 10-14
+    # (bitget), so the sample is weeks long. Runs on the TAIFEX clock with the
+    # weekend rule, like qff_tsm: the perp trades through every TAIFEX halt.
+    #
+    # Displacement = CCF's half tick plus the perp's half book-crossing at one
+    # leg (1M TWD), in spread units at the sample's median CCF price 139.5:
+    # 0.25 / 139.5 = 0.179, plus 0.230 (mexc) or 0.202 (mexc+bitget merged),
+    # the TAIFEX-clock-weighted median of 3-minute book snapshots 10-26..10-30
+    # (day session 36.9 / 34.3 bps, night 17.0 / 14.2). The engine rescales the
+    # whole number by ref/price, which is right for the tick and only roughly
+    # right for the perp's part.
+    "ccf_umcperp_mexc": PairSpec(
+        name="ccf_umcperp_mexc",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=2000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.5,
+                displacement=0.409,
+                displacement_ref_price=139.5,
+            ),
+        ),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / "mexc_umcstock_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "mexc_umcstock.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=2.0,
+        displacement_provenance=(
+            "OBSERVED, THIN: CCF half tick plus mexc's half crossing at 1M TWD, "
+            "median of 3-minute snapshots over 4 nights and 3 day sessions "
+            "(10-26..10-30); day sessions cost twice the nights"
+        ),
+        weekend_force_close=True,
+    ),
+    # The same with mexc's and bitget's prints as one leg: each minute's bar is
+    # their volume-weighted price, and the book is the two merged. Funding is
+    # mexc's, so this leg's funding comes from a different book than half its
+    # fills -- charge it (--funding) knowing that.
+    "ccf_umcperp": PairSpec(
+        name="ccf_umcperp",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=2000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.5,
+                displacement=0.381,
+                displacement_ref_price=139.5,
+            ),
+        ),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / "tw_umc_composite_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "mexc_umcstock.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=2.0,
+        displacement_provenance=(
+            "OBSERVED, THIN: CCF half tick plus the merged mexc+bitget book's half "
+            "crossing at 1M TWD, median of 3-minute snapshots over 4 nights and 3 "
+            "day sessions (10-26..10-30); fee is mexc's 2 bps"
+        ),
+        weekend_force_close=True,
+    ),
 }
 
 

@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>夜盤收斂參數掃描</title>
+<style>
+  /* layout: one column of chart cards, summary tiles first; two-up for the smaller pair */
+  :root {
+    color-scheme: light;
+    --surface-1: #fcfcfb; --page: #f9f9f7;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --baseline: #c3c2b7; --band: #f0efec; --other: #c3c2b7;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+    --pos: #2a78d6; --neg: #e34948; --mid: #f0efec;
+    --border: rgba(11,11,11,0.10); --good: #006300; --bad: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --surface-1: #1a1a19; --page: #0d0d0d;
+      --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --baseline: #4a4a46; --band: #242423; --other: #5a5a55;
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+      --pos: #3987e5; --neg: #e66767; --mid: #383835;
+      --border: rgba(255,255,255,0.10); --good: #0ca30c; --bad: #e66767;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1: #1a1a19; --page: #0d0d0d;
+    --text-primary: #ffffff; --text-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --baseline: #4a4a46; --band: #242423; --other: #5a5a55;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+    --pos: #3987e5; --neg: #e66767; --mid: #383835;
+    --border: rgba(255,255,255,0.10); --good: #0ca30c; --bad: #e66767;
+  }
+  html, body { margin: 0; }
+  body {
+    background: var(--page); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif;
+  }
+  .wrap {
+    padding-block: 20px; box-sizing: border-box; max-width: 1060px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  header h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; text-wrap: balance; }
+  header p { font-size: 13px; color: var(--text-secondary); margin: 0; line-height: 1.55; max-width: 72ch; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .stat { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat .v { font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat .v.up { color: var(--good); }
+  .stat .k { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 20px; min-width: 0;
+  }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  h2 { font-size: 14.5px; font-weight: 600; margin: 0 0 3px; }
+  .sub { font-size: 12.5px; color: var(--text-secondary); margin: 0 0 10px; line-height: 1.55; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0 0 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-secondary); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+  .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .ramp { display: inline-block; width: 120px; height: 8px; border-radius: 2px;
+          background: linear-gradient(to right, var(--neg), var(--mid), var(--pos)); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 12px; padding: 4px 11px; border: 0; cursor: pointer;
+                background: transparent; color: var(--text-secondary); }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--band); color: var(--text-primary); font-weight: 600; }
+  .seg button:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px; }
+  .plot { position: relative; }
+  svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .zero { stroke: var(--baseline); stroke-width: 1; }
+  .ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+  .axis-label { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .note { fill: var(--muted); font-size: 11px; }
+  .dlabel { fill: var(--text-secondary); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .crosshair { stroke: var(--baseline); stroke-width: 1; opacity: 0; }
+  .tooltip {
+    position: absolute; pointer-events: none; opacity: 0; z-index: 2;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-primary);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12); white-space: nowrap; transition: opacity 80ms;
+  }
+  .tt-t { color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+  .tt-row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .tt-row b { font-weight: 650; }
+  .tt-r { color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .foot { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+  @media (max-width: 820px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .two { grid-template-columns: minmax(0, 1fr); }
+    .card { padding: 16px 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .tooltip { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>夜盤收斂參數掃描</h1>
+    <p>CCF 對台股掛鉤 UMC 永續的夜盤收斂交易：05:00 前兩邊進場，隔天早上出場。14 晚（09-30 → 10-28），
+      1,404 個參數組合；永續腿用 MEXC 與 Bitget 合併後的盤口計成本，一口 CCF ≈ $7,913。</p>
+  </header>
+  <div class="stats">
+    <div class="stat"><div class="v up">+152</div><div class="k">基準格每筆淨利（bps），9 晚全部方向正確，成本 91</div></div>
+    <div class="stat"><div class="v">−4.4</div><div class="k">合併 Bitget 盤口後每筆少付（bps，1 口）</div></div>
+    <div class="stat"><div class="v">09:20–10:30</div><div class="k">出場時間的穩定區間，各點每筆淨利 +138 到 +152</div></div>
+    <div class="stat"><div class="v">+460 / +90</div><div class="k">第 6 晚起累計（bps）：固定基準格 / 每晚滾動重選參數</div></div>
+  </div>
+
+  <section class="card">
+    <h2>出場時間：每筆淨利</h2>
+    <p class="sub">基準格（|訊號| &gt; 100、05:00 進場），只改出場時間。灰點是單晚，藍線是平均。08:50 還沒收斂，
+      09:00 現股開盤後收斂，13:45 又跑掉；09:20–10:30 之間差不多，但同一晚換個出場時間可以差上百 bps。</p>
+    <div class="bar"><div class="legend">
+      <span><i class="sw" style="background:var(--s1)"></i>平均（9 晚）</span>
+      <span><i class="dot" style="background:var(--other)"></i>單晚</span>
+    </div></div>
+    <div class="plot" id="pExit"><svg role="img" aria-label="各出場時間的每筆淨利"></svg><div class="tooltip"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>進場門檻 × 出場時間：平均每晚淨利</h2>
+    <p class="sub">每格是 bps／晚（沒進場的晚上算 0），所以兼顧每筆賺多少和多常進場。框線是基準格；淡色格少於 4 筆，不列入選格。
+      回看長度、參考基準、進場時間 04:00–05:00 對結果幾乎沒有影響，圖中固定。</p>
+    <div class="bar"><div class="legend">
+      <span><i class="ramp"></i>虧損 ← 0 → 獲利</span><span id="heatMax"></span>
+    </div></div>
+    <div class="plot" id="pHeat"><svg role="img" aria-label="進場門檻與出場時間的熱圖"></svg><div class="tooltip"></div></div>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>永續腿成本：只用 MEXC vs 合併 Bitget</h2>
+      <p class="sub">每邊成本（bps，含 taker 手續費），各時段盤口快照的中位數。進場時段 Bitget 幾乎沒貢獻；
+        出場時段省 3.6–4.4 bps（1 口），部位愈大省愈少。只有 3 個早上的快照。</p>
+      <div class="bar">
+        <div class="seg" id="sizeSeg">
+          <button data-s="1" class="on">1 口</button><button data-s="5">5 口</button><button data-s="10">10 口</button>
+        </div>
+        <div class="legend">
+          <span><i class="sq" style="background:var(--s1)"></i>只用 MEXC</span>
+          <span><i class="sq" style="background:var(--s2)"></i>MEXC + Bitget</span>
+        </div>
+      </div>
+      <div class="plot" id="pCost"><svg role="img" aria-label="各時段的永續腿成本"></svg><div class="tooltip"></div></div>
+    </section>
+
+    <section class="card">
+      <h2>挑參數會不會反而變差</h2>
+      <p class="sub">第 6–14 晚的累計淨利（bps）。滾動重選：每晚用之前的晚上挑最佳格再交易；留一晚選格：用其他 13 晚挑。
+        固定基準格最好，用少數幾晚挑參數等於在挑雜訊。</p>
+      <div class="bar"><div class="legend">
+        <span><i class="sw" style="background:var(--s1)"></i>固定基準格</span>
+        <span><i class="sw" style="background:var(--s2)"></i>留一晚選格</span>
+        <span><i class="sw" style="background:var(--s3)"></i>滾動重選</span>
+      </div></div>
+      <div class="plot" id="pSel"><svg role="img" aria-label="固定參數與重新選參數的累計淨利"></svg><div class="tooltip"></div></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>實際成交量 vs 一口的大小</h2>
+    <p class="sub">MEXC + Bitget 在進場與出場時段每小時的成交金額（美元，對數刻度），10-20 起的平日。
+      多數日子不到一口 CCF 的金額：盤口上看得到掛單，但照這個價格能不能成交還沒驗證。</p>
+    <div class="bar"><div class="legend">
+      <span><i class="dot" style="background:var(--s1)"></i>04:00–05:00（進場）</span>
+      <span><i class="dot" style="background:var(--s2)"></i>09:00–10:00（出場）</span>
+    </div></div>
+    <div class="plot" id="pVol"><svg role="img" aria-label="進出場時段的成交金額"></svg><div class="tooltip"></div></div>
+  </section>
+
+  <p class="foot">毛利用 MEXC 的 basis 計算整條永續腿（夜盤與 Bitget 相關 0.96–0.99，Bitget 自己只有 3 晚）。
+    CCF 成本用 registry 的單口過書成本，05:00 附近的深度沒量過，多口時可能低估。只有 14 晚、四週，
+    結果是候選，不是結論。來源：scripts/research/tw_perp_night_grid.py。</p>
+</div>
+<script>
+const D = {"exit":{"labels":["08:50","09:00","09:05","09:10","09:15","09:20","09:30","09:45","10:00","10:30","11:00","12:00","13:45"],"nights":[{"label":"9/29→9/30","v":[215.2,184.2,224.0,234.4,318.7,232.4,168.0,197.7,105.7,254.9,143.7,176.3,145.3]},{"label":"9/30→10/1","v":[-64.4,70.8,45.9,38.8,-84.3,-5.0,-70.3,117.7,-32.7,65.6,83.9,7.2,20.7]},{"label":"10/5→10/6","v":[-58.0,48.1,-10.1,-28.1,129.1,307.8,254.8,217.7,317.4,243.3,231.2,230.6,253.8]},{"label":"10/6→10/7","v":[118.8,586.5,543.4,574.9,529.0,505.3,552.3,584.3,566.9,541.6,517.2,532.2,176.1]},{"label":"10/12→10/13","v":[109.4,149.4,88.5,90.1,159.9,109.0,124.4,128.3,120.7,173.0,79.8,81.7,132.0]},{"label":"10/13→10/14","v":[-25.0,53.2,-2.9,25.3,13.4,56.2,76.3,60.0,85.1,3.9,58.2,26.0,56.6]},{"label":"10/14→10/15","v":[32.7,43.7,-6.8,1.3,-2.7,7.4,92.9,46.5,59.3,15.0,39.1,-22.2,-203.5]},{"label":"10/20→10/21","v":[-33.2,52.9,-98.4,90.3,129.6,49.5,145.4,-13.8,125.1,19.6,0.1,17.7,0.3]},{"label":"10/27→10/28","v":[-133.3,-110.1,-140.2,-168.4,-71.9,-21.6,20.5,8.0,-28.4,29.8,-10.1,46.8,-109.6]}],"mean":[18.0,119.8,71.5,95.4,124.5,137.9,151.6,149.6,146.5,149.6,127.0,121.8,52.4],"med":[-25.0,53.2,-2.9,38.8,129.1,56.2,124.4,117.7,105.7,65.6,79.8,46.8,56.6],"gross":[92.1,193.9,170.1,194.0,223.2,229.4,243.1,241.1,238.1,235.7,213.0,207.8,138.4],"cost":[73.8,73.8,98.4,98.3,98.4,91.2,91.2,91.3,91.3,85.8,85.8,85.7,85.7]},"heat":{"k":[50,75,100,125,150,200],"exits":["08:50","09:00","09:05","09:10","09:15","09:20","09:30","09:45","10:00","10:30","11:00","12:00","13:45"],"per_night":[[-2.3,68.7,33.0,51.0,74.1,80.5,93.5,89.4,88.2,90.9,71.9,71.6,25.0],[11.6,77.0,46.0,61.3,80.1,88.6,97.5,96.2,94.2,96.2,81.6,78.3,33.7],[11.6,77.0,46.0,61.3,80.1,88.6,97.5,96.2,94.2,96.2,81.6,78.3,33.7],[16.2,72.0,42.7,58.6,86.1,89.0,102.5,87.8,96.5,91.5,75.7,77.8,32.2],[25.7,73.0,60.2,64.0,82.1,86.5,84.0,84.9,85.4,86.9,73.6,74.8,54.6],[23.9,55.0,54.8,57.8,60.5,52.7,51.4,55.9,48.0,56.9,47.2,50.6,23.0]],"trades":[[10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0],[9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0],[9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0],[8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0],[5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0],[2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0]],"net":[[-3.2,96.1,46.2,71.3,103.7,112.7,130.9,125.2,123.4,127.3,100.6,100.3,35.0],[18.0,119.8,71.5,95.4,124.5,137.9,151.6,149.6,146.5,149.6,127.0,121.8,52.4],[18.0,119.8,71.5,95.4,124.5,137.9,151.6,149.6,146.5,149.6,127.0,121.8,52.4],[28.3,126.0,74.7,102.5,150.6,155.8,179.3,153.6,169.0,160.1,132.4,136.1,56.4],[72.1,204.3,168.6,179.3,230.0,242.2,235.2,237.6,239.1,243.4,206.0,209.4,152.7],[167.0,385.3,383.7,404.7,423.8,368.8,360.1,391.0,336.3,398.3,330.4,354.3,160.7]],"worst":[[-194.7,-117.3,-181.6,-168.4,-84.3,-113.7,-70.3,-94.9,-84.6,-73.9,-137.0,-93.7,-203.5],[-133.3,-110.1,-140.2,-168.4,-84.3,-21.6,-70.3,-13.8,-32.7,3.9,-10.1,-22.2,-203.5],[-133.3,-110.1,-140.2,-168.4,-84.3,-21.6,-70.3,-13.8,-32.7,3.9,-10.1,-22.2,-203.5],[-133.3,-110.1,-140.2,-168.4,-71.9,-21.6,20.5,-13.8,-28.4,3.9,-10.1,-22.2,-203.5],[-58.0,48.1,-10.1,-28.1,13.4,56.2,76.3,60.0,85.1,3.9,58.2,26.0,56.6],[118.8,184.2,224.0,234.4,318.7,232.4,168.0,197.7,105.7,254.9,143.7,176.3,145.3]],"base":[2,6]},"costs":{"windows":["04–05 進場","08:45–09","09–09:15","09:15–10 出場","10–13:45"],"v":{"1":{"mexc":[8.6,19.3,47.4,41.1,33.9],"bitget":[16.2,36.2,89.1,52.0,46.0],"mexc+bitget":[8.6,19.3,43.8,36.7,31.2]},"5":{"mexc":[10.2,25.5,52.4,45.0,38.6],"bitget":[27.1,43.2,181.4,78.6,56.9],"mexc+bitget":[10.2,25.3,50.8,43.4,36.1]},"10":{"mexc":[12.8,29.0,55.3,49.3,41.2],"bitget":[43.4,57.6,235.7,97.2,70.4],"mexc+bitget":[12.5,28.8,53.2,48.2,39.2]}},"rounds":[60,15,15,45,223],"days":[3,3,3,3,3]},"sel":{"labels":["10/7→10/8","10/12→10/13","10/13→10/14","10/14→10/15","10/15→10/16","10/19→10/20","10/20→10/21","10/21→10/22","10/27→10/28"],"series":[{"name":"固定基準格","color":"var(--s1)","v":[0.0,124.4,76.3,92.9,0.0,0.0,145.4,0.0,20.5]},{"name":"留一晚選格","color":"var(--s2)","v":[0.0,124.4,76.3,92.9,0.0,0.0,-13.8,0.0,20.5]},{"name":"滾動重選","color":"var(--s3)","v":[0.0,128.3,3.9,46.5,0.0,-94.9,-13.8,0.0,20.5]}]},"vol":{"entry":{"dates":["10/20","10/21","10/22","10/23","10/26","10/27","10/28","10/29"],"total":[235071.0,4396.0,10133.0,19738.0,4966.0,4249.0,4402.0,17958.0],"mexc":[232178.0,4239.0,5198.0,4777.0,4815.0,4091.0,4232.0,4863.0],"bitget":[2893.0,157.0,4935.0,14961.0,150.0,158.0,170.0,13095.0]},"exit":{"dates":["10/20","10/21","10/22","10/23","10/26","10/27","10/28","10/29"],"total":[4981.0,116885.0,14144.0,48911.0,5069.0,5447.0,131832.0,751564.0],"mexc":[4075.0,4478.0,4094.0,4376.0,4003.0,4307.0,46786.0,377924.0],"bitget":[906.0,112408.0,10050.0,44534.0,1066.0,1140.0,85046.0,373640.0]}},"stats":{"net":152.0,"trades":9,"right":100.0,"cost":91.0,"saved":4.4,"fixed_sum":460.0,"exp_sum":90.0,"loo_sum":300.0,"cells":1404,"plateau":[138.0,152.0],"exit_saved":[3.6,4.4],"nights":14,"from":"09-30","to":"10-28","lot_usd":7913.0,"book_days":3}};
+const NS = 'http://www.w3.org/2000/svg';
+function el(p, name, attrs, style) {
+  const n = document.createElementNS(NS, name);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (style) Object.assign(n.style, style);
+  p.appendChild(n); return n;
+}
+const widthOf = node => Math.max(280, Math.round(node.getBoundingClientRect().width) || 900);
+const sgn = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v));
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  const st = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p, out = [];
+  for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+function frame(id, H) {
+  const plot = document.getElementById(id), svg = plot.querySelector('svg');
+  const W = widthOf(plot);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = '';
+  return {plot, svg, W, H, tip: plot.querySelector('.tooltip'), narrow: W < 520};
+}
+function yGrid(f, M, lo, hi, fmt, n) {
+  for (const v of ticks(lo, hi, n || 5)) {
+    const y = M.Y(v);
+    el(f.svg, 'line', {x1: M.left, x2: f.W - M.right, y1: y, y2: y, class: v === 0 ? 'zero' : 'gridline'});
+    el(f.svg, 'text', {x: M.left - 8, y: y + 4, 'text-anchor': 'end', class: 'axis-label'}).textContent = fmt(v);
+  }
+}
+function showTip(f, html, x, y) {
+  const r = f.plot.getBoundingClientRect(), px = x * r.width / f.W, right = px > r.width * 0.58;
+  f.tip.innerHTML = html;
+  f.tip.style.left = (px + (right ? -12 : 12)) + 'px';
+  f.tip.style.transform = right ? 'translateX(-100%)' : 'none';
+  f.tip.style.top = Math.max(0, y * r.height / f.H - 10) + 'px';
+  f.tip.style.opacity = 1;
+}
+
+/* 1. net by exit time */
+function chartExit() {
+  const E = D.exit, f = frame('pExit', 320), n = E.labels.length;
+  const M = {top: 26, right: 12, bottom: 30, left: 46};
+  const IW = f.W - M.left - M.right, IH = f.H - M.top - M.bottom;
+  const all = E.nights.flatMap(x => x.v).filter(v => v != null);
+  let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+  const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  const step = IW / n, X = i => M.left + (i + 0.5) * step;
+  M.Y = v => M.top + (1 - (v - lo) / (hi - lo)) * IH;
+  const a = E.labels.indexOf('09:20'), b = E.labels.indexOf('10:30');
+  el(f.svg, 'rect', {x: M.left + a * step, y: M.top, width: (b - a + 1) * step, height: IH, fill: 'var(--band)'});
+  el(f.svg, 'text', {x: M.left + (a + (b - a + 1) / 2) * step, y: M.top - 9, 'text-anchor': 'middle', class: 'note'})
+    .textContent = '穩定區間';
+  yGrid(f, M, lo, hi, sgn);
+  E.labels.forEach((l, i) => {
+    if (f.narrow && i % 2) return;
+    el(f.svg, 'text', {x: X(i), y: f.H - M.bottom + 17, 'text-anchor': 'middle', class: 'axis-label'}).textContent = l;
+  });
+  for (const nt of E.nights) nt.v.forEach((v, i) => {
+    if (v != null) el(f.svg, 'circle', {cx: X(i), cy: M.Y(v), r: 3.5, fill: 'var(--other)'});
+  });
+  let d = '';
+  E.mean.forEach((v, i) => { d += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + M.Y(v).toFixed(1); });
+  el(f.svg, 'path', {d, class: 'line', stroke: 'var(--s1)'});
+  E.mean.forEach((v, i) => el(f.svg, 'circle', {cx: X(i), cy: M.Y(v), r: 4, fill: 'var(--s1)',
+                                                  stroke: 'var(--surface-1)', 'stroke-width': 2}));
+  for (const l of ['08:50', '09:30', '13:45']) {
+    const i = E.labels.indexOf(l);
+    el(f.svg, 'text', {x: X(i), y: M.Y(E.mean[i]) - 11, 'text-anchor': 'middle', class: 'dlabel'}).textContent = sgn(E.mean[i]);
+  }
+  const cross = el(f.svg, 'line', {y1: M.top, y2: f.H - M.bottom, class: 'crosshair'});
+  E.labels.forEach((l, i) => {
+    const hit = el(f.svg, 'rect', {x: M.left + i * step, y: M.top, width: step, height: IH, fill: 'transparent'});
+    hit.onmousemove = () => {
+      cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.style.opacity = 1;
+      const vals = E.nights.map(x => x.v[i]).filter(v => v != null);
+      showTip(f, `<div class="tt-t">${l} 出場 · ${vals.length} 晚</div>` +
+        `<div class="tt-row">平均淨利 <b>${sgn(E.mean[i])} bps</b></div>` +
+        `<div class="tt-row">中位數 <b>${sgn(E.med[i])}</b> · 最差 <b>${sgn(Math.min(...vals))}</b></div>` +
+        `<div class="tt-r">毛利 ${sgn(E.gross[i])} − 成本 ${Math.round(E.cost[i])}</div>`, X(i), M.Y(E.mean[i]));
+    };
+  });
+  f.svg.onmouseleave = () => { cross.style.opacity = 0; f.tip.style.opacity = 0; };
+}
+
+/* 2. threshold x exit heatmap */
+function chartHeat() {
+  const H0 = D.heat, f = frame('pHeat', 270), rows = H0.k.length, cols = H0.exits.length;
+  const M = {top: 6, right: 12, bottom: 30, left: 56};
+  const IW = f.W - M.left - M.right, IH = f.H - M.top - M.bottom, cw = IW / cols, rh = IH / rows;
+  const max = Math.max(...H0.per_night.flat().filter(v => v != null).map(Math.abs));
+  document.getElementById('heatMax').textContent = `色階 ±${Math.round(max)} bps／晚`;
+  H0.k.forEach((k, r) => {
+    el(f.svg, 'text', {x: M.left - 8, y: M.top + (r + 0.5) * rh + 4, 'text-anchor': 'end', class: 'axis-label'})
+      .textContent = '> ' + k;
+    H0.exits.forEach((x, c) => {
+      const v = H0.per_night[r][c], tr = H0.trades[r][c];
+      const p = v == null ? 0 : Math.round(Math.abs(v) / max * 100);
+      const fill = v == null ? 'var(--band)'
+        : `color-mix(in oklab, var(${v >= 0 ? '--pos' : '--neg'}) ${p}%, var(--mid))`;
+      const cx = M.left + c * cw, cy = M.top + r * rh;
+      const cell = el(f.svg, 'rect', {x: cx + 1, y: cy + 1, width: Math.max(1, cw - 2), height: Math.max(1, rh - 2), rx: 2},
+                      {fill, opacity: (tr || 0) < 4 ? 0.4 : 1});
+      cell.onmousemove = () => showTip(f, `<div class="tt-t">|訊號| &gt; ${k} · ${x} 出場</div>` +
+        `<div class="tt-row">每晚 <b>${sgn(v)} bps</b></div>` +
+        `<div class="tt-row">每筆 <b>${sgn(H0.net[r][c])}</b> · ${tr || 0} 筆</div>` +
+        `<div class="tt-r">最差一筆 ${sgn(H0.worst[r][c])}${(tr || 0) < 4 ? ' · 少於 4 筆' : ''}</div>`,
+        cx + cw / 2, cy + rh / 2);
+    });
+  });
+  const [br, bc] = H0.base;
+  el(f.svg, 'rect', {x: M.left + bc * cw + 0.5, y: M.top + br * rh + 0.5, width: cw - 1, height: rh - 1, rx: 2,
+                     fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 1.5});
+  H0.exits.forEach((x, c) => {
+    if (f.narrow && c % 2) return;
+    el(f.svg, 'text', {x: M.left + (c + 0.5) * cw, y: f.H - M.bottom + 17, 'text-anchor': 'middle', class: 'axis-label'})
+      .textContent = x;
+  });
+  f.svg.onmouseleave = () => { f.tip.style.opacity = 0; };
+}
+
+/* 3. perp leg cost by window */
+let costSize = '1';
+function barPath(x, y, w, h, r) {
+  r = Math.min(r, h, w / 2);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+function chartCost() {
+  const C = D.costs, f = frame('pCost', 270), v = C.v[costSize];
+  const M = {top: 24, right: 8, bottom: 34, left: 38};
+  const IW = f.W - M.left - M.right, IH = f.H - M.top - M.bottom;
+  const hi = Math.max(...Object.values(C.v).flatMap(s => [...s['mexc'], ...s['mexc+bitget']])) * 1.1;
+  M.Y = y => M.top + (1 - y / hi) * IH;
+  yGrid(f, M, 0, hi, x => Math.round(x), 4);
+  const g = C.windows.length, gw = IW / g, bw = Math.min(26, (gw - 14) / 2);
+  C.windows.forEach((w, i) => {
+    const cx = M.left + (i + 0.5) * gw;
+    [['mexc', 'var(--s1)', cx - bw - 1], ['mexc+bitget', 'var(--s2)', cx + 1]].forEach(([bk, color, x]) => {
+      const val = v[bk][i];
+      el(f.svg, 'path', {d: barPath(x, M.Y(val), bw, M.Y(0) - M.Y(val), 4), fill: color});
+    });
+    const saved = v['mexc'][i] - v['mexc+bitget'][i];
+    el(f.svg, 'text', {x: cx, y: M.Y(Math.max(v['mexc'][i], v['mexc+bitget'][i])) - 7, 'text-anchor': 'middle', class: 'note'})
+      .textContent = saved >= 0.05 ? '省 ' + saved.toFixed(1) : '≈';
+    const lab = el(f.svg, 'text', {x: cx, y: f.H - M.bottom + 16, 'text-anchor': 'middle', class: 'axis-label'});
+    const parts = w.split(' ');
+    lab.textContent = parts[0];
+    if (parts[1]) el(f.svg, 'text', {x: cx, y: f.H - M.bottom + 29, 'text-anchor': 'middle', class: 'axis-label'}).textContent = parts[1];
+    const hit = el(f.svg, 'rect', {x: cx - gw / 2, y: M.top, width: gw, height: IH, fill: 'transparent'});
+    hit.onmousemove = () => showTip(f, `<div class="tt-t">${w.replace(' ', ' · ')} · ${costSize} 口</div>` +
+      `<div class="tt-row"><i class="sq" style="background:var(--s1)"></i>只用 MEXC <b>${v['mexc'][i].toFixed(1)}</b></div>` +
+      `<div class="tt-row"><i class="sq" style="background:var(--s2)"></i>MEXC + Bitget <b>${v['mexc+bitget'][i].toFixed(1)}</b></div>` +
+      `<div class="tt-r">只用 Bitget ${v['bitget'][i].toFixed(1)} · ${C.rounds[i]} 次快照、${C.days[i]} 天</div>`,
+      cx, M.Y(v['mexc'][i]));
+  });
+  f.svg.onmouseleave = () => { f.tip.style.opacity = 0; };
+}
+document.querySelectorAll('#sizeSeg button').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('#sizeSeg button').forEach(x => x.classList.toggle('on', x === btn));
+  costSize = btn.dataset.s; chartCost();
+}));
+
+/* 4. selection scored out of sample */
+function chartSel() {
+  const S = D.sel, f = frame('pSel', 270), n = S.labels.length;
+  const cum = S.series.map(s => { let c = 0; return s.v.map(v => (c += v || 0)); });
+  const M = {top: 14, right: f.narrow ? 12 : 64, bottom: 30, left: 44};
+  const IW = f.W - M.left - M.right, IH = f.H - M.top - M.bottom;
+  let lo = Math.min(0, ...cum.flat()), hi = Math.max(0, ...cum.flat());
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const X = i => M.left + i / (n - 1) * IW;
+  M.Y = v => M.top + (1 - (v - lo) / (hi - lo)) * IH;
+  yGrid(f, M, lo, hi, sgn, 4);
+  S.labels.forEach((l, i) => {
+    if (i % (f.narrow ? 3 : 2)) return;
+    el(f.svg, 'text', {x: X(i), y: f.H - M.bottom + 17, 'text-anchor': 'middle', class: 'axis-label'}).textContent = l.split('→')[1];
+  });
+  S.series.forEach((s, k) => {
+    let d = '';
+    cum[k].forEach((v, i) => { d += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + M.Y(v).toFixed(1); });
+    el(f.svg, 'path', {d, class: 'line', stroke: s.color});
+    cum[k].forEach((v, i) => el(f.svg, 'circle', {cx: X(i), cy: M.Y(v), r: 3.5, fill: s.color,
+                                                   stroke: 'var(--surface-1)', 'stroke-width': 1.5}));
+  });
+  if (!f.narrow) {
+    const ends = S.series.map((s, k) => ({k, y: M.Y(cum[k][n - 1])})).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 14);
+    for (const e of ends) el(f.svg, 'text', {x: X(n - 1) + 8, y: e.y + 4, class: 'dlabel'}).textContent = sgn(cum[e.k][n - 1]);
+  }
+  const cross = el(f.svg, 'line', {y1: M.top, y2: f.H - M.bottom, class: 'crosshair'});
+  f.svg.onmousemove = ev => {
+    const r = f.svg.getBoundingClientRect(), sx = (ev.clientX - r.left) * f.W / r.width;
+    const i = Math.max(0, Math.min(n - 1, Math.round((sx - M.left) / IW * (n - 1))));
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.style.opacity = 1;
+    showTip(f, `<div class="tt-t">${S.labels[i]}（當晚 / 累計）</div>` + S.series.map((s, k) =>
+      `<div class="tt-row"><i class="sw" style="background:${s.color}"></i>${s.name} <b>${sgn(s.v[i])}</b> / ${sgn(cum[k][i])}</div>`).join(''),
+      X(i), M.Y(Math.max(...cum.map(c => c[i]))));
+  };
+  f.svg.onmouseleave = () => { cross.style.opacity = 0; f.tip.style.opacity = 0; };
+}
+
+/* 5. traded notional vs the lot */
+function chartVol() {
+  const V = D.vol, f = frame('pVol', 260), dates = V.entry.dates, n = dates.length, lot = D.stats.lot_usd;
+  const M = {top: 14, right: f.narrow ? 12 : 70, bottom: 30, left: 50};
+  const IW = f.W - M.left - M.right, IH = f.H - M.top - M.bottom;
+  const vals = [...V.entry.total, ...V.exit.total, lot, lot * 10].filter(v => v > 0);
+  const l0 = Math.floor(Math.log10(Math.min(...vals))), l1 = Math.ceil(Math.log10(Math.max(...vals)));
+  const X = i => M.left + (i + 0.5) * IW / n;
+  M.Y = v => M.top + (1 - (Math.log10(Math.max(v, 1)) - l0) / (l1 - l0)) * IH;
+  const money = v => v >= 1e6 ? '$' + v / 1e6 + 'M' : v >= 1e3 ? '$' + v / 1e3 + 'k' : '$' + v;
+  for (let e = l0; e <= l1; e++) {
+    const y = M.Y(Math.pow(10, e));
+    el(f.svg, 'line', {x1: M.left, x2: f.W - M.right, y1: y, y2: y, class: 'gridline'});
+    el(f.svg, 'text', {x: M.left - 8, y: y + 4, 'text-anchor': 'end', class: 'axis-label'}).textContent = money(Math.pow(10, e));
+  }
+  for (const [v, label] of [[lot, '1 口'], [lot * 10, '10 口']]) {
+    el(f.svg, 'line', {x1: M.left, x2: f.W - M.right, y1: M.Y(v), y2: M.Y(v), class: 'ref'});
+    el(f.svg, 'text', {x: f.narrow ? f.W - M.right : f.W - M.right + 6, y: M.Y(v) + (f.narrow ? -5 : 4),
+                       'text-anchor': f.narrow ? 'end' : 'start', class: 'note'}).textContent = label;
+  }
+  dates.forEach((d, i) => {
+    if (f.narrow && i % 2) return;
+    el(f.svg, 'text', {x: X(i), y: f.H - M.bottom + 17, 'text-anchor': 'middle', class: 'axis-label'}).textContent = d;
+  });
+  [[V.entry, 'var(--s1)'], [V.exit, 'var(--s2)']].forEach(([s, color]) => {
+    let d = '';
+    s.total.forEach((v, i) => { d += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + M.Y(v).toFixed(1); });
+    el(f.svg, 'path', {d, class: 'line', stroke: color, 'stroke-width': 1.5, opacity: 0.6});
+    s.total.forEach((v, i) => el(f.svg, 'circle', {cx: X(i), cy: M.Y(v), r: 4.5, fill: color,
+                                                    stroke: 'var(--surface-1)', 'stroke-width': 2}));
+  });
+  const fmt = v => '$' + Math.round(v).toLocaleString('en-US');
+  dates.forEach((d, i) => {
+    const hit = el(f.svg, 'rect', {x: X(i) - IW / n / 2, y: M.top, width: IW / n, height: IH, fill: 'transparent'});
+    hit.onmousemove = () => showTip(f, `<div class="tt-t">${d}</div>` +
+      `<div class="tt-row"><i class="dot" style="background:var(--s1)"></i>04–05 <b>${fmt(V.entry.total[i])}</b></div>` +
+      `<div class="tt-r">MEXC ${fmt(V.entry.mexc[i])} · Bitget ${fmt(V.entry.bitget[i])}</div>` +
+      `<div class="tt-row"><i class="dot" style="background:var(--s2)"></i>09–10 <b>${fmt(V.exit.total[i])}</b></div>` +
+      `<div class="tt-r">MEXC ${fmt(V.exit.mexc[i])} · Bitget ${fmt(V.exit.bitget[i])}</div>`,
+      X(i), M.Y(Math.max(V.entry.total[i], V.exit.total[i])));
+  });
+  f.svg.onmouseleave = () => { f.tip.style.opacity = 0; };
+}
+
+function renderAll() { chartExit(); chartHeat(); chartCost(); chartSel(); chartVol(); }
+let rz, lastW = 0;
+const wrap = document.querySelector('.wrap');
+new ResizeObserver(() => {
+  const w = widthOf(wrap);
+  if (w === lastW) return;
+  lastW = w; clearTimeout(rz); rz = setTimeout(renderAll, 60);
+}).observe(wrap);
+renderAll();
+</script>
+</body>
+</html>

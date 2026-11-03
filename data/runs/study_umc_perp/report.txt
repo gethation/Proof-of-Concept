@@ -1,0 +1,121 @@
+
+=== 1. fees, base tier (bps per side) ===
+            taker_bps maker_bps                                                                                       source
+bybit             5.5       2.0  Bybit non-VIP derivatives schedule; listing notice gives no stock-perp rate (ccxt: 6.0/1.0)
+gate              7.5      -1.0                    api: contracts/UMC_USDT taker_fee_rate/maker_fee_rate (maker is a rebate)
+htx               5.0       2.0                                                                    ccxt default, unconfirmed
+bingx             5.0       2.0                                       api: swap/v2/quote/contracts takerFeeRate/makerFeeRate
+hyperliquid       0.9       0.3       approx: HIP-3 = 2x base 4.5/1.5 at deployerFeeScale 1.0, growth mode -90%; unconfirmed
+mexc              2.0       0.0                                               api: contract/detail takerFeeRate/makerFeeRate
+weex              8.0       2.0                                                            ccxt market metadata, unconfirmed
+bitget            6.0       2.0                                          api: mix/market/contracts takerFeeRate/makerFeeRate
+{
+ "ADR leg (IBKR + half 1c spread) per side @ $7,500": 5.53,
+ "ADR leg (IBKR + half 1c spread) per side @ $31,000": 5.53
+}
+
+=== 2. traded notional 10-19 .. 10-26 (USDT) ===
+             und  usd_per_day  pct_minutes_traded  median_usd_per_traded_min  US RTH %usd  US RTH %time  CCF day %usd  CCF day %time  weekend %usd  weekend %time  other %usd  other %time  weekend_usd/time
+venue                                                                                                                                                                                                       
+bybit        adr     24162.65                9.56                      19.94        22.76         19.35         16.51          14.88         32.05          30.80       28.68        34.97              1.04
+zoomex       adr     24162.65                9.56                      19.94        22.76         19.35         16.51          14.88         32.05          30.80       28.68        34.97              1.04
+gate         adr      1043.29                1.24                      22.50        18.28         19.33         33.89          11.88         31.82          30.33       16.01        32.31              1.05
+htx          adr    382029.64               99.82                     265.41        19.09         19.35         15.49          14.88         30.12          30.80       35.31        34.97              0.98
+bingx        adr   1229066.68              100.00                     821.88        19.36         19.35         15.01          14.88         30.65          30.80       34.98        34.97              0.99
+hyperliquid  adr      9317.70                2.33                      53.72        76.93          5.13          1.97           2.98         20.87          30.36        0.24         8.04              0.69
+mexc          tw    558358.41               99.89                      68.32        47.15         19.35         12.62          14.88          5.53          30.80       34.71        34.97              0.18
+weex          tw    151702.49               99.84                     105.78        21.80         19.35         13.28          11.90         29.75          30.36       35.17        32.42              0.98
+bitget        tw    376330.20               17.53                      29.93        38.97         19.35         11.85          13.24          5.30          30.36       43.89        34.97              0.17
+
+=== 3. tracking at 60 minutes, since 10-12 ===
+                          hours  corr_60m  beta_60m  basis_med_bps  basis_sd_bps
+venue  ref       session                                                        
+bybit  ADR       US RTH      60      0.93      0.97          14.73         34.28
+       CCF/fx x5 US RTH      54      0.85      0.83          51.59         61.12
+                 CCF day     45      0.76      0.62          35.95         87.17
+gate   ADR       US RTH      30      0.49      0.41          19.02        140.20
+       CCF/fx x5 US RTH      24      0.43      0.34          91.54        135.07
+                 CCF day     15      0.50      0.57          74.39        189.27
+htx    ADR       US RTH      48      0.92      1.14           0.00         35.19
+       CCF/fx x5 US RTH      42      0.85      0.92          46.15         55.49
+                 CCF day     30      0.66      0.66          50.19         75.62
+bingx  ADR       US RTH      60      0.87      0.90          43.52         55.16
+       CCF/fx x5 US RTH      54      0.77      0.77          81.61         82.04
+                 CCF day     20      0.66      0.44          31.65        132.31
+mexc   CCF/fx    US RTH      54      0.41      0.37          57.11        139.24
+                 CCF day     45      0.70      0.65          -0.23         60.14
+weex   CCF/fx    US RTH      24      0.39      0.29           8.89        156.35
+                 CCF day     15      0.77      0.98          24.67         53.55
+bitget CCF/fx    US RTH      24      0.29      0.15           8.97        157.15
+                 CCF day     17      0.72      0.82           6.62         53.91
+
+=== 4. funding since 10-12 ===
+             settlements  per_day  mean_bps_day  mean_abs_bps_day  max_abs_bps  pct_zero
+venue                                                                                   
+bybit                 45      3.0         -0.45              0.45         6.81     97.78
+gate                  22      3.0          0.27              0.27         1.00     90.91
+htx                  100     24.0          0.00              0.00         0.00    100.00
+bingx                 45      3.0         -1.30              1.50         0.50      0.00
+hyperliquid          353     24.0        -12.59             54.37        10.03      0.00
+mexc                  45      3.0          0.52              2.47         3.01     44.44
+weex                  45      3.0         -0.27              2.05         1.08      0.00
+bitget                36      3.0         -0.25              0.25         3.01     97.22
+
+=== 5. order books, median per session; 8651 venue-snapshots 10-26 08:36 .. 10-28 08:37 UTC ===
+                     snapshots  spread_bps  depth_25bp_usd  depth_50bp_usd  depth_100bp_usd  take_7k_bps  take_31k_bps  pct_unfillable_7k  pct_unfillable_31k
+venue       session                                                                                                                                          
+bingx       CCF day        200       71.83            0.00           41.62           590.19       182.25        310.15               0.00                0.00
+            US RTH         260       67.34            0.00           46.13           789.53       164.86        278.04               0.00                0.00
+            other          501       57.64            0.00           49.10           559.03       181.32        287.32               0.00                0.00
+bitget      CCF day        198       48.32           22.81        43920.93        191023.28        39.42         48.11               0.00                0.00
+            US RTH         260       15.64        53281.54       110915.34        333305.16         8.71         19.01               0.00                0.00
+            other          501       25.95        31890.34        81488.58        298910.76        25.58         31.08               0.00                0.00
+bybit       CCF day        200       66.01            0.00           45.54           833.60       210.47        761.31               0.00                1.00
+            US RTH         260       62.99            0.00           45.38           828.24       195.57        784.38               0.00                1.54
+            other          502       53.19            0.00           48.49           630.31       207.02        748.76               0.00                1.39
+gate        CCF day        200      193.98            0.00            0.00           609.07       175.44           NaN               0.50              100.00
+            US RTH         260      180.60            0.00            0.00          4011.73       108.35        159.30               0.00                0.00
+            other          502      257.98            0.00            0.00             0.00       199.08           NaN               0.00              100.00
+htx         CCF day        200      223.14            0.00            0.00             0.00       349.58           NaN              71.00              100.00
+            US RTH         260      154.08            0.00            0.00         19191.24        89.53        100.69              13.85               95.38
+            other          502      220.65            0.00            0.00             0.00       307.25        213.93              73.90               99.00
+hyperliquid CCF day        200      272.55            0.00            0.00             0.00       198.17        319.75               0.00                2.50
+            US RTH         260       28.04        34037.42       245148.47        258694.76        15.03         26.20               0.00                1.54
+            other          502      205.99            0.00            0.00             0.00       182.79        286.71               0.00                3.78
+mexc        CCF day        200       47.66          263.02       290880.45       1442927.81        32.41         36.49               0.00                0.00
+            US RTH         260       23.48       250918.93       763923.11       2808647.60        14.41         16.21               0.00                0.00
+            other          500       36.67       115828.46       606665.75       2582327.51        22.64         23.62               0.00                0.00
+weex        CCF day        200      124.42            0.00            0.00           137.28       367.45        389.61               0.00                0.00
+            US RTH         260      130.38            0.00            0.00            57.77       649.59        699.68               0.00                0.00
+            other          502      130.38            0.00            0.00            60.49       648.09        698.66               0.00                0.00
+zoomex      CCF day        199       66.01            0.00           50.49           833.58       210.78        760.61               0.00                1.51
+            US RTH         260       62.58            0.00           44.64           819.70       195.57        789.09               0.00                0.38
+            other          502       53.19            0.00           48.49           630.31       207.36        748.94               0.00                1.00
+
+=== 6. taker round trip per leg (bps of notional) and its excess over the ADR leg ===
+                     rt_7k_bps  rt_7k_vs_adr_bps  rt_31k_bps  rt_31k_vs_adr_bps
+venue       session                                                            
+bingx       CCF day     374.50            363.44      630.29             619.23
+            US RTH      339.72            328.66      566.08             555.02
+            other       372.64            361.58      584.65             573.58
+bitget      CCF day      90.84             79.78      108.23              97.16
+            US RTH       29.43             18.36       50.01              38.95
+            other        63.15             52.09       74.15              63.09
+bybit       CCF day     431.94            420.88     1533.63            1522.56
+            US RTH      402.13            391.07     1579.75            1568.69
+            other       425.04            413.98     1508.53            1497.46
+gate        CCF day     365.87            354.81         NaN                NaN
+            US RTH      231.71            220.64      333.60             322.53
+            other       413.16            402.10         NaN                NaN
+htx         CCF day     709.17            698.11         NaN                NaN
+            US RTH      189.07            178.00      211.37             200.31
+            other       624.50            613.44      437.86             426.80
+hyperliquid CCF day     398.14            387.07      641.30             630.24
+            US RTH       31.86             20.80       54.19              43.13
+            other       367.39            356.33      575.22             564.16
+mexc        CCF day      68.82             57.76       76.98              65.92
+            US RTH       32.82             21.76       36.43              25.37
+            other        49.28             38.22       51.25              40.18
+weex        CCF day     750.91            739.84      795.22             784.16
+            US RTH     1315.17           1304.11     1415.35            1404.29
+            other      1312.17           1301.11     1413.33            1402.26
