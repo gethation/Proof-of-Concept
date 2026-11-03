@@ -1,0 +1,468 @@
+# CCF against the Taiwan-linked UMC perps: the idea and the evidence
+
+Status as of 2026-11-03. Everything here lives on branch `umc-perp`
+(worktree `.claude/worktrees/umc-perp`) and is uncommitted. Sample:
+2026-09-29 08:45 to 2026-11-03 04:59 Taipei, 34.8 calendar days, one month
+in which UMC fell from 168.5 to 106 TWD. Money is TWD unless marked.
+
+## 1. The idea
+
+Two instruments reference the same share, UMC (2303.TW):
+
+* **CCF**, the TAIFEX stock future: 2,000 shares, TWD, day and night
+  sessions.
+* **USDT perps whose index is the Taiwan share**: MEXC `UMCSTOCK_USDT` and
+  Bitget `TWUMCUSDT`. Priced per Taiwan share (~3.2–3.8 USDT).
+  These are not the ADR-linked UMC perps (~18.7 USDT = 1 ADR), which have no
+  book outside US hours.
+
+Both legs reference one share, so the spread carries no ADR premium. Its
+moves are the perp straying from the share and coming back.
+
+**Why the perp strays.** During CCF's night session, CCF follows the US ADR
+(60-minute correlation 0.89) while the perps barely do (0.14). The basis
+drifts, with an sd of 194 bps at the night's end. At the Taiwan cash open the
+perps' index resets to the cash price, which opens near where CCF's night
+left it. The perp moves and CCF does not: regressing the 05:00→10:00 basis
+change on the 05:00 deviation gives a slope of −1.18, of which the perp leg
+contributes −1.21 and CCF 0.01. Share of the 05:00 deviation still open
+(median of 9 nights over 100 bps):
+
+| 08:50 | 09:00 | 09:15 | 09:30 | 10:00 | 13:45 |
+|---|---|---|---|---|---|
+| 0.67 | 0.06 | 0.08 | −0.31 | −0.13 | 0.32 |
+
+Bitget's perp drifts with MEXC's. From 10-19, their basis to CCF correlates
+0.99 (US-hours night) and 0.96 (rest of night), with the same sd. The drift
+belongs to the Taiwan-linked perps as a group.
+
+Inside a session the basis also swings 50–200 bps with 4–17 minute
+half-lives. Most of that is one leg's last trade bouncing between bid and
+ask (section 6.1).
+
+**The strategy as tested** is the repo's standard z-score mean reversion
+(`backtest/engine.py`) on the CCF/perp spread:
+
+* `fair = perp_close × USDT/TWD / share_ratio` (share_ratio 1), and
+  `spread = (fair − ccf) / (fair + ccf) × 200`, so 1 unit ≈ 1%.
+* z is (spread − rolling mean) / rolling sample std over `window` 1-minute
+  bars on the TAIFEX session grid: day 08:45–13:45, night 17:25–05:00,
+  ~995 bars per trading day.
+* Each threshold is shifted by the displacement (half the round-trip book
+  width, in spread units): `z_short = z − disp/std`, `z_long = z + disp/std`.
+* Short the spread (long CCF, short perp) when `z_short > entry_z`. Long it
+  (short CCF, long perp) when `z_long < −entry_z`.
+* A short exits when `z_long < −exit_z`, a long when `z_short > exit_z`. A
+  positive exit_z therefore waits for the spread to overshoot the mean.
+* Signals are taken at a bar's close and filled at the next bar's open, on
+  both legs.
+* Entries that cannot fill within 15 minutes are dropped. Positions are
+  force-closed before weekend halts, because the perp trades through the
+  weekend while CCF does not.
+* Each leg is 1M TWD: CCF contracts = round(1M / (2,000 × price)), so 3 at
+  168 and 5 at 106. The perp quantity matches that notional.
+* The engine books against 2M TWD of capital (1x).
+
+## 2. Instruments
+
+| | CCF | MEXC `UMCSTOCK_USDT` | Bitget `TWUMCUSDT` |
+|---|---|---|---|
+| unit | 2,000 shares | contract size 0.01, min 1 contract | — |
+| tick | 0.5 TWD at ≥100 TWD, 0.1 below 100 | 0.001 USDT | — |
+| hours | day 08:45–13:45, night 17:25–05:00 | 24/7 | 24/7 |
+| listed / first bars | — | 2026-09-24 | listed 10-14, bars from 10-19 |
+| taker / maker fee | 88 TWD per contract per side + tax 0.002% of notional | 2 bps / 0 | 6 bps |
+| margin | TAIFEX tier 2 (updated 11-02): initial 16.2%, maintenance 12.42%, settlement 12% | max 20x; initial 5%, maintenance 2% | — |
+| funding | — | every 8h; since 09-29 mean +0.41 bps per settlement, mean abs 1.03 bps | — |
+
+* TAIFEX tier 3 would be 20.25% initial and 15.53% maintenance.
+* WEEX's `UMCUSDT` prints the same basis as MEXC, to the bps on two nights,
+  and its book is 370–650 bps a side.
+
+## 3. Costs
+
+**Engine cost model** (`scripts/lib/pairs.py`, pairs `ccf_umcperp` and
+`ccf_umcperp_mexc`):
+
+* Displacement per side at reference price 139.5, scaled by 139.5 / CCF
+  price. The whole figure scales, including the perp part, so at 106 the
+  engine charges the perp ~27 bps per side.
+  * merged book: 0.381 = CCF half tick 0.179 (0.25/139.5) + perp half
+    crossing 0.202;
+  * MEXC alone: 0.409 (perp 0.230).
+* The perp half crossing is at 1M TWD, clock-weighted over 4 nights and
+  3 day sessions (10-26..10-30), from 3-minute snapshots.
+* Fees: MEXC 2 bps, plus TAIFEX fee and tax.
+* Funding is off in every grid number below. Switched on, the top cells
+  change by about +450 TWD: 18–24 settlements, a small net receipt.
+
+**Perp half book crossing at 1M TWD (~$30.6k)**, bps, median of 3-minute
+rounds:
+
+| session | MEXC | MEXC+Bitget |
+|---|---|---|
+| day | 36.9 | 34.3 |
+| night | 17.0 | 14.2 |
+| clock-weighted | 23.0 | 20.3 |
+
+**Perp cost per side by window**, including the taker fee, in bps, at 1 / 5
+/ 10 CCF lots (1 lot = $7,913 then). Weekdays, 3 mornings, 15 rounds in each
+open window:
+
+| window | Bitget | MEXC | MEXC+Bitget |
+|---|---|---|---|
+| 04:00–05:00 | 16.2 / 27.1 / 43.4 | 8.6 / 10.2 / 12.8 | 8.6 / 10.2 / 12.5 |
+| 08:45–09:00 | 36.2 / 43.2 / 57.6 | 19.3 / 25.5 / 29.0 | 19.3 / 25.3 / 28.8 |
+| 09:00–09:15 | 89.1 / 181.4 / 235.7 | 47.4 / 52.4 / 55.3 | 43.8 / 50.8 / 53.2 |
+| 09:15–10:00 | 52.0 / 78.6 / 97.2 | 41.1 / 45.0 / 49.3 | 36.7 / 43.4 / 48.2 |
+| 10:00–13:45 | 46.0 / 56.9 / 70.4 | 33.9 / 38.6 / 41.2 | 31.2 / 36.1 / 39.2 |
+
+**Earlier per-side estimates at one CCF lot** (basis study, CCF at ~128.5):
+
+* CCF: 25.5 bps.
+* MEXC: day 34.6, US RTH 16.4, rest of night 24.3.
+* Bitget: day 45.4, US RTH 14.8, rest of night 21.1.
+* A round trip came to ~100–120 bps for CCF/MEXC and ~140 for CCF/Bitget.
+
+**Perp traded notional, 09:00–10:00, USD per weekday** (MEXC + Bitget):
+
+| 10-20 | 10-21 | 10-22 | 10-23 | 10-26 | 10-27 | 10-28 | 10-29 |
+|---|---|---|---|---|---|---|---|
+| 4,981 | 116,885 | 14,144 | 48,911 | 5,069 | 5,447 | 131,832 | 751,564 |
+
+On quiet days MEXC alone prints ~$4–5k an hour. One 1M TWD leg is ~$30.6k.
+
+## 4. Data
+
+* **CCF**: TAIFEX 1-minute front month (`data/bars/taifex/ccf1_1m.csv`).
+  39.2% of frame minutes have no CCF print and carry the last price forward.
+* **Perps**: 1-minute bars, plus a volume-weighted MEXC+Bitget composite
+  (`data/bars/umc_perp/`). Minutes with no trade are forward-filled at zero
+  volume.
+* **Funding**: `data/funding/mexc_umcstock.csv`.
+* **FX**: BitoPro USDT/TWD 1-minute bars.
+* **Spread frame**: 21,933 rows. Mean −0.18, sd 1.59, min −11.54, max 5.05
+  (spread units).
+* `Daily_2026_11_03.zip` was night-only when fetched and is not in the
+  cache. The 11-02 night session is in the bars.
+
+## 5. Parameters searched
+
+`scripts/report/grid.py`:
+
+* window: 390, 780, 1170, 1560, 1950, 2340, 3120, 3900;
+* entry_z: 1.5–4.0 in steps of 0.5;
+* exit_z: 0, 0.25, 0.5.
+
+That is 144 cells. The screen requires all of:
+
+* at least 15 trades;
+* a median of at least 2 ticks per trade;
+* at most 15% of trades under 1 tick;
+* a neighbour mean Sharpe at or above the grid median (5.56).
+
+## 6. Results
+
+### 6.1 Basis study before the grid (5-minute buckets, 09-29..10-28)
+
+Rule: short the basis when it is *k* bps above its trailing 2-day median,
+long when below, out when it crosses back. Net bps per trade:
+
+| pair | k | fill same bucket | fill next bucket | + per-session reference | + flat each session |
+|---|---|---|---|---|---|
+| CCF / MEXC | 100 | +69 (86% win) | −21 | −53 | −76 |
+| | 200 | +191 | +83 (23 trades) | +31 | −62 |
+| CCF / Bitget | 100 | +27 | −16 | −40 | −74 |
+
+The night-to-open trade was tested on its own:
+
+* Rule: enter before 05:00 when the deviation exceeds 100 bps; exit the next
+  morning.
+
+| exit | nights | right way | gross | cost | net | worst |
+|---|---|---|---|---|---|---|
+| 09:00 | 9 | 89% | 194 | 105 | +89 | −141 |
+| 09:15 | 9 | 100% | 223 | 105 | +118 | −91 |
+| 09:30 | 9 | 100% | 243 | 105 | +138 | −84 |
+| 10:00 | 9 | 100% | 238 | 105 | +133 | −46 |
+| 13:45 | 9 | 78% | 138 | 105 | +33 | −223 |
+
+* Day-only variant (signal 08:50, fill 08:55, exit 09:30): 11 mornings, 73%
+  right way, net +48 bps.
+* A sweep of this rule over 14 nights found a plateau: k 75–150, entry
+  04:00–05:00, exit 09:20–10:30. The base cell netted +152 bps per trade
+  against a cost of 91.
+* Scored out of sample, re-picking the cell did worse than the fixed base:
+  * leave-one-out: 86 bps per night vs 97.5;
+  * expanding window: 10 vs 51 on nights 6 and later.
+
+### 6.2 Z-score grid (data to 11-03)
+
+* Composite leg (`ccf_umcperp`): 17 of 144 cells pass.
+* MEXC alone (`ccf_umcperp_mexc`): 14 pass, top cell +455,851, Sharpe 10.85.
+
+Survivors on the composite, in engine fills:
+
+| window | entry_z | exit_z | trades | net | median ticks | Sharpe |
+|---|---|---|---|---|---|---|
+| 2340 | 1.5 | 0.5 | 16 | 438,668 | 5.9 | 10.43 |
+| 2340 | 1.5 | 0 | 16 | 377,583 | 4.8 | 9.11 |
+| 2340 | 1.5 | 0.25 | 16 | 390,568 | 5.1 | 9.05 |
+| 1170 | 1.5 | 0 | 32 | 412,036 | 3.4 | 9.00 |
+| 1950 | 1.5 | 0.5 | 20 | 406,439 | 5.8 | 8.82 |
+| 1950 | 1.5 | 0 | 22 | 367,919 | 4.6 | 8.67 |
+| 780 | 2.0 | 0 | 22 | 349,303 | 4.1 | 8.58 |
+| 1950 | 1.5 | 0.25 | 21 | 379,653 | 4.6 | 8.29 |
+| 780 | 2.0 | 0.5 | 20 | 318,127 | 4.2 | 7.07 |
+| 1560 | 1.5 | 0.25 | 20 | 315,236 | 4.3 | 6.80 |
+| 1560 | 1.5 | 0.5 | 18 | 321,735 | 4.8 | 6.78 |
+| 780 | 1.5 | 0 | 38 | 367,434 | 2.8 | 6.75 |
+| 1170 | 1.5 | 0.5 | 27 | 399,215 | 4.4 | 6.75 |
+| 780 | 2.0 | 0.25 | 20 | 296,883 | 3.9 | 6.64 |
+| 1170 | 1.5 | 0.25 | 29 | 376,370 | 3.6 | 6.46 |
+| 1560 | 1.5 | 0 | 20 | 270,128 | 3.6 | 6.21 |
+| 780 | 1.5 | 0.25 | 35 | 345,720 | 3.3 | 6.17 |
+
+**Top cell w2340 e1.5 x0.5:**
+
+* Gross 581,465, fill costs 142,797, net 438,668.
+* All 16 trades won: 10 short, 6 long.
+* Median hold 8.3 h, longest 20 h.
+* Max drawdown on 2M is 2.4%.
+* 103 entry signals were dropped by the 15-minute fill limit.
+
+**w1950 e1.5 x0.5:** gross 583,152, costs 176,713, net 406,439, 95% won.
+One exit was a forced weekend/halt close.
+
+### 6.3 Where the profit sits
+
+Net by holding pattern, w2340 e1.5 x0.5:
+
+| pattern | trades | net | share |
+|---|---|---|---|
+| night → next day session | 6 | 133,174 | 30% |
+| day only | 2 | 54,520 | 12% |
+| night only | 3 | 66,353 | 15% |
+| longer | 5 | 184,622 | 42% |
+
+* In the other top cells, night→day trades carry 31–54% of the net.
+* Summed over every cell with at least 5 trades: night→day 12.56M, same
+  session 8.87M, longer 4.37M (total 25.80M).
+* 95% of those 97 cells are profitable on same-session trades alone.
+
+Trades of w2340 e1.5 x0.5:
+
+| side | entry | exit | pattern | CCF in → out | net |
+|---|---|---|---|---|---|
+| short | 10-01 21:33 | 10-02 09:57 | night→day | 161.5 → 161.0 | 12,118 |
+| short | 10-05 08:52 | 10-05 17:25 | longer | 165.5 → 154.0 | 11,508 |
+| short | 10-05 20:56 | 10-06 09:24 | night→day | 152.5 → 151.0 | 29,377 |
+| long | 10-07 00:36 | 10-07 20:34 | longer | 149.0 → 147.5 | 111,696 |
+| short | 10-12 21:50 | 10-13 02:48 | night only | 144.0 → 144.0 | 21,280 |
+| long | 10-13 02:49 | 10-13 08:47 | night→day | 144.0 → 142.0 | 28,413 |
+| short | 10-14 21:10 | 10-14 22:45 | night only | 140.5 → 140.5 | 21,608 |
+| short | 10-15 02:00 | 10-15 10:04 | night→day | 137.0 → 135.0 | 21,172 |
+| short | 10-15 13:29 | 10-16 04:59 | longer | 132.5 → 135.0 | 12,688 |
+| short | 10-16 08:47 | 10-16 08:57 | day only | 134.0 → 133.0 | 28,025 |
+| short | 10-19 08:46 | 10-19 09:01 | day only | 126.0 → 127.0 | 26,495 |
+| long | 10-19 13:42 | 10-20 02:29 | longer | 132.5 → 130.0 | 23,582 |
+| long | 10-20 22:20 | 10-21 09:15 | night→day | 129.0 → 128.5 | 26,958 |
+| long | 10-21 17:36 | 10-21 23:26 | night only | 130.0 → 128.5 | 23,465 |
+| short | 10-30 04:15 | 10-30 12:15 | night→day | 112.5 → 109.0 | 15,136 |
+| long | 11-02 09:19 | 11-02 22:51 | longer | 110.5 → 108.0 | 25,148 |
+
+The 10-07 trade is 25% of the cell's net.
+
+### 6.4 Fill timing
+
+In this test both legs fill at their last price k minutes after the engine's
+fill bar. Signals, exits and cost charges are unchanged.
+
+| cell | engine | +1 min | +5 min | +15 min |
+|---|---|---|---|---|
+| w2340 e1.5 x0.5 | 438,668 (10.43) | 326,935 (8.76) | 178,148 (4.77) | 149,584 (3.84) |
+| w2340 e1.5 x0 | 377,583 (9.11) | 248,385 (6.81) | 193,197 (5.31) | 130,356 (3.50) |
+| w2340 e1.5 x0.25 | 390,568 (9.05) | 273,594 (7.26) | 175,947 (4.37) | 152,658 (3.74) |
+| w1170 e1.5 x0 | 412,036 (9.00) | 231,622 (5.63) | 86,300 (2.20) | 82,907 (2.00) |
+| w1950 e1.5 x0.5 | 406,439 (8.82) | 370,836 (8.77) | 234,983 (6.23) | 146,738 (3.64) |
+| w1950 e1.5 x0 | 367,919 (8.67) | 300,166 (7.59) | 189,536 (5.42) | 114,023 (3.06) |
+
+Net TWD (Sharpe per session).
+
+Excluding night→day trades, the +5 min net is 112,987 for w2340 e1.5 x0.5
+and 166,364 for w1950 e1.5 x0.5.
+
+Whole grid with +5 min fills, top by Sharpe (≥10 trades):
+
+| window | entry_z | exit_z | trades | net engine | net +5 min | Sharpe +5 min | median ticks | win rate |
+|---|---|---|---|---|---|---|---|---|
+| 1950 | 1.5 | 0.5 | 20 | 406,439 | 234,983 | 6.23 | 2.69 | 0.95 |
+| 1950 | 1.5 | 0 | 22 | 367,919 | 189,536 | 5.42 | 2.36 | 0.82 |
+| 2340 | 1.5 | 0 | 16 | 377,583 | 193,197 | 5.31 | 2.79 | 0.88 |
+| 1560 | 2.0 | 0.25 | 13 | 248,869 | 183,515 | 5.21 | 1.94 | 0.92 |
+| 3900 | 1.5 | 0.25 | 13 | 313,311 | 206,342 | 5.14 | 2.60 | 1.00 |
+| 1950 | 1.5 | 0.25 | 21 | 379,653 | 202,489 | 5.08 | 1.84 | 0.90 |
+| 1950 | 2.0 | 0 | 10 | 294,752 | 152,904 | 4.78 | 3.12 | 1.00 |
+| 2340 | 1.5 | 0.5 | 16 | 438,668 | 178,148 | 4.77 | 1.89 | 0.94 |
+| 1560 | 2.0 | 0.5 | 12 | 264,725 | 172,036 | 4.72 | 2.92 | 0.83 |
+| 1560 | 1.5 | 0.5 | 18 | 321,735 | 193,541 | 4.71 | 2.19 | 0.89 |
+
+* With +5 min fills, 90% of the 51 cells with at least 10 trades stay net
+  positive, against 100% with engine fills.
+* The plateau sits at window 1560–2340, entry 1.5–2.0, exit 0–0.5.
+
+### 6.5 CCF's real quotes (Project-Lux)
+
+Project-Lux records CCF ticks with a 5-level book about once a second
+(`data/live_ccf_umc_execute.sqlite3`, table `market_ticks`, source
+`fubon_ccf`).
+
+**Coverage**
+
+* It covers only 21:30–04:00 Taipei, over 23 nights.
+* That is 27.3% of frame minutes, after matching contract months: Lux rolls
+  days before the ccf1 series.
+* It covers about a fifth of all fills; for the top cell, 7 of 32.
+
+**What the CCF book looks like there**
+
+* The book is 1 tick wide 99% of the time.
+* A minute's last print sits at the bid 50% of the time, at the ask 48%,
+  and inside 2%.
+
+**Fills at the book vs the print the engine used**
+
+* Over 486 covered fills, the book was on average 0.62 tick worse than the
+  print: 0.69 on entries, 0.53 on exits.
+* The engine charges 0.5 tick on top of the print.
+
+**Net when CCF is re-priced from the book where covered**
+
+Versions:
+
+* A: the engine as run.
+* B: A's trades with covered CCF fills re-priced at the book, the 5 levels
+  walked, and the half-tick charge refunded.
+* C: signals computed on the CCF mid, then priced as in B.
+
+| | sum over cells with ≥10 trades | share net > 0 |
+|---|---|---|
+| A engine | 15.31M | 100% |
+| A, fills +5 min | 4.86M | 90% |
+| B book fills | 15.21M (−0.7%) | 100% |
+| C mid signals + book fills | 15.62M (+2.0%) | 100% |
+
+| cell | A | A +5 min | B | C |
+|---|---|---|---|---|
+| w2340 e1.5 x0.5 | 438,668 | 178,148 | 435,668 | 445,858 |
+| w1950 e1.5 x0.5 | 406,439 | 234,983 | 402,939 | 405,047 |
+| w1170 e1.5 x0 | 412,036 | 86,300 | 408,536 | 408,611 |
+| w3900 e1.5 x0.25 | 313,311 | 206,342 | 309,811 | 294,565 |
+
+**Where the +5 min loss happens** (computed on data to 10-31, same cells):
+
+* 40% at the 08:45–09:15 open, mostly on the perp leg;
+* 27% in the rest of the night;
+* 21% in the rest of the day;
+* 11% in the window Lux covers.
+
+**Trades with both fills inside Lux's window, re-priced with both legs k
+minutes later** (CCF at the book, perp at its print), net TWD:
+
+| cell (trades) | k=0 | k=1 | k=2 | k=5 | k=15 |
+|---|---|---|---|---|---|
+| w2340 e1.5 x0.5 (1) | 22,193 | 25,976 | 27,867 | 29,759 | 10,844 |
+| w1950 e1.5 x0.5 (1) | 24,022 | 29,684 | 33,459 | 22,135 | 12,698 |
+| w390 e2 x0 (3) | 19,962 | 6,418 | 11,110 | −23,189 | −928 |
+
+### 6.6 Leverage and capital
+
+**5x on the backtest's size.** The same two 1M legs are posted at gross/5,
+which is 400,000. Annualisation is simple, ×365/34.8.
+
+| cell | fills | net | period return | annualised | annualised without best trade | max drawdown |
+|---|---|---|---|---|---|---|
+| w2340 e1.5 x0.5 | engine | 438,668 | 109.7% | 1,149% | 856% | −9.2% |
+| | +1 min | 326,935 | 81.7% | 856% | 643% | −11.1% |
+| | +5 min | 178,148 | 44.5% | 467% | 299% | −13.4% |
+| w1950 e1.5 x0.5 | engine | 406,439 | 101.6% | 1,064% | 970% | −15.6% |
+| | +1 min | 370,836 | 92.7% | 971% | 679% | −10.0% |
+| | +5 min | 234,983 | 58.7% | 615% | 430% | −13.0% |
+
+The leg size is fixed by perp volume, so these returns do not compound with
+capital.
+
+**Worst move against one leg while a position was open**, at 1-minute bar
+closes, as a percentage of that leg's notional:
+
+* CCF: 7.25%, on the 10-05 08:52 short, which is long CCF.
+* Perp: 7.54%, on the 10-07 00:35 long in w1950.
+* Most trades stay under 2% on both legs.
+
+**One CCF contract.** This is the smallest size: leg notional set so that
+every trade is one contract.
+
+| cell | engine | +1 min | +5 min | max drawdown (TWD) |
+|---|---|---|---|---|
+| w2340 e1.5 x0.5 | 126,276 | 94,324 | 53,998 | 16,734–19,175 |
+| w1950 e1.5 x0.5 | 115,421 | 109,609 | 70,315 | 17,038–24,890 |
+
+Best single trade at one contract: 37,232. Largest entry notional: 331,000
+at 165.5.
+
+**Margin arithmetic for one contract at 106 TWD** (notional 212,000 per
+leg):
+
+| | CCF | MEXC perp |
+|---|---|---|
+| posted at 5x (20%) | 42,400 | 42,400 (~$1,300) |
+| exchange initial | 34,344 (16.2%) | 10,600 (5%) |
+| maintenance | 26,330 (12.42%) | 4,240 (2%) |
+| adverse move before the maintenance line | 7.6% | 18% |
+
+* At 5x both legs together come to 84,800. At 168 TWD, the same contract
+  needs 134,400.
+* Keeping the CCF leg above tier-2 maintenance through a 10% move takes
+  22.4% posted (47,500 at 106). Through tier 3, it takes 25.5% (54,100).
+* The two legs sit in separate accounts, a TWD futures account and a USDT
+  perp account, and neither margins the other.
+
+## 7. What the evidence does not establish
+
+* **The sample.** It covers one month, in which UMC fell 37%. The 10-07
+  trade is a quarter of the top cell's net.
+* **Perp quotes at the open.** The only open-window books are 15 three-minute
+  snapshots on each of 3 mornings. Perp fills everywhere are at its last
+  print plus a median half-crossing.
+* **CCF's day-session book.** Lux has nothing outside 21:30–04:00. Day-session
+  exits carry the clock-weighted perp cost (20.3 bps at 139.5, 17–27 bps
+  across the sample's prices) where the measured 09:00–10:00 cost is
+  37–53 bps.
+* **Execution latency.** Nothing shows how fast both legs fill in practice.
+  Results span the engine's fills and the +5 min fills.
+* **Size.** A 1M TWD leg is ~$30.6k. On quiet days the perps trade ~$4–5k an
+  hour in the open window.
+
+## 8. Where the numbers come from
+
+| result | script | output |
+|---|---|---|
+| perp bars, composite, funding, half crossing | `scripts/research/umc_perp_bars.py` | `data/bars/umc_perp/`, `data/funding/mexc_umcstock.csv` |
+| spread frame | `scripts/features/spread.py --pair ccf_umcperp` | `data/features/ccf_umcperp/spread_1m.csv` |
+| grid | `scripts/report/grid.py --pair ccf_umcperp --entry-z 1.5,2.0,2.5,3.0,3.5,4.0` | `data/runs/grid_ccf_umcperp/grid.csv`, `survivors.csv` |
+| holding pattern, fill timing | `scripts/research/umc_perp_grid_check.py` | `data/runs/grid_ccf_umcperp/check.txt`, `grid_fill5m.csv` |
+| Lux CCF quotes | `scripts/research/umc_perp_lux_quotes.py` | `data/runs/grid_ccf_umcperp/lux_quotes.txt`, `lux_quotes_grid.csv` |
+| leverage | `scripts/research/umc_perp_leverage.py` | `data/runs/grid_ccf_umcperp/leverage.txt` |
+| basis study, night-to-open | `scripts/research/tw_perp_basis.py`, `tw_perp_night_grid.py` | `data/runs/study_tw_perp_basis/`; write-up `docs/tw_perp_basis.md` |
+| perp survey (ADR-linked vs Taiwan-linked) | `scripts/research/umc_perp_survey.py` | `docs/umc_perp_feasibility.md` |
+| raw perp books (3-minute snapshots, 10-26..10-29) | `umc_perp_survey.py snapshot` | `data/raw/umc_perp/snapshots_*.jsonl.gz`, `books_tw_*.jsonl.gz` |
+
+**Outside sources**
+
+* Margin: TAIFEX stock futures margin table, updated 2026-11-02.
+* MEXC contract specs: `contract.mexc.com/api/v1/contract/detail`.
+* Full-depth perp history exists at Tardis.dev:
+  * `mexc-futures` `UMCSTOCK_USDT` from 2026-09-24;
+  * `bitget-futures` `TWUMCUSDT` from 2026-10-19.
+* The 2026-10-01 MEXC files are free: `incremental_book_L2` 11.6 MB,
+  `book_snapshot_25` 4.4 MB, `trades` 0.1 MB.
