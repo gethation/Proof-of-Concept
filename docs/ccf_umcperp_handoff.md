@@ -73,7 +73,7 @@ ask (section 6.1).
 | hours | day 08:45–13:45, night 17:25–05:00 | 24/7 | 24/7 |
 | listed / first bars | — | 2026-09-24 | listed 10-14, bars from 10-19 |
 | taker / maker fee | 88 TWD per contract per side + tax 0.002% of notional | 2 bps / 0 | 6 bps |
-| margin | TAIFEX tier 2 (updated 11-02): initial 16.2%, maintenance 12.42%, settlement 12% | max 20x; initial 5%, maintenance 2% | — |
+| margin | TAIFEX tier 2 (updated 11-02): initial 16.2%, maintenance 12.42%, settlement 12% | max 20x; initial 5%, maintenance 2% | max 20x; at 10x cross margin the largest position is 2,000,000 USDT (~670k shares, ~335 CCF lots) |
 | funding | — | every 8h; since 09-29 mean +0.41 bps per settlement, mean abs 1.03 bps | every 8h; 65 settlements 10-14..11-05, mean +0.12 bps, most are 0 |
 | minutes with a trade | — | ~100% | ~25% of TAIFEX-session minutes |
 
@@ -136,6 +136,26 @@ open window:
 | 4,981 | 116,885 | 14,144 | 48,911 | 5,069 | 5,447 | 131,832 | 751,564 |
 
 On quiet days MEXC alone prints ~$4–5k an hour. One 1M TWD leg is ~$30.6k.
+
+**Bitget book, one snapshot.** Taken from Bitget's app on 2026-11-05 at
+about 14:20 Taipei, when CCF was closed: last 2.974, mark 2.979.
+
+* Best bid 2.974, best ask 2.985: the inside spread is 36.9 bps.
+* Nine levels a side:
+  * asks 22,238 shares ($66,489) up to 2.998;
+  * bids 20,610 shares ($61,155) down to 2.961.
+
+Cost of walking that book against the mid (2.9795), before the 6 bps fee.
+One CCF lot hedges 2,000 shares:
+
+| CCF lots | shares | USD | buy | sell |
+|---|---|---|---|---|
+| 1 | 2,000 | 5,959 | 18.5 bps | 20.7 bps |
+| 2 | 4,000 | 11,918 | 18.5 | 21.7 |
+| 3 | 6,000 | 17,877 | 19.6 | 22.8 |
+| 5 | 10,000 | 29,795 | 23.0 | 25.7 |
+| 8 | 16,000 | 47,672 | 29.1 | 35.0 |
+| 10 | 20,000 | 59,590 | 32.3 | 40.3 |
 
 ## 4. Data
 
@@ -513,6 +533,15 @@ is priced at a print that may be minutes old.
   Results span the engine's fills and the +5 min fills.
 * **Size.** A 1M TWD leg is ~$30.6k. On quiet days the perps trade ~$4–5k an
   hour in the open window.
+* **Bitget's quotes.** Every Bitget fill in 6.7 is priced at its last trade.
+  There is no history of its bid and ask on hand, so it is unknown what
+  those fills would have cost at the quote. The one snapshot in section 3
+  shows a two-sided book about 21,000 shares deep a side, with a 36.9 bps
+  inside spread.
+* **CCF's tick below 100 TWD.** On 11-05 at 14:20, the perps' price × USDT/TWD
+  was 97.9 TWD. CCF's 11-05 day session is not in the data yet.
+  * Below 100 TWD CCF's tick is 0.1, against 0.5 from 100 to 500.
+  * Every pair here charges a 0.5 tick at all prices.
 
 ## 8. Where the numbers come from
 
@@ -534,8 +563,28 @@ is priced at a print that may be minutes old.
 
 * Margin: TAIFEX stock futures margin table, updated 2026-11-02.
 * MEXC contract specs: `contract.mexc.com/api/v1/contract/detail`.
+* Bitget position cap: Bitget's leverage dialog for TWUMCUSDT, 11-05.
 * Full-depth perp history exists at Tardis.dev:
   * `mexc-futures` `UMCSTOCK_USDT` from 2026-09-24;
-  * `bitget-futures` `TWUMCUSDT` from 2026-10-19.
-* The 2026-10-01 MEXC files are free: `incremental_book_L2` 11.6 MB,
-  `book_snapshot_25` 4.4 MB, `trades` 0.1 MB.
+  * `bitget-futures` `TWUMCUSDT` from 2026-10-19. Its `books1` channel is
+    best bid and ask at 1 ms.
+* Free files without an API key, only for the first day of each month:
+  * MEXC 2026-10-01: `incremental_book_L2` 11.6 MB, `book_snapshot_25`
+    4.4 MB, `trades` 0.1 MB.
+  * Bitget 2026-11-01, a Sunday with CCF closed: `quotes` 6 KB,
+    `book_snapshot_5` 10 KB, `incremental_book_L2` 20 KB, `trades` 5 KB.
+  * Any other day returns 401 without a key.
+* How Tardis sells access (checked 11-05):
+  * Only subscriptions to a data plan; no single instrument or date range.
+  * A monthly subscription reaches 4 months back.
+  * Perpetuals plan per month: Academic $350 (quarterly or yearly billing
+    only, university email), Solo $700, Professional $1,000, Business
+    $3,000.
+* Tardis free trial:
+  * One per account, and none for accounts that have had a subscription.
+  * It covers days 1–10 of the previous calendar month (UTC), with 20 GB
+    of transfer.
+  * Started in November it covers 10-01..10-10, before Bitget's UMC perp
+    existed. Started in December it covers 11-01..11-10.
+* Bitget itself serves its order book only live (WebSocket `books1` and
+  depth channels), with no historical download.
