@@ -8,8 +8,10 @@ taifex_grid builder refuses a continuously traded leg with holes), and a
 funding file of (timestamp, funding_rate). This writes:
 
     data/bars/umc_perp/mexc_umcstock_1m.csv   mexc UMCSTOCK alone
+    data/bars/umc_perp/bitget_twumc_1m.csv    bitget TWUMC alone (from 10-19)
     data/bars/umc_perp/tw_umc_composite_1m.csv  mexc and bitget TWUMC as one leg
     data/funding/mexc_umcstock.csv
+    data/funding/bitget_twumc.csv
 
 Both venues quote one 2303.TW share in USDT. A minute's composite bar is the
 volume-weighted open and close of the venues that traded in it, the high and
@@ -39,7 +41,8 @@ import tw_perp_night_grid as G  # noqa: E402
 from lib import paths  # noqa: E402
 
 OUT_BARS = paths.BARS / "umc_perp"
-OUT_FUNDING = paths.FUNDING / "mexc_umcstock.csv"
+FUNDING = {"mexc": paths.FUNDING / "mexc_umcstock.csv", "bitget": paths.FUNDING / "bitget_twumc.csv"}
+BOOKS = {"mexc": ("mexc",), "bitget": ("bitget",), "mexc+bitget": ("mexc", "bitget")}
 LEG_TWD = 1_000_000.0  # PairSpec.leg_notional_twd
 
 
@@ -79,12 +82,13 @@ def write_bars(frame: pd.DataFrame, path: Path, symbol: str) -> None:
           f"{(out['volume'] > 0).mean():.0%} of minutes traded")
 
 
-def write_funding() -> None:
-    d = pd.read_csv(T.RAW / "funding_mexc.csv").dropna().sort_values("ts").drop_duplicates("ts")
+def write_funding(venue: str) -> None:
+    d = pd.read_csv(T.RAW / f"funding_{venue}.csv").dropna().sort_values("ts").drop_duplicates("ts")
     out = pd.DataFrame({"timestamp": pd.to_datetime(d["ts"], unit="ms", utc=True), "funding_rate": d["rate"]})
-    OUT_FUNDING.parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(OUT_FUNDING, index=False)
-    print(f"{OUT_FUNDING.name}: {len(out)} settlements {out['timestamp'].iloc[0]} -> {out['timestamp'].iloc[-1]}")
+    path = FUNDING[venue]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_csv(path, index=False)
+    print(f"{path.name}: {len(out)} settlements {out['timestamp'].iloc[0]} -> {out['timestamp'].iloc[-1]}")
 
 
 def half_crossing(usd: float) -> pd.DataFrame:
@@ -101,12 +105,13 @@ def half_crossing(usd: float) -> pd.DataFrame:
     rows = []
     for _, g in s.groupby(rnd):
         have = {r["venue"]: (r["bids"], r["asks"]) for _, r in g.iterrows()}
-        for book, venues in (("mexc", ("mexc",)), ("mexc+bitget", ("mexc", "bitget"))):
+        for book, venues in BOOKS.items():
             if all(v in have for v in venues):
                 sub = {v: have[v] for v in venues}
-                # side_cost includes each venue's taker fee; take mexc's 2 bps back out so
-                # the number is book width only (the engine charges the fee separately)
-                c = (G.side_cost(sub, usd, "buy") + G.side_cost(sub, usd, "sell")) / 2 - T.PERP_FEES["mexc"][0]
+                # side_cost includes each venue's taker fee; take the first venue's back out
+                # (mexc's 2 bps for the merged book) so the number is book width only (the
+                # engine charges the fee separately)
+                c = (G.side_cost(sub, usd, "buy") + G.side_cost(sub, usd, "sell")) / 2 - T.PERP_FEES[venues[0]][0]
                 rows.append({"session": g["tsession"].iloc[0], "book": book, "cost": c,
                              "date": g.index[0].tz_convert(T.TZ).date()})
     d = pd.DataFrame(rows)
@@ -116,14 +121,16 @@ def half_crossing(usd: float) -> pd.DataFrame:
 
 def main() -> None:
     write_bars(composite(("mexc",)), OUT_BARS / "mexc_umcstock_1m.csv", "UMCSTOCK/USDT:USDT")
+    write_bars(composite(("bitget",)), OUT_BARS / "bitget_twumc_1m.csv", "TWUMCUSDT")
     write_bars(composite(("mexc", "bitget")), OUT_BARS / "tw_umc_composite_1m.csv", "MEXC+BITGET UMC")
-    write_funding()
+    write_funding("mexc")
+    write_funding("bitget")
     fx = T.fx().iloc[-1]
     hc = half_crossing(LEG_TWD / fx)
     print(f"\nperp half book-crossing at one leg (1M TWD = ${LEG_TWD / fx:,.0f}), bps, "
           "median of 3-minute rounds; TAIFEX clock weights day 300 / night 695 minutes")
     print(hc.round(1).to_string())
-    for book in ("mexc", "mexc+bitget"):
+    for book in BOOKS:
         w = (300 * hc.at[("day", book), "half_crossing_bps"] + 695 * hc.at[("night", book), "half_crossing_bps"]) / 995
         print(f"{book}: clock-weighted {w:.1f} bps")
 

@@ -1,9 +1,10 @@
 # CCF against the Taiwan-linked UMC perps: the idea and the evidence
 
-Status as of 2026-11-03. Everything here lives on branch `umc-perp`
-(worktree `.claude/worktrees/umc-perp`) and is uncommitted. Sample:
-2026-09-29 08:45 to 2026-11-03 04:59 Taipei, 34.8 calendar days, one month
-in which UMC fell from 168.5 to 106 TWD. Money is TWD unless marked.
+Status as of 2026-11-05. Everything here lives on branch `umc-perp`
+(worktree `.claude/worktrees/umc-perp`). Sections 1–6.6 use the sample
+2026-09-29 08:45 to 2026-11-03 04:59 Taipei: 34.8 calendar days, one month
+in which UMC fell from 168.5 to 106 TWD. Section 6.7 (Bitget alone) uses
+data to 2026-11-05 04:59. Money is TWD unless marked.
 
 ## 1. The idea
 
@@ -73,7 +74,8 @@ ask (section 6.1).
 | listed / first bars | — | 2026-09-24 | listed 10-14, bars from 10-19 |
 | taker / maker fee | 88 TWD per contract per side + tax 0.002% of notional | 2 bps / 0 | 6 bps |
 | margin | TAIFEX tier 2 (updated 11-02): initial 16.2%, maintenance 12.42%, settlement 12% | max 20x; initial 5%, maintenance 2% | — |
-| funding | — | every 8h; since 09-29 mean +0.41 bps per settlement, mean abs 1.03 bps | — |
+| funding | — | every 8h; since 09-29 mean +0.41 bps per settlement, mean abs 1.03 bps | every 8h; 65 settlements 10-14..11-05, mean +0.12 bps, most are 0 |
+| minutes with a trade | — | ~100% | ~25% of TAIFEX-session minutes |
 
 * TAIFEX tier 3 would be 20.25% initial and 15.53% maintenance.
 * WEEX's `UMCUSDT` prints the same basis as MEXC, to the bps on two nights,
@@ -99,11 +101,14 @@ ask (section 6.1).
 **Perp half book crossing at 1M TWD (~$30.6k)**, bps, median of 3-minute
 rounds:
 
-| session | MEXC | MEXC+Bitget |
-|---|---|---|
-| day | 36.9 | 34.3 |
-| night | 17.0 | 14.2 |
-| clock-weighted | 23.0 | 20.3 |
+| session | MEXC | Bitget | MEXC+Bitget |
+|---|---|---|---|
+| day | 36.9 | 48.4 | 34.3 |
+| night | 17.0 | 18.6 | 14.2 |
+| clock-weighted | 23.0 | 27.6 | 20.3 |
+
+The Bitget-only pair `ccf_umcperp_bitget` uses displacement 0.455 (0.179 +
+0.276) and Bitget's 6 bps taker fee.
 
 **Perp cost per side by window**, including the taker fee, in bps, at 1 / 5
 / 10 CCF lots (1 lot = $7,913 then). Weekdays, 3 mornings, 15 rounds in each
@@ -427,6 +432,72 @@ leg):
 * The two legs sit in separate accounts, a TWD futures account and a USDT
   perp account, and neither margins the other.
 
+### 6.7 Bitget alone (data to 11-05)
+
+Bitget's `TWUMCUSDT` was tested as the only perp leg (`ccf_umcperp_bitget`),
+from its first bar on 10-19 11:30 to 11-05 04:59: 10,801 frame minutes,
+about 12 trading days. MEXC alone and the composite were run on the same
+bars.
+
+**Grid.** 2 of 144 cells pass the screen on Bitget, 0 on MEXC and 1 on the
+composite.
+
+* With this few days, many high-threshold cells trade once. The grid median
+  Sharpe is the one-trade value 3.46 on all three legs.
+* Share of cells net positive: Bitget 83%, MEXC 88%, composite 88%.
+* Summed net over all cells: Bitget 5.36M, MEXC 6.24M, composite 6.77M.
+
+Top cells by Sharpe (≥8 trades), engine fills:
+
+| leg | cell | trades | net | median ticks | Sharpe |
+|---|---|---|---|---|---|
+| Bitget | w1170 e1.5 x0.5 | 14 | 176,020 | 3.5 | 10.51 |
+| Bitget | w1170 e1.5 x0.25 | 15 | 183,895 | 3.0 | 9.80 |
+| Bitget | w1170 e1.5 x0 | 17 | 193,025 | 2.9 | 9.49 |
+| MEXC | w780 e2 x0 | 9 | 110,788 | 2.6 | 9.09 |
+| MEXC | w1170 e1.5 x0.5 | 14 | 174,058 | 3.5 | 8.62 |
+| composite | w1170 e1.5 x0.25 | 17 | 178,238 | 2.6 | 9.46 |
+| composite | w1170 e1.5 x0.5 | 15 | 178,643 | 3.2 | 8.92 |
+
+**Fill timing over the same days.** Both legs are filled k minutes later, as
+in 6.4. Net TWD:
+
+| leg | cell | trades | engine | +1 min | +5 min | +15 min |
+|---|---|---|---|---|---|---|
+| Bitget | w1170 e1.5 x0 | 17 | 193,025 | 116,016 | 2,052 | −98,713 |
+| | w1170 e1.5 x0.25 | 15 | 183,895 | 107,958 | 34,451 | −66,851 |
+| | w1170 e1.5 x0.5 | 14 | 176,020 | 110,611 | 35,074 | −33,664 |
+| | w780 e1.5 x0 | 16 | 101,092 | 10,209 | −59,892 | −90,354 |
+| | w1950 e1.5 x0.5 | 7 | 91,829 | 43,486 | −14,523 | −10,375 |
+| | w2340 e1.5 x0.5 | 4 | 43,377 | 42,303 | 20,085 | −22,849 |
+| MEXC | w1170 e1.5 x0 | 14 | 142,226 | 85,675 | 47,145 | 26,254 |
+| | w1170 e1.5 x0.25 | 14 | 159,689 | 99,029 | 79,151 | 22,795 |
+| | w1170 e1.5 x0.5 | 14 | 174,058 | 91,077 | 83,267 | 16,862 |
+| | w780 e1.5 x0 | 15 | 120,636 | 37,420 | 17,274 | −31,178 |
+| | w1950 e1.5 x0.5 | 6 | 91,179 | 53,989 | 20,722 | −5,877 |
+| | w2340 e1.5 x0.5 | 3 | 60,996 | 40,251 | 16,787 | −8,197 |
+
+Summed over these six cells:
+
+| leg | engine | +1 min | +5 min | +15 min |
+|---|---|---|---|---|
+| Bitget | 789,236 | 430,583 | 17,248 | −322,805 |
+| composite | 780,177 | 351,387 | 184,926 | −156,341 |
+| MEXC | 748,784 | 407,441 | 264,346 | 20,659 |
+
+**Stale Bitget prices at fills.** Bitget trades in 25% of the frame's
+minutes. Every other minute carries its last trade forward, so a fill there
+is priced at a print that may be minutes old.
+
+| cell | median age at fill | max | stale fills | net, both fills fresh | net, a stale fill |
+|---|---|---|---|---|---|
+| w1170 e1.5 x0 | 1 min | 18 | 18 of 34 | 71,386 (5 trades) | 121,638 (12 trades) |
+| w1170 e1.5 x0.25 | 2 min | 18 | 17 of 30 | 66,219 (4 trades) | 117,676 (11 trades) |
+| w1170 e1.5 x0.5 | 2 min | 18 | 17 of 28 | 33,172 (2 trades) | 142,848 (12 trades) |
+
+* The window covers 11-04, when w1170 e1.5 x0 opened six trades in one day.
+* The full-sample results in 6.2–6.6 were not rerun on the 11-05 data.
+
 ## 7. What the evidence does not establish
 
 * **The sample.** It covers one month, in which UMC fell 37%. The 10-07
@@ -453,6 +524,8 @@ leg):
 | holding pattern, fill timing | `scripts/research/umc_perp_grid_check.py` | `data/runs/grid_ccf_umcperp/check.txt`, `grid_fill5m.csv` |
 | Lux CCF quotes | `scripts/research/umc_perp_lux_quotes.py` | `data/runs/grid_ccf_umcperp/lux_quotes.txt`, `lux_quotes_grid.csv` |
 | leverage | `scripts/research/umc_perp_leverage.py` | `data/runs/grid_ccf_umcperp/leverage.txt` |
+| Bitget alone: grid | `scripts/report/grid.py --pair ccf_umcperp_bitget` (and `--spread-file` cut to 10-19 11:30 with `--tag grid_ccf_umcperp_mexc_from1019` / `grid_ccf_umcperp_from1019`) | `data/runs/grid_ccf_umcperp_bitget/`, `grid_ccf_umcperp_mexc_from1019/`, `grid_ccf_umcperp_from1019/` |
+| Bitget alone: fill timing, stale prices | `scripts/research/umc_perp_bitget_check.py` | `data/runs/grid_ccf_umcperp_bitget/check.txt` |
 | basis study, night-to-open | `scripts/research/tw_perp_basis.py`, `tw_perp_night_grid.py` | `data/runs/study_tw_perp_basis/`; write-up `docs/tw_perp_basis.md` |
 | perp survey (ADR-linked vs Taiwan-linked) | `scripts/research/umc_perp_survey.py` | `docs/umc_perp_feasibility.md` |
 | raw perp books (3-minute snapshots, 10-26..10-29) | `umc_perp_survey.py snapshot` | `data/raw/umc_perp/snapshots_*.jsonl.gz`, `books_tw_*.jsonl.gz` |

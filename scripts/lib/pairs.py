@@ -314,6 +314,37 @@ PAIRS: dict[str, PairSpec] = {
         ),
         weekend_force_close=True,
     ),
+    # bitget's TWUMCUSDT alone, from its first bar (10-19). Half crossing 0.276
+    # (day 48.4 bps, night 18.6), taker fee 6 bps. It prints in only ~20% of
+    # minutes, so most bars carry the last trade forward: the leg's price and
+    # fills are stale wherever it did not trade.
+    "ccf_umcperp_bitget": PairSpec(
+        name="ccf_umcperp_bitget",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=2000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.5,
+                displacement=0.455,
+                displacement_ref_price=139.5,
+            ),
+        ),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / "bitget_twumc_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "bitget_twumc.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=6.0,
+        displacement_provenance=(
+            "OBSERVED, THIN: CCF half tick plus bitget's half crossing at 1M TWD, "
+            "median of 3-minute snapshots over 4 nights and 3 day sessions "
+            "(10-26..10-30); the leg trades in ~20% of minutes"
+        ),
+        weekend_force_close=True,
+    ),
 }
 
 
