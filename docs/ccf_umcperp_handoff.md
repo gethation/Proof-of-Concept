@@ -1,10 +1,11 @@
-# CCF against the Taiwan-linked UMC perps: the idea and the evidence
+# CCF against the Taiwan-linked UMC perps, and the same on TSMC and ASE: the idea and the evidence
 
-Status as of 2026-11-05. Everything here lives on branch `umc-perp`
+Status as of 2026-11-08. Everything here lives on branch `umc-perp`
 (worktree `.claude/worktrees/umc-perp`). Sections 1–6.6 use the sample
 2026-09-29 08:45 to 2026-11-03 04:59 Taipei: 34.8 calendar days, one month
 in which UMC fell from 168.5 to 106 TWD. Section 6.7 (Bitget alone) uses
-data to 2026-11-05 04:59. Money is TWD unless marked.
+data to 2026-11-05 04:59. Section 7 (TSMC and ASE) uses data from 10-19 to
+11-05 (TSMC) and 11-06 (ASE). Money is TWD unless marked.
 
 ## 1. The idea
 
@@ -63,6 +64,10 @@ ask (section 6.1).
 * Each leg is 1M TWD: CCF contracts = round(1M / (2,000 × price)), so 3 at
   168 and 5 at 106. The perp quantity matches that notional.
 * The engine books against 2M TWD of capital (1x).
+
+Bitget lists the same kind of perp on two more Taiwan shares, TSMC
+(`TWTSMUSDT`) and ASE (`TWASXUSDT`). Section 7 runs the same engine on them
+against their TAIFEX futures: QFF for TSMC, and OZF and VPF for ASE.
 
 ## 2. Instruments
 
@@ -518,7 +523,183 @@ is priced at a print that may be minutes old.
 * The window covers 11-04, when w1170 e1.5 x0 opened six trades in one day.
 * The full-sample results in 6.2–6.6 were not rerun on the 11-05 data.
 
-## 7. What the evidence does not establish
+## 7. The same test on TSMC and ASE
+
+Each pair below is the section 1 engine with its own pair definition in
+`scripts/lib/pairs.py`. Funding is off everywhere. The grid's entry and exit
+axes and the screen are those of section 5.
+
+### 7.1 Instruments, data and costs
+
+| | TSMC (2330) | ASE (3711) |
+|---|---|---|
+| TAIFEX future | QFF: 100 shares, tick 1 TWD, day and night sessions | OZF: 2,000 shares. VPF (mini, listed 08-03): 100 shares. Tick 1 TWD from 500 to 1,000 TWD, 0.5 below 500. **Day session only** |
+| perp | Bitget `TWTSMUSDT`, 1 unit = 1 share | Bitget `TWASXUSDT`, 1 unit = 1 share |
+| perps of a similar name that track the ADR instead | Bitget `TSMUSDT` | `ASXUSDT` on Bitget, BingX, HTX, WEEX and Gate, and MEXC `ASXSTOCK_USDT` (~43.4 USDT = 2 shares) |
+| perp: first funding / first bars | 10-17 / 10-19 | 10-14 / 10-19 |
+| funding, bps per 8h settlement | 59 settlements to 11-05: mean +0.02, 3 non-zero | 73 settlements to 11-07: mean −1.36, 21 non-zero, from −50.1 to +14.0 |
+| frame | 10-19 11:30 .. 11-05 13:44, 11,102 minutes, day and night | 10-19 11:30 .. 11-06 13:43, 3,746 minutes, day only (~300 a day) |
+| future over the frame | QFF 2,405 → 2,247 (range 2,235–2,460) | OZF 672 → 530 (516–707); VPF 670 → 527 (516–708) |
+| perp over the frame | 73.96 → 67.78 USDT | 20.59 → 16.02 USDT |
+| minutes in which the perp traded | 16% | 39% |
+| minutes in which the future traded | 88% | OZF 85%, VPF 87% |
+| spread, mean / sd (units) | −0.10 / 0.98 | OZF 0.04 / 0.89, VPF 0.04 / 0.90 |
+
+* WEEX `ASEUSDT` also tracks 3711. The basis study found its book as poor
+  as WEEX's UMC book (370–650 bps a side).
+* TAIFEX published no file for 10-23 or 10-26. Neither day is in any frame
+  in this document, CCF's included.
+* With no night session, a position open at 13:45 waits for the next 08:45.
+  The perp keeps trading through that time. The ASE grids use windows of
+  day-session bars: 150, 300, 450, 600, 900, 1200, 1500 and 1950.
+
+**Cost model.** Displacement per side, scaled by reference price / future
+price as in section 3:
+
+| pair | leg | displacement at ref price | future half tick | perp half crossing | perp fee |
+|---|---|---|---|---|---|
+| `qff_twtsm_bitget` | 1M TWD = 4 QFF (400 shares) | 0.250 at 2,247 | 0.022 | 0.228, from one book snapshot (11-05 16:12, TAIFEX closed) | 6 bps |
+| `ozf_twasx_bitget` | 1M TWD = 1 OZF at every price in the sample | 0.484 at 698 | 0.072 | 0.412 at one OZF lot, day-session median of 100 three-minute snapshots on 10-29 (night: 0.251) | 6 bps |
+| `vpf_twasx_bitget` | 70k TWD = 1 VPF; capital 140k | 0.329 at 698 | 0.072 | 0.257 at 100 shares, same snapshots | 6 bps |
+
+* The TAIFEX fee is 88 TWD per contract per side on all three. That is
+  3.9 bps of one QFF at 2,247, 0.6 bps of one OZF at 698, and 12.6 bps of
+  one VPF at 698 (16.7 at 527). On VPF the fee is 25% of all trading cost.
+
+**TWTSM book, 11-05 16:15** (both TAIFEX sessions closed):
+
+* Inside spread 29.5 bps; $93–113 at the best bid and ask.
+* Nothing within ±10 bps of the mid. Within ±25 bps, $16–23k a side;
+  within ±50 bps, $58–67k.
+* The book was identical across four snapshots 20 seconds apart.
+* Open interest was ~557 shares (~$38k). One 4-lot QFF leg is 400 shares.
+* TWUMC at the same time: inside spread 10–13 bps, $9–17k within ±10 bps.
+
+**Speed of the basis** (5-minute buckets in which both legs printed,
+10-19..10-28, `docs/tw_perp_basis.md`): the day-session basis of OZF and VPF
+against TWASX has an sd of 73–74 bps and a half-life of 2 minutes. CCF
+against the UMC perps: 4–5 minutes in the day session, 11–17 in US hours,
+5 in the rest of the night (MEXC).
+
+### 7.2 TSMC: QFF against `TWTSMUSDT`
+
+Grid (windows 390–3900, as in section 5):
+
+* 0 of 144 cells pass the screen.
+* 60% of cells are net positive. Summed net is 1.04M; CCF against Bitget
+  UMC, 10-19 to 11-05 04:59, summed 5.36M (6.7).
+* The grid median Sharpe is 2.65.
+
+Top cells by Sharpe (≥8 trades) are all window 780. Net TWD:
+
+| cell | trades | Sharpe | engine | +1 min | +5 min | +15 min | cost ×1.5 | cost ×2 |
+|---|---|---|---|---|---|---|---|---|
+| w780 e2.5 x0.5 | 9 | 6.2 | 44,219 | 30,269 | −21,987 | −13,897 | −100 | −9,396 |
+| w780 e2.5 x0.25 | 9 | 5.6 | 37,868 | 22,689 | −26,516 | −1,946 | −632 | −10,626 |
+| w780 e2.5 x0 | 9 | 5.4 | 34,618 | 23,055 | −5,319 | −6,139 | 31,684 | −11,444 |
+| w780 e2 x0.5 | 13 | 5.3 | 42,468 | 42,985 | −1,248 | −19,452 | 28 | −20,397 |
+| w780 e1.5 x0.5 | 16 | 4.8 | 37,241 | 35,472 | −2,339 | 139 | −18,709 | −32,984 |
+| w780 e2 x0.25 | 13 | 4.4 | 33,363 | 38,719 | −4,901 | −10,448 | −3,751 | −22,456 |
+| w780 e1.5 x0.25 | 16 | 3.9 | 28,096 | 31,349 | −4,551 | 10,653 | −24,112 | −32,127 |
+| w780 e2 x0 | 13 | 3.1 | 20,530 | 40,050 | 18,536 | −12,927 | 25,597 | −25,314 |
+
+* "+k min" fills both legs k minutes late, as in 6.4. "cost ×s" multiplies
+  the displacement, which also moves the signals, so a cell can trade
+  differently under it.
+* 56–77% of each cell's fills fall on a minute with no perp trade (median
+  age 1–2.5 minutes). Trades with such a fill carry most of the net: 35,118
+  of 44,219 in the top cell.
+* By half month (exit time), every cell is positive in both halves with
+  engine fills. With +5 min fills, 10-16..31 is negative in 7 of 8 cells.
+
+### 7.3 ASE: OZF against `TWASXUSDT`
+
+Grid:
+
+* 4 of 144 cells pass the screen.
+* 94% of cells are net positive; summed net 12.98M.
+* The grid median Sharpe is 7.49.
+
+Survivors, engine fills:
+
+| window | entry_z | exit_z | trades | net | median ticks | Sharpe | max drawdown on 2M |
+|---|---|---|---|---|---|---|---|
+| 300 | 1.5 | 0.5 | 16 | 300,165 | 8.4 | 15.50 | 2.6% |
+| 300 | 1.5 | 0.25 | 18 | 340,199 | 7.9 | 15.29 | 2.0% |
+| 300 | 1.5 | 0 | 23 | 424,156 | 7.9 | 14.69 | 2.0% |
+| 150 | 1.5 | 0.5 | 20 | 286,688 | 5.5 | 12.55 | 2.0% |
+
+Top cells by Sharpe (≥8 trades), net TWD:
+
+| cell | trades | Sharpe | engine | +1 min | +5 min | +15 min | cost ×1.5 | cost ×2 |
+|---|---|---|---|---|---|---|---|---|
+| w300 e1.5 x0.5 | 16 | 15.5 | 300,165 | 183,463 | 18,077 | −107,493 | 125,582 | 85,473 |
+| w300 e1.5 x0.25 | 18 | 15.3 | 340,199 | 156,468 | −26,175 | −131,204 | 106,832 | 78,633 |
+| w300 e1.5 x0 | 23 | 14.7 | 424,156 | 154,364 | −48,920 | −197,970 | 122,683 | 61,640 |
+| w150 e1.5 x0 | 24 | 14.7 | 307,219 | 41,244 | −181,496 | −209,020 | 89,252 | 43,046 |
+| w150 e1.5 x0.5 | 20 | 12.5 | 286,688 | 34,670 | −188,007 | −218,382 | 93,623 | 74,479 |
+| w150 e1.5 x0.25 | 22 | 12.0 | 279,215 | 60,198 | −170,955 | −205,199 | 92,765 | 65,670 |
+| w300 e2 x0.5 | 8 | 11.9 | 163,732 | 146,317 | 79,227 | −4,907 | 108,940 | 92,589 |
+| w150 e2 x0 | 13 | 11.5 | 193,144 | 114,205 | −68,965 | −127,721 | 85,017 | 65,951 |
+
+* With +5 min fills, 6 of the 8 cells are negative; with +15 min, all 8.
+* Every cell is still positive at twice the displacement: 43–93k.
+* By half month (exit time), w300 e1.5 x0, engine / +1 min / +5 min:
+  * 10-16..31: 222,745 / 83,038 / 42,110;
+  * 11-01..06: 201,411 / 71,327 / −91,031.
+* Most trades open and close inside one day session: 69–87% of each cell's
+  trades, carrying 66–89% of its net.
+  * w300 e1.5 x0: median hold 0.35 h, longest 19.6 h, 3 of 23 trades held
+    overnight.
+  * w300 e1.5 x0.5: median hold 2.3 h, longest 26 h, 5 of 16 held overnight.
+* 27–35% of each cell's fills fall on a minute with no perp trade; the
+  median age at a fill is 0 minutes. For w300 e1.5 x0: 190,173 from trades
+  with both fills fresh, 233,983 from trades with a stale fill.
+* Worst move against one leg while a position was open, at bar closes:
+  * OZF: 4.7–5.3%.
+  * Perp: 2.1% in w300 e1.5 x0, 15.6% in w300 e1.5 x0.5. The 15.6% is a
+    long-spread position (short OZF, long perp) held from 11-05 09:08 to
+    11-06, while OZF was closed overnight. It closed at +1,672.
+
+### 7.4 ASE at one VPF lot
+
+`vpf_twasx_bitget`: every trade is one VPF (100 shares) against 100 perp
+units. The engine books against 140k.
+
+Grid:
+
+* 14 of 144 cells pass the screen.
+* 98% are net positive; summed net 0.87M.
+* The grid median Sharpe is 7.71.
+
+Top cells by Sharpe (≥8 trades), net TWD per lot:
+
+| cell | trades | Sharpe | engine | +1 min | +5 min | +15 min | cost ×1.5 | cost ×2 | fee 20 TWD |
+|---|---|---|---|---|---|---|---|---|---|
+| w150 e1.5 x0 | 36 | 17.6 | 19,541 | 2,130 | −10,687 | −15,859 | 9,067 | 7,091 | 24,437 |
+| w450 e1.5 x0.25 | 21 | 16.2 | 18,716 | 6,818 | −2,962 | −3,579 | 8,121 | 4,055 | 21,572 |
+| w150 e1.5 x0.25 | 32 | 15.8 | 19,927 | 4,945 | −7,925 | −11,737 | 8,834 | 7,951 | 24,279 |
+| w150 e1.5 x0.5 | 31 | 14.7 | 19,132 | 4,156 | −9,204 | −11,413 | 9,536 | 8,753 | 23,348 |
+| w450 e1.5 x0.5 | 15 | 14.6 | 14,397 | 7,410 | −408 | −519 | 8,864 | 4,118 | 16,437 |
+| w450 e1.5 x0 | 25 | 13.8 | 18,502 | 1,865 | −9,610 | −8,755 | 12,206 | 3,785 | 21,902 |
+| w300 e2 x0.5 | 16 | 13.4 | 15,084 | 4,832 | −1,141 | −2,218 | 7,527 | 4,584 | 17,259 |
+| w300 e1.5 x0.5 | 21 | 13.3 | 17,381 | 4,749 | −1,245 | −4,446 | 12,026 | 5,250 | 20,237 |
+
+* Engine net is 14–20k a lot over 13 trading days, 10–14% of 140k.
+* With +5 min fills, all 8 cells are negative.
+* "fee 20 TWD" charges 20 TWD per VPF side in place of 88, everything else
+  unchanged: +2.0k to +4.9k per cell.
+* Per 100 shares, the result is close to OZF's divided by 20: OZF's w300
+  e1.5 cells (300–424k) divided by 20 give 15–21k.
+* w450 e1.5 x0.25: median hold 0.8 h, longest 23 h, 5 of 21 trades held
+  overnight. w150 e1.5 x0: median 0.26 h, 4 of 36 overnight.
+* Worst move against a leg while open:
+  * VPF: 3.8–5.7%.
+  * Perp: 12.2–12.6%. In w450 e1.5 x0.25 and w150 e1.5 x0 it is a
+    long-spread position opened 11-05 at 13:41 / 13:36 and held to 11-06,
+    which closed at −47 / −194.
+
+## 8. What the evidence does not establish
 
 * **The sample.** It covers one month, in which UMC fell 37%. The 10-07
   trade is a quarter of the top cell's net.
@@ -542,8 +723,19 @@ is priced at a print that may be minutes old.
   was 97.9 TWD. CCF's 11-05 day session is not in the data yet.
   * Below 100 TWD CCF's tick is 0.1, against 0.5 from 100 to 500.
   * Every pair here charges a 0.5 tick at all prices.
+* **TSMC and ASE samples.** 12 trading days for TSMC and 13 for ASE, from
+  10-19. Over them ASE fell from ~700 to ~530 and TSMC from 2,405 to 2,247.
+* **The TWTSM and TWASX books.** TWTSM's perp cost comes from one snapshot
+  taken while TAIFEX was closed, and TWASX's from one day (10-29). Every
+  fill on either perp is at its last trade; there is no history of their
+  bid and ask on hand.
+* **OZF and VPF quotes.** No OZF or VPF quotes are on hand; Lux's are
+  CCF's. OZF and VPF fills are at their last print plus half a tick (one
+  tick is 14–19 bps at 530–700 TWD).
+* **ASE below 500 TWD.** OZF and VPF's tick drops to 0.5 below 500. The
+  sample's low was 516.
 
-## 8. Where the numbers come from
+## 9. Where the numbers come from
 
 | result | script | output |
 |---|---|---|
@@ -558,6 +750,10 @@ is priced at a print that may be minutes old.
 | basis study, night-to-open | `scripts/research/tw_perp_basis.py`, `tw_perp_night_grid.py` | `data/runs/study_tw_perp_basis/`; write-up `docs/tw_perp_basis.md` |
 | perp survey (ADR-linked vs Taiwan-linked) | `scripts/research/umc_perp_survey.py` | `docs/umc_perp_feasibility.md` |
 | raw perp books (3-minute snapshots, 10-26..10-29) | `umc_perp_survey.py snapshot` | `data/raw/umc_perp/snapshots_*.jsonl.gz`, `books_tw_*.jsonl.gz` |
+| TSMC / ASE perp bars and funding | `umc_perp_survey.py history --only bitget_tsm` (or `bitget_ase`), then `umc_perp_bars.py` | `data/bars/umc_perp/bitget_twtsm_1m.csv`, `bitget_twasx_1m.csv`; `data/funding/bitget_twtsm.csv`, `bitget_twasx.csv` |
+| TSMC / ASE grids | `scripts/report/grid.py --pair qff_twtsm_bitget` (`ozf_twasx_bitget`, `vpf_twasx_bitget` with windows 150–1950) | `data/runs/grid_<pair>/grid.csv`, `survivors.csv` |
+| TSMC / ASE fill timing, cost scaling, stale prints, half months | `scripts/research/tw_perp_pair_check.py --pair <pair>` | `data/runs/grid_<pair>/check.txt` |
+| TWTSM book (11-05 16:15) | order-book requests through ccxt, four snapshots | not saved |
 
 **Outside sources**
 

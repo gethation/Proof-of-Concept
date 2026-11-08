@@ -13,6 +13,14 @@ funding file of (timestamp, funding_rate). This writes:
     data/funding/mexc_umcstock.csv
     data/funding/bitget_twumc.csv
 
+and, for the TSMC and ASE perps linked to 2330.TW and 3711.TW (bitget
+TWTSMUSDT and TWASXUSDT, both from 10-19):
+
+    data/bars/umc_perp/bitget_twtsm_1m.csv
+    data/bars/umc_perp/bitget_twasx_1m.csv
+    data/funding/bitget_twtsm.csv
+    data/funding/bitget_twasx.csv
+
 Both venues quote one 2303.TW share in USDT. A minute's composite bar is the
 volume-weighted open and close of the venues that traded in it, the high and
 low across them, and their summed volume; bitget joins on 10-19 (its first
@@ -41,7 +49,8 @@ import tw_perp_night_grid as G  # noqa: E402
 from lib import paths  # noqa: E402
 
 OUT_BARS = paths.BARS / "umc_perp"
-FUNDING = {"mexc": paths.FUNDING / "mexc_umcstock.csv", "bitget": paths.FUNDING / "bitget_twumc.csv"}
+FUNDING = {"mexc": paths.FUNDING / "mexc_umcstock.csv", "bitget": paths.FUNDING / "bitget_twumc.csv",
+           "bitget_tsm": paths.FUNDING / "bitget_twtsm.csv", "bitget_ase": paths.FUNDING / "bitget_twasx.csv"}
 BOOKS = {"mexc": ("mexc",), "bitget": ("bitget",), "mexc+bitget": ("mexc", "bitget")}
 LEG_TWD = 1_000_000.0  # PairSpec.leg_notional_twd
 
@@ -123,8 +132,12 @@ def main() -> None:
     write_bars(composite(("mexc",)), OUT_BARS / "mexc_umcstock_1m.csv", "UMCSTOCK/USDT:USDT")
     write_bars(composite(("bitget",)), OUT_BARS / "bitget_twumc_1m.csv", "TWUMCUSDT")
     write_bars(composite(("mexc", "bitget")), OUT_BARS / "tw_umc_composite_1m.csv", "MEXC+BITGET UMC")
+    write_bars(composite(("bitget_tsm",)), OUT_BARS / "bitget_twtsm_1m.csv", "TWTSMUSDT")
+    write_bars(composite(("bitget_ase",)), OUT_BARS / "bitget_twasx_1m.csv", "TWASXUSDT")
     write_funding("mexc")
     write_funding("bitget")
+    write_funding("bitget_tsm")
+    write_funding("bitget_ase")
     fx = T.fx().iloc[-1]
     hc = half_crossing(LEG_TWD / fx)
     print(f"\nperp half book-crossing at one leg (1M TWD = ${LEG_TWD / fx:,.0f}), bps, "

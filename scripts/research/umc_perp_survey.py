@@ -70,6 +70,8 @@ VENUES: tuple[Venue, ...] = (
     # ASE Technology, linked to 3711 (not the ASX ADR)
     Venue("bitget_ase", "bitget", "TWASX/USDT:USDT", "tw", 100),
     Venue("weex_ase", "weex", "ASE/USDT:USDT", "tw", 200),
+    # TSMC, linked to 2330 (bitget's TSMUSDT is the ADR); listed 2026-10-18
+    Venue("bitget_tsm", "bitget", "TWTSM/USDT:USDT", "tw", 100),
 )
 
 
@@ -204,7 +206,7 @@ def fetch_ohlcv_all(v: Venue, since_ms: int) -> pd.DataFrame:
         cursor = max(cursor, now - RECENT_ONLY_MINUTES[v.exchange] * 60_000)
     if v.exchange in PAGINATE:
         rows = ex.fetch_ohlcv(v.symbol, "1m", since=cursor,
-                              params={"paginate": True, "paginationCalls": 100})
+                              params={"paginate": True, "paginationCalls": 300})
         cursor = now
     while cursor < now:
         batch = ex.fetch_ohlcv(v.symbol, "1m", since=cursor, limit=1000)

@@ -345,6 +345,106 @@ PAIRS: dict[str, PairSpec] = {
         ),
         weekend_force_close=True,
     ),
+    # QFF against bitget's TWTSMUSDT, the one TSMC perp that tracks 2330.TW
+    # (1 unit = 1 share; bitget's TSMUSDT is the ADR). Bars from 10-19, so the
+    # whole sample is after QFF's 1-TWD tick. Displacement at 2247 = QFF half
+    # tick 0.5/2247 = 0.022 plus the perp's half crossing at one leg (4 QFF =
+    # 400 shares) 0.228, from ONE book snapshot (11-05 16:12, both TAIFEX
+    # sessions closed). The leg trades in ~14% of minutes.
+    "qff_twtsm_bitget": PairSpec(
+        name="qff_twtsm_bitget",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=100,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=0.250,
+                displacement_ref_price=2247.0,
+            ),
+        ),
+        tw_bars=paths.QFF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / "bitget_twtsm_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "bitget_twtsm.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=6.0,
+        displacement_provenance=(
+            "OBSERVED ONCE: QFF half tick plus bitget TWTSM's half crossing at "
+            "400 shares from a single book snapshot (11-05 16:12) taken while "
+            "TAIFEX was closed; the leg trades in ~14% of minutes"
+        ),
+        weekend_force_close=True,
+    ),
+    # OZF (ASE 3711, 2,000 shares) against bitget's TWASXUSDT, the ASE perp
+    # that tracks 3711.TW (every "ASXUSDT" elsewhere is the ADR). OZF trades no
+    # night session, so the TAIFEX grid holds day sessions only and a position
+    # rides the night unobserved. Displacement at 698 = OZF half tick
+    # 0.5/698 = 0.072 plus the perp's day-session half crossing at one OZF
+    # lot, 0.412 (median of 100 three-minute snapshots on ONE day, 10-29; the
+    # night book was 0.251). Bars from 10-19; the leg trades in ~26% of minutes.
+    "ozf_twasx_bitget": PairSpec(
+        name="ozf_twasx_bitget",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=2000,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=0.484,
+                displacement_ref_price=698.0,
+            ),
+        ),
+        tw_bars=paths.TAIFEX / "ozf1_1m.csv",
+        overseas_bars=paths.BARS / "umc_perp" / "bitget_twasx_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "bitget_twasx.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=6.0,
+        displacement_provenance=(
+            "OBSERVED, ONE DAY: OZF half tick plus bitget TWASX's day-session half "
+            "crossing at one OZF lot, median of 100 three-minute snapshots on "
+            "10-29; the leg trades in ~26% of minutes"
+        ),
+        weekend_force_close=True,
+    ),
+    # The same against VPF, ASE's 100-share mini future, at ONE lot: the leg
+    # is sized at 70k TWD (one lot from ~350 to ~1,050 TWD) and capital is the
+    # two legs. Displacement at 698 = VPF half tick 0.072 plus the perp's
+    # day-session half crossing at 100 shares, 0.257 (10-29 snapshots). The
+    # 88-TWD fee per lot is 12.6 bps a side at 698 and 16.7 at 527.
+    "vpf_twasx_bitget": PairSpec(
+        name="vpf_twasx_bitget",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=100,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=0.329,
+                displacement_ref_price=698.0,
+            ),
+        ),
+        tw_bars=paths.TAIFEX / "vpf1_1m.csv",
+        overseas_bars=paths.BARS / "umc_perp" / "bitget_twasx_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "bitget_twasx.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=6.0,
+        displacement_provenance=(
+            "OBSERVED, ONE DAY: VPF half tick plus bitget TWASX's day-session half "
+            "crossing at 100 shares, median of 100 three-minute snapshots on 10-29"
+        ),
+        weekend_force_close=True,
+        capital_twd=140_000.0,
+        leg_notional_twd=70_000.0,
+    ),
 }
 
 
