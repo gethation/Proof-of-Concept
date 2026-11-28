@@ -1,0 +1,60 @@
+summary over the 18 cells (net TWD; return on 900k for the venue's window)
+                                            cells_positive  best_net  median_net  best_ret_pct  median_ret_pct
+venue    days leg                     fill                                                                    
+bitget   179  binance_registered_walk +1m               17 199,880.0   154,877.3          22.2            17.2
+                                      +5m               13 128,664.3    62,935.4          14.3             7.0
+              binance_same_day_walk   +1m               17 160,359.0   124,637.1          17.8            13.8
+                                      +5m               11  93,657.6    22,841.5          10.4             2.5
+              bitget                  +1m               18 512,829.7   272,124.8          57.0            30.2
+                                      +5m               17 437,546.5   252,383.6          48.6            28.0
+deepcoin 79   binance_registered_walk +1m               18 107,222.5    76,068.1          11.9             8.5
+                                      +5m               15  70,110.9    37,575.3           7.8             4.2
+              binance_same_day_walk   +1m               17  81,049.7    59,710.3           9.0             6.6
+                                      +5m               12  48,627.3    21,371.3           5.4             2.4
+              deepcoin                +1m               18 106,793.3    80,718.2          11.9             9.0
+                                      +5m               15  69,939.2    43,369.0           7.8             4.8
+              deepcoin_fee_15bps      +1m               11  50,558.6    23,031.3           5.6             2.6
+                                      +5m                4  16,830.5   -27,995.6           1.9            -3.1
+mexc     29   binance_registered_walk +1m               18  69,654.2    49,050.9           7.7             5.5
+                                      +5m               17  36,830.9    17,484.4           4.1             1.9
+              binance_same_day_walk   +1m               18  56,109.7    35,546.9           6.2             3.9
+                                      +5m               15  30,225.9     8,349.8           3.4             0.9
+              mexc                    +1m               18 130,115.2    92,281.7          14.5            10.3
+                                      +5m               18  76,880.3    46,883.0           8.5             5.2
+
+best cell per leg
+   venue                     leg fill            cell  trades  sharpe
+  bitget binance_registered_walk  +1m   w2000_e2_x0.5     108     5.9
+  bitget binance_registered_walk  +5m w2000_e1.5_x0.5     147     3.6
+  bitget   binance_same_day_walk  +1m   w2000_e2_x0.5      97     4.8
+  bitget   binance_same_day_walk  +5m w2000_e2.5_x0.5      69     3.9
+  bitget                  bitget  +1m w1000_e1.5_x0.5     169     6.6
+  bitget                  bitget  +5m w1000_e1.5_x0.5     169     5.8
+deepcoin binance_registered_walk  +1m w1000_e1.5_x0.5     106     6.3
+deepcoin binance_registered_walk  +5m w2000_e1.5_x0.5      66     5.1
+deepcoin   binance_same_day_walk  +1m w2000_e1.5_x0.5      63     5.9
+deepcoin   binance_same_day_walk  +5m w2000_e1.5_x0.5      63     3.7
+deepcoin                deepcoin  +1m   w1000_e2_x0.5      77     6.3
+deepcoin                deepcoin  +5m w2000_e1.5_x0.5      72     5.3
+deepcoin      deepcoin_fee_15bps  +1m   w2000_e2_x0.5      54     4.3
+deepcoin      deepcoin_fee_15bps  +5m w2000_e2.5_x0.5      39     1.9
+    mexc binance_registered_walk  +1m w1000_e1.5_x0.5      56     7.7
+    mexc binance_registered_walk  +5m w2000_e1.5_x0.5      34     5.9
+    mexc   binance_same_day_walk  +1m   w1000_e1.5_x0      57     6.8
+    mexc   binance_same_day_walk  +5m w2000_e1.5_x0.5      34     5.2
+    mexc                    mexc  +1m w1000_e1.5_x0.5      73    10.2
+    mexc                    mexc  +5m   w1000_e2_x0.5      52     9.4
+
+the tmf_ewtperp top cells, net TWD
+leg                      binance_registered_walk           binance_same_day_walk             bitget           deepcoin          deepcoin_fee_15bps              mexc         
+fill                                         +1m       +5m                   +1m      +5m       +1m       +5m      +1m      +5m                +1m      +5m      +1m      +5m
+venue    cell                                                                                                                                                                
+bitget   w2000_e1.5_x0.5               199,012.0 128,664.0             156,563.0 84,085.0 470,300.0 430,980.0      NaN      NaN                NaN      NaN      NaN      NaN
+         w2000_e2.5_x0.5               166,272.0 108,828.0             138,555.0 93,658.0 273,132.0 256,624.0      NaN      NaN                NaN      NaN      NaN      NaN
+         w2000_e2_x0.5                 199,880.0 121,592.0             160,359.0 85,493.0 376,582.0 346,568.0      NaN      NaN                NaN      NaN      NaN      NaN
+deepcoin w2000_e1.5_x0.5                93,550.0  70,111.0              81,050.0 48,627.0       NaN       NaN 93,462.0 69,939.0           30,075.0  6,546.0      NaN      NaN
+         w2000_e2.5_x0.5                81,002.0  56,272.0              65,618.0 45,024.0       NaN       NaN 77,063.0 50,334.0           43,545.0 16,831.0      NaN      NaN
+         w2000_e2_x0.5                  93,959.0  58,108.0              72,267.0 39,623.0       NaN       NaN 97,310.0 62,714.0           50,559.0 15,964.0      NaN      NaN
+mexc     w2000_e1.5_x0.5                51,267.0  36,831.0              49,230.0 30,226.0       NaN       NaN      NaN      NaN                NaN      NaN 86,604.0 67,871.0
+         w2000_e2.5_x0.5                46,751.0  32,524.0              40,125.0 24,189.0       NaN       NaN      NaN      NaN                NaN      NaN 70,450.0 47,536.0
+         w2000_e2_x0.5                  50,551.0  27,883.0              46,912.0 23,978.0       NaN       NaN      NaN      NaN                NaN      NaN 70,934.0 45,397.0

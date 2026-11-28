@@ -365,7 +365,90 @@ PAIRS: dict[str, PairSpec] = {
         ),
         weekend_force_close=True,
     ),
+    # TAIFEX TMF (micro TAIEX futures, 10 TWD a point) vs Binance's EWTUSDT
+    # perpetual (iShares MSCI Taiwan, a TradFi perp listed 2026-06-01). Study
+    # pair of docs/tmf_ewtperp_plan.md. share_ratio is a units constant, not a
+    # share count: perp x USDT/TWD runs at 0.072-0.075 of the TMF price
+    # (median 0.074, 2026-06..11), so fair stays within a few percent of TMF
+    # and one spread unit stays ~1% of notional. The shared TAIFEX clock is
+    # the stock-futures one, so TMF's 15:00-17:24 night minutes are not used.
+    "tmf_ewtperp": PairSpec(
+        name="tmf_ewtperp",
+        session_model="taifex_grid",
+        share_ratio=0.074,
+        multiplier=10,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=0.1213,
+                displacement_ref_price=39363.0,
+            ),
+        ),
+        tw_bars=paths.TAIFEX / "tmf1_1m_ticks2026.csv",
+        overseas_bars=paths.BARS / "binance" / "ewtusdtp_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "binance_ewtusdtp.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=5.0,
+        taifex_fee_twd=20.0,
+        displacement_provenance=(
+            "OBSERVED ONCE, ON A WEEKEND: Binance EWTUSDT book walked for $13.5k "
+            "(one TMF) on Saturday 2026-11-28, 12.0 bps to mid (buy 13.3, sell "
+            "10.8), plus half a TMF tick; Binance's archive has no best-bid/ask "
+            "history for this symbol, so weekday books are unmeasured"
+        ),
+        weekend_force_close=True,
+        capital_twd=900_000.0,
+        leg_notional_twd=450_000.0,
+    ),
 }
+
+# tmf_ewtperp on the other venues whose $14k book walk (Saturday 2026-11-28,
+# median of 3) was under 25 bps and that serve more than a few days of 1m
+# history (docs/ewtperp_venues_plan.md). Everything but the perp bars, its
+# funding, its displacement and its fee is tmf_ewtperp's. The bar files are
+# completed to every minute (a minute a venue omits is its last close with
+# volume 0) and their opens are the previous close on all three venues, so
+# only the +1/+5 minute close-based fills of the venue study are meaningful.
+# Funding files cover only what each venue serves (about the last month).
+_VENUES = {
+    # venue: (snapshot $14k slip bps, taker fee bps, fee provenance)
+    "bitget": (15.72, 6.0, "listed takerFeeRate 0.0006"),
+    "deepcoin": (10.72, 5.0, "ASSUMED 5 bps; ccxt lists 15 bps"),
+    "mexc": (5.81, 2.0, "listed takerFeeRate 0.0002"),
+}
+for _venue, (_slip, _fee, _fee_note) in _VENUES.items():
+    PAIRS[f"tmf_ewtperp_{_venue}"] = PairSpec(
+        name=f"tmf_ewtperp_{_venue}",
+        session_model="taifex_grid",
+        share_ratio=0.074,
+        multiplier=10,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=round((_slip + 0.127) / 100, 4),
+                displacement_ref_price=39363.0,
+            ),
+        ),
+        tw_bars=paths.TAIFEX / "tmf1_1m_ticks2026.csv",
+        overseas_bars=paths.BARS / "ewtperp" / f"{_venue}_1m_filled.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "ewtperp" / f"{_venue}.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=_fee,
+        taifex_fee_twd=20.0,
+        displacement_provenance=(
+            f"OBSERVED ONCE, ON A WEEKEND: {_venue} book walked for $14k, {_slip} bps "
+            f"to mid (median of 3, Saturday 2026-11-28), plus half a TMF tick; fee {_fee_note}"
+        ),
+        weekend_force_close=True,
+        capital_twd=900_000.0,
+        leg_notional_twd=450_000.0,
+    )
 
 
 # ccf_umc plus the overnight window: the same RTH minutes, and TAIFEX's day

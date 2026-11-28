@@ -1,0 +1,65 @@
+
+=== net PnL (TWD) by holding pattern ===
+                               cell    fill  size       sum    mean  share_%
+pattern                                                                     
+across 05:00-08:45  w2000_e1.5_x0.5  engine    40   71729.0  1793.0     28.0
+across 13:45-17:25  w2000_e1.5_x0.5  engine    46   42554.0   925.0     17.0
+one session         w2000_e1.5_x0.5  engine    61  141939.0  2327.0     55.0
+across 05:00-08:45  w2000_e1.5_x0.5     +5m    40   26412.0   660.0     21.0
+across 13:45-17:25  w2000_e1.5_x0.5     +5m    46   20637.0   449.0     16.0
+one session         w2000_e1.5_x0.5     +5m    61   81615.0  1338.0     63.0
+across 05:00-08:45    w2000_e2_x0.5  engine    32   73368.0  2293.0     30.0
+across 13:45-17:25    w2000_e2_x0.5  engine    35   48237.0  1378.0     20.0
+one session           w2000_e2_x0.5  engine    41  125396.0  3058.0     51.0
+across 05:00-08:45    w2000_e2_x0.5     +5m    32   34731.0  1085.0     29.0
+across 13:45-17:25    w2000_e2_x0.5     +5m    35   25364.0   725.0     21.0
+one session           w2000_e2_x0.5     +5m    41   61497.0  1500.0     51.0
+across 05:00-08:45  w2000_e2.5_x0.5  engine    20   56789.0  2839.0     28.0
+across 13:45-17:25  w2000_e2.5_x0.5  engine    28   54376.0  1942.0     27.0
+one session         w2000_e2.5_x0.5  engine    26   88620.0  3408.0     44.0
+across 05:00-08:45  w2000_e2.5_x0.5     +5m    20   30277.0  1514.0     28.0
+across 13:45-17:25  w2000_e2.5_x0.5     +5m    28   34982.0  1249.0     32.0
+one session         w2000_e2.5_x0.5     +5m    26   43569.0  1676.0     40.0
+across 05:00-08:45  w1000_e2.5_x0.5  engine    27   44880.0  1662.0     19.0
+across 13:45-17:25  w1000_e2.5_x0.5  engine    49   56869.0  1161.0     24.0
+one session         w1000_e2.5_x0.5  engine    46  136426.0  2966.0     57.0
+across 05:00-08:45  w1000_e2.5_x0.5     +5m    27   19932.0   738.0     24.0
+across 13:45-17:25  w1000_e2.5_x0.5     +5m    49   23042.0   470.0     27.0
+one session         w1000_e2.5_x0.5     +5m    46   41059.0   893.0     49.0
+
+=== perp fills on minutes with a Binance trade vs a stale last price (TWD) ===
+              cell    fill  trades  both_fills_traded  net_both_traded  net_mean_both  net_mean_stale  net_total
+0  w2000_e1.5_x0.5  engine     147                 97         191879.0         1978.0          1287.0   256222.0
+1  w2000_e1.5_x0.5     +5m     147                 86         106410.0         1237.0           365.0   128664.0
+2    w2000_e2_x0.5  engine     108                 74         204814.0         2768.0          1241.0   247001.0
+3    w2000_e2_x0.5     +5m     108                 73          89085.0         1220.0           929.0   121592.0
+4  w2000_e2.5_x0.5  engine      74                 52         169126.0         3252.0          1394.0   199785.0
+5  w2000_e2.5_x0.5     +5m      74                 50          78935.0         1579.0          1246.0   108828.0
+6  w1000_e2.5_x0.5  engine     122                 88         198599.0         2257.0          1164.0   238175.0
+7  w1000_e2.5_x0.5     +5m     122                 79          68108.0          862.0           370.0    84033.0
+
+=== walk-forward on +5m fills (cell picked on earlier months' +5m net) ===
+     month picked_on_earlier  net_+5m  grid_median  grid_best
+0  2026-07   w2000_e2.5_x0.5  18069.0       9685.0    44818.0
+1  2026-08   w2000_e1.5_x0.5  -7754.0     -10763.0     6706.0
+2  2026-09     w2000_e2_x0.5  21030.0       9247.0    21030.0
+3  2026-10     w2000_e2_x0.5  18459.0      15985.0    23559.0
+4  2026-11     w2000_e2_x0.5  27883.0      17364.0    36831.0
+
+=== walk-forward total ===
+77,687 TWD over 5 months (8.6% of capital); grid median sum 41,517
+
+=== leave-one-month-out on +5m fills ===
+     month picked_on_others  net_+5m  grid_median
+0  2026-06  w2000_e1.5_x0.5  12320.0       8044.0
+1  2026-07  w2000_e2.5_x0.5  18069.0       9685.0
+2  2026-08  w2000_e1.5_x0.5  -7754.0     -10763.0
+3  2026-09  w2000_e1.5_x0.5  18890.0       9247.0
+4  2026-10  w2000_e1.5_x0.5  23559.0      15985.0
+5  2026-11    w2000_e2_x0.5  27883.0      17364.0
+
+=== leave-one-month-out total ===
+92,966 TWD; months positive 5 of 6
+
+=== cells positive at +5m in every month ===
+2 of 18: ['w1000_e2.5_x0.5', 'w2000_e2.5_x0.5']
