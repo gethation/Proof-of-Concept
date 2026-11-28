@@ -1,0 +1,24 @@
+Post-hoc, not preregistered. Fills at +1, exit at window end; slope in bps per 1% of r.
+
+== slope by half, each window (signal = r from previous 13:29 to the signal minute)
+  P 12:30-12:44  01..06: slope +1.10 (t +1.25, n 115); rule 87 tr net -0.56/-2.02 bps (t -0.27) | 07..11: slope +2.50 (t +2.43, n 97); rule 71 tr net +0.92/-0.54 bps (t +0.27)
+  C 13:00-13:29  01..06: slope -0.42 (t -0.36, n 115); rule 88 tr net -0.81/-2.27 bps (t -0.29) | 07..11: slope +3.73 (t +2.74, n 97); rule 69 tr net +7.71/+6.25 bps (t +1.84)
+  B 13:25-13:29  01..06: slope -0.68 (t -1.42, n 115); rule 86 tr net -3.19/-4.65 bps (t -2.91) | 07..11: slope +0.83 (t +2.08, n 97); rule 69 tr net +0.79/-0.67 bps (t +0.68)
+  A 13:30-13:44  01..06: slope +3.21 (t +3.76, n 115); rule 89 tr net +3.77/+2.31 bps (t +1.87) | 07..11: slope -0.82 (t -0.91, n 97); rule 70 tr net -2.70/-4.16 bps (t -1.08)
+
+== window A by month
+  2026-01: n 20, AUM ~   45bn, sd r 0.95%, slope  -0.42 (t -0.20), rule 12 tr net  -3.58 bps
+  2026-02: n 12, AUM ~   56bn, sd r 1.51%, slope  +0.49 (t +0.19), rule  9 tr net  +4.85 bps
+  2026-03: n 22, AUM ~   77bn, sd r 2.33%, slope  +2.20 (t +1.06), rule 18 tr net  +2.15 bps
+  2026-04: n 20, AUM ~  102bn, sd r 1.86%, slope  +3.94 (t +2.51), rule 16 tr net  +5.61 bps
+  2026-05: n 20, AUM ~  132bn, sd r 1.83%, slope  +2.81 (t +1.33), rule 16 tr net  +1.98 bps
+  2026-06: n 21, AUM ~  207bn, sd r 2.33%, slope  +5.69 (t +2.51), rule 18 tr net  +9.72 bps
+  2026-07: n 17, AUM ~  264bn, sd r 3.36%, slope  +0.49 (t +0.17), rule 10 tr net  -0.38 bps
+  2026-08: n 21, AUM ~  278bn, sd r 1.11%, slope  +4.24 (t +1.66), rule 14 tr net  +4.12 bps
+  2026-09: n 20, AUM ~  291bn, sd r 1.18%, slope  +1.37 (t +0.54), rule 16 tr net  +0.25 bps
+  2026-10: n 19, AUM ~  305bn, sd r 1.53%, slope  +0.74 (t +0.30), rule 13 tr net  -0.77 bps
+  2026-11: n 20, AUM ~  318bn, sd r 4.26%, slope  -2.29 (t -1.61), rule 17 tr net -13.93 bps
+
+== window A: is 07..11 lost to the crash days? (Spearman, and OLS without |r| > 3% days)
+  01..06: Spearman +0.251 (n 115); |r|<=3%: slope +2.66 (t +2.30, n 100), rule 74 tr net +2.11/+0.65 bps (t +1.06); days dropped 15
+  07..11: Spearman -0.017 (n 97); |r|<=3%: slope +0.65 (t +0.35, n 80), rule 53 tr net -0.45/-1.91 bps (t -0.20); days dropped 17
