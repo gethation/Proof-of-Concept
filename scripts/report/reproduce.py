@@ -138,6 +138,14 @@ def threshold_args(params: dict) -> list[str]:
     book_cost = left.pop("book_cost", "regime")
     if book_cost != "regime":
         out += ["--book-cost", book_cost]
+    sigma_ddof = left.pop("sigma_ddof", 1)
+    if sigma_ddof != 1:
+        out += ["--sigma-ddof", str(int(sigma_ddof))]
+    if not left.pop("hole_guard", True):
+        out += ["--no-hole-guard"]
+    stats_source = left.pop("stats_source", "rolling")
+    if stats_source != "rolling":
+        out += ["--stats-source", stats_source]
     # Account-level FX is recorded only when in use (engine.recorded_extras).
     fx = left.pop("fx", None)
     if fx:
@@ -171,6 +179,10 @@ def session_args(summary: dict) -> list[str]:
         out += ["--weekend-close", summary["weekend_close"]]
     if summary.get("spread_file"):
         out += ["--spread-file", summary["spread_file"]]
+    if summary.get("tw_lots") is not None:
+        out += ["--tw-lots", str(int(summary["tw_lots"]))]
+    if summary.get("overseas_fee_bps") is not None:
+        out += ["--overseas-fee-bps", fmt(summary["overseas_fee_bps"])]
     return out
 
 
@@ -240,6 +252,7 @@ def self_test() -> None:
         "open_minutes": 30.0, "open_entry_z": 3.0, "close_minutes": 20.0, "close_entry_z": 2.2,
         "fx_accounting": "accounts", "usd_capital_twd": 764000.0, "fx_sweep": "monthly",
         "fx_cost_bps": 1.5, "ovn_exit_z": -1.0, "session_flat": True, "book_cost": "frame",
+        "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame",
     }
     base = Params(window=1560, entry_z=1.5, exit_z=0.5)
     required = {"window", "entry_z", "exit_z"}
@@ -287,10 +300,30 @@ def self_test() -> None:
     # the overrides main() records are passed back
     args = session_args({"entry_sessions": "rth", "exit_sessions": "rth",
                          "overseas_fee_model": "ibkr_adr", "weekend_close": "off",
-                         "spread_file": "data/features/x/spread_1m.csv"})
+                         "spread_file": "data/features/x/spread_1m.csv", "tw_lots": 1})
     assert args == ["--entry-sessions", "rth", "--exit-sessions", "rth", "--overseas-fee", "ibkr",
-                    "--weekend-close", "off", "--spread-file", "data/features/x/spread_1m.csv"]
+                    "--weekend-close", "off", "--spread-file", "data/features/x/spread_1m.csv",
+                    "--tw-lots", "1"]
     parse_args(["--pair", "x", *args])  # and the engine accepts every one of them
+
+    # A profile is a command line, so a profile run must come back from its
+    # own record with no help from the profile: the same Params and the same
+    # registry entry with the same overrides.
+    from backtest.engine import spec_from_args, stamp_overrides
+    from lib.profiles import PROFILES
+
+    for name, by_pair in PROFILES.items():
+        for key, profile in by_pair.items():
+            typed = parse_args(profile.argv)
+            spec, params = spec_from_args(typed), params_from_args(typed)
+            record = {"params": recorded_params(params), "entry_sessions": spec.entry_sessions,
+                      "exit_sessions": spec.exit_sessions, "overseas_fee_model": spec.overseas_fee_model}
+            if spec.tw_lots is not None:
+                record["tw_lots"] = spec.tw_lots
+            stamp_overrides(record, typed)
+            again = parse_args(["--pair", spec.name, *threshold_args(record["params"]), *session_args(record)])
+            assert resolved(params_from_args(again)) == resolved(params), f"profile {name}/{key}: Params drift"
+            assert spec_from_args(again) == spec, f"profile {name}/{key}: registry overrides drift"
     print("reproduce self-tests: all passed")
 
 

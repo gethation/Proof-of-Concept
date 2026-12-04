@@ -209,6 +209,25 @@ class Params:
     # the whole width, the overnight quote and the tier's included: what the
     # frame says is what the fill met.
     book_cost: str = "regime"
+    # --- what the live system does differently; each default is this engine
+    # as it was. lib/profiles.py turns them on together. ---
+    # Degrees of freedom of the level sigma (sigma_kind="sma"): 1 is the
+    # sample std, 0 the population std the live indicator keeps as running
+    # sums. z differs by sqrt(w / (w - 1)).
+    sigma_ddof: int = 1
+    # Invalidate a bar whose statistics reach across a data hole wider than
+    # the pair's max_window_gap_days. The live system has no such rule: its
+    # window counts bars whatever the calendar did between them.
+    hole_guard: bool = True
+    # Where the mean and sigma come from. "rolling": computed here from the
+    # spread, by mean_kind / sigma_kind. "frame": read from the spread file's
+    # stat_mean / stat_std columns -- statistics somebody else kept, bar by
+    # bar: a live system's own record (which was re-seeded at every restart
+    # and contract switch, and so cannot be recomputed from the bars alone),
+    # or a builder's per-contract windows. A bar with no finite statistic is
+    # invalid; the hole rule does not apply to statistics this engine did
+    # not build.
+    stats_source: str = "rolling"
 
     @property
     def fx_accounts(self) -> bool:
@@ -273,6 +292,8 @@ SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
 FX_ACCOUNTINGS = ("notional", "accounts")
 FX_SWEEPS = ("end", "monthly")
 BOOK_COSTS = ("regime", "frame")
+STATS_SOURCES = ("rolling", "frame")
+FRAME_STATS_COLUMNS = ("stat_mean", "stat_std")
 FRAME_BOOK_COLUMNS = ("disp_sell", "disp_buy")
 
 
@@ -313,6 +334,39 @@ def frame_book_record(frame: pd.DataFrame) -> dict:
         "median_disp_sell": float(np.median(sell)),
         "median_disp_buy": float(np.median(buy)),
         "fingerprint": digest,
+    }
+
+
+def frame_stats(frame: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """(mean, sigma) per bar as the spread file carries them.
+
+    NaN is allowed and means "no statistic on this bar" -- a live system
+    still warming up. A zero sigma is a flat window: the bar is invalid, as
+    it is on this engine's own statistics. A negative one is a broken file.
+    """
+    missing = [c for c in FRAME_STATS_COLUMNS if c not in frame.columns]
+    if missing:
+        raise RuntimeError(f"stats_source='frame' needs the spread file to carry {missing}")
+    mean = frame["stat_mean"].to_numpy(dtype=float)
+    std = frame["stat_std"].to_numpy(dtype=float)
+    if (std[np.isfinite(std)] < 0).any():
+        raise RuntimeError("stat_std is negative on some bars")
+    if not (np.isfinite(mean) & np.isfinite(std) & (std > 0)).any():
+        raise RuntimeError("the spread file's statistics are empty")
+    return mean, std
+
+
+def frame_stats_record(frame: pd.DataFrame) -> dict:
+    """What a run on somebody else's statistics says about them: how many
+    bars carry one, and a fingerprint of the two columns' bytes."""
+    import hashlib
+
+    mean = np.ascontiguousarray(frame["stat_mean"].to_numpy(dtype=np.float64))
+    std = np.ascontiguousarray(frame["stat_std"].to_numpy(dtype=np.float64))
+    return {
+        "source": "frame",
+        "bars_with_statistics": int((np.isfinite(mean) & np.isfinite(std)).sum()),
+        "fingerprint": hashlib.sha1(mean.tobytes() + std.tobytes()).hexdigest()[:8],
     }
 
 
@@ -364,6 +418,12 @@ def recorded_extras(params: Params) -> dict:
         out["book_cost"] = params.book_cost
     if params.displacement_scale != 1.0:
         out["displacement_scale"] = params.displacement_scale
+    if params.sigma_ddof != 1:
+        out["sigma_ddof"] = params.sigma_ddof
+    if not params.hole_guard:
+        out["hole_guard"] = False
+    if params.stats_source != "rolling":
+        out["stats_source"] = params.stats_source
     if params.phase_specific:
         out["phase"] = {
             "open_minutes": params.open_minutes,
@@ -921,6 +981,13 @@ def signal_stats(
         raise ValueError(f"mean_kind={params.mean_kind!r} needs mean_sessions >= 1")
     if not session_kind and params.mean_sessions is not None:
         raise ValueError("mean_sessions applies to the session-anchored means only")
+    if params.sigma_ddof not in (0, 1):
+        raise ValueError("sigma_ddof must be 0 (population) or 1 (sample)")
+    if params.sigma_ddof != 1 and params.sigma_kind != "sma":
+        raise ValueError(
+            "sigma_ddof applies to the level sigma (sigma_kind='sma'); a deviation "
+            "RMS has no degrees of freedom to choose"
+        )
 
     position = np.arange(n)
     series = pd.Series(spread)
@@ -934,7 +1001,7 @@ def signal_stats(
         mean, mean_first = session_level(spread, index, spec, params.mean_kind, params.mean_sessions)
 
     if params.sigma_kind == "sma":
-        std = series.rolling(sw, min_periods=sw).std(ddof=1).to_numpy()
+        std = series.rolling(sw, min_periods=sw).std(ddof=params.sigma_ddof).to_numpy()
         sigma_first = np.where(position >= sw - 1, position - sw + 1, -1)
         first_used = np.where((mean_first >= 0) & (sigma_first >= 0), np.minimum(mean_first, sigma_first), -1)
         return mean, std, first_used
@@ -973,7 +1040,17 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     if params.window > n:
         raise ValueError(f"window {params.window} exceeds {n} available bars")
 
-    mean, std, first_used = signal_stats(spread, index, spec, params)
+    if params.stats_source not in STATS_SOURCES:
+        raise ValueError(f"Unknown stats_source {params.stats_source!r}; expected {STATS_SOURCES}")
+    frame_statistics = params.stats_source == "frame"
+    if frame_statistics:
+        # Statistics somebody else kept. Their reach is not known here, so
+        # the hole rule has nothing to test (each bar reaches only itself); a
+        # bar with no statistic has no finite z and is invalid below.
+        mean, std = frame_stats(frame)
+        first_used = np.arange(n)
+    else:
+        mean, std, first_used = signal_stats(spread, index, spec, params)
     defined = first_used >= 0
     if not defined.any():
         raise ValueError(f"the estimators' footprint exceeds the {n} available bars")
@@ -991,6 +1068,8 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     # the statistics at bar i cover rows [first_used[i], i]; the gaps inside
     # are hole[first_used+1 .. i], i.e. hole_cum[i] - hole_cum[first_used]
     spans_hole[defined] = (hole_cum[defined] - hole_cum[first_used[defined]]) > 0
+    if not params.hole_guard:
+        spans_hole[:] = False  # the live system's window counts bars, not time
 
     with np.errstate(invalid="ignore", divide="ignore"):
         z = (spread - mean) / std
@@ -1348,7 +1427,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
 
     def open_position(i: int, side: int, signal_i: int) -> dict | None:
         tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
-        contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_price)))
+        contracts = spec.contracts_at(tw_price)
         if contracts < 1:
             return None
         notional = contracts * spec.multiplier * tw_price
@@ -1684,6 +1763,10 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         cancelled_size,
         cancelled_exits,
     )
+    if spec.tw_lots is not None:
+        summary["tw_lots"] = int(spec.tw_lots)
+    if params.stats_source == "frame":
+        summary["statistics"] = frame_stats_record(frame)
     if frame_book:
         record = frame_book_record(frame)
         summary["book"] = record
@@ -1966,7 +2049,12 @@ def audit_trades(
         if entry_basis != trade["tw_entry_basis"] or exit_basis != trade["tw_exit_basis"]:
             raise RuntimeError(f"AUDIT: trade {t} fill basis mislabelled")
 
-        contracts = int(round(spec.leg_notional_twd / (spec.multiplier * tw_entry)))
+        # sized here from the registry's own terms, not through contracts_at
+        contracts = (
+            int(spec.tw_lots)
+            if spec.tw_lots is not None
+            else int(round(spec.leg_notional_twd / (spec.multiplier * tw_entry)))
+        )
         if contracts != trade["contracts"]:
             raise RuntimeError(f"AUDIT: trade {t} contracts mismatch")
         notional = contracts * spec.multiplier * tw_entry
@@ -2574,6 +2662,180 @@ def self_test() -> None:
         assert len(result["trades"]) == 0, (
             "a window spanning a data hole must not produce entries"
         )
+
+    def test_hole_guard_off_trades_through_the_hole():
+        # The same tape as above: with the guard off the window counts bars,
+        # as the live system's does, and the spike after the hole trades.
+        spec = _synthetic_spec()
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        stamps = _minutes("2026-01-05 22:30", 15).append(_minutes("2026-01-12 22:30", 20))
+        s = _base_spread(len(stamps))
+        s[20:26] = 3.0
+        frame = _synthetic_frame(s, stamps)
+        assert run_backtest(frame, spec, params)["trades"].empty
+        off = run_backtest(frame, spec, replace(params, hole_guard=False))
+        assert len(off["trades"]) >= 1, "with the guard off the window ignores the calendar"
+        assert off["summary"]["params"]["hole_guard"] is False
+        audit_trades(frame, spec, off["trades"])
+        # on a tape with no hole the switch changes nothing at all
+        whole = _synthetic_frame(s, _minutes("2026-01-05 22:30", len(s)))
+        a = run_backtest(whole, spec, params)
+        b = run_backtest(whole, spec, replace(params, hole_guard=False))
+        pd.testing.assert_frame_equal(a["trades"], b["trades"])
+        assert (a["equity"]["equity"].to_numpy() == b["equity"]["equity"].to_numpy()).all()
+
+    def test_sigma_ddof_population():
+        # ddof=0 is the population std the live indicator keeps: the same
+        # mean, a sigma smaller by sqrt((w-1)/w), so z larger by its inverse.
+        spec = _synthetic_spec()
+        rng = np.random.default_rng(7)
+        s = rng.normal(0.0, 0.2, 80)
+        frame = _synthetic_frame(s, _minutes("2026-01-05 22:30", 80))
+        w = 10
+        sample = compute_signals(frame, spec, Params(w, 2.0, 0.0))
+        population = compute_signals(frame, spec, Params(w, 2.0, 0.0, sigma_ddof=0))
+        ok = np.isfinite(sample["std"])
+        assert np.array_equal(sample["mean"][ok], population["mean"][ok])
+        assert np.allclose(population["std"][ok], sample["std"][ok] * np.sqrt((w - 1) / w))
+        by_hand = np.array([np.std(frame["spread"].to_numpy()[i - w + 1 : i + 1]) for i in range(w - 1, 80)])
+        assert np.allclose(population["std"][w - 1 :], by_hand)
+        assert np.allclose(population["z"][ok], sample["z"][ok] * np.sqrt(w / (w - 1)))
+        assert "sigma_ddof" not in recorded_params(Params(w, 2.0, 0.0))
+        assert recorded_params(Params(w, 2.0, 0.0, sigma_ddof=0))["sigma_ddof"] == 0
+        for bad in (Params(w, 2.0, 0.0, sigma_ddof=2), Params(w, 2.0, 0.0, sigma_ddof=0, sigma_kind="dev_ewm")):
+            try:
+                compute_signals(frame, spec, bad)
+            except ValueError:
+                continue
+            raise AssertionError("a meaningless sigma_ddof must be refused")
+
+    def test_fixed_lots():
+        # tw_lots sizes by contracts: the lot count is fixed and the notional
+        # follows the price, where notional sizing does the opposite.
+        s = _base_spread(60)
+        s[30:36], s[36:] = 3.0, -3.0
+        stamps = _minutes("2026-01-05 22:30", 60)
+        params = Params(10, 2.0, 0.0)
+        for price in (100.0, 250.0):
+            frame = _synthetic_frame(s, stamps, tw_price=price)
+            fixed = _synthetic_spec(tw_lots=3)
+            t = run_backtest(frame, fixed, params)
+            assert (t["trades"]["contracts"] == 3).all() and len(t["trades"]) >= 1
+            assert np.allclose(t["trades"]["entry_notional"], 3 * 1000 * price)
+            assert t["summary"]["tw_lots"] == 3
+            audit_trades(frame, fixed, t["trades"])
+            by_notional = run_backtest(frame, _synthetic_spec(), params)
+            assert (by_notional["trades"]["contracts"] == round(1_000_000 / (1000 * price))).all()
+            assert "tw_lots" not in by_notional["summary"]
+        # the audit sizes for itself: a trade recorded at the wrong lot count fails it
+        wrong = t["trades"].copy()
+        wrong["contracts"] = 2
+        try:
+            audit_trades(frame, fixed, wrong)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("the audit must re-derive the lot count")
+
+    def test_stats_from_frame():
+        # Fed its own statistics back through the frame, the engine is itself:
+        # same z, same trades, same equity. That is what makes a replay on a
+        # live system's recorded statistics a statement about the decision
+        # rule and nothing else.
+        spec = _synthetic_spec()
+        s = _base_spread(60)
+        s[30:36], s[36:] = 3.0, -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 22:30", 60))
+        params = Params(10, 2.0, 0.0)
+        own = compute_signals(frame, spec, params)
+        fed = frame.assign(stat_mean=own["mean"], stat_std=own["std"])
+        back = compute_signals(fed, spec, replace(params, stats_source="frame"))
+        for key in ("z_short", "z_long"):
+            assert np.array_equal(own[key], back[key], equal_nan=True), key
+        assert np.array_equal(own["valid"], back["valid"])
+        a = run_backtest(frame, spec, params)
+        b = run_backtest(fed, spec, replace(params, stats_source="frame"))
+        assert not a["trades"].empty
+        pd.testing.assert_frame_equal(a["trades"], b["trades"])
+        assert (a["equity"]["equity"].to_numpy() == b["equity"]["equity"].to_numpy()).all()
+        assert "statistics" not in a["summary"] and b["summary"]["statistics"]["bars_with_statistics"] == 51
+        audit_trades(fed, spec, b["trades"])
+        # a bar the frame gives no statistic takes no entry signal
+        blank = fed.copy()
+        blank.loc[25:40, ["stat_mean", "stat_std"]] = np.nan
+        none = run_backtest(blank, spec, replace(params, stats_source="frame"))["trades"]
+        blank_bars = set(range(25, 41))
+        stamps = pd.DatetimeIndex(fed["timestamp"])
+
+        def signal_bars(trades):
+            if trades.empty:
+                return set()
+            return set(stamps.get_indexer(pd.DatetimeIndex(trades["entry_signal_ts"])).tolist())
+
+        assert signal_bars(b["trades"]) & blank_bars, "the test needs a signal inside the blanked range"
+        assert not (signal_bars(none) & blank_bars), "a bar with no statistic must not signal"
+        # different statistics are a different run: a sigma twice as wide halves z
+        wide = compute_signals(fed.assign(stat_std=own["std"] * 2), spec, replace(params, stats_source="frame"))
+        ok = np.isfinite(own["z"])
+        assert np.allclose(wide["z"][ok], own["z"][ok] / 2)
+        one_negative = own["std"].copy()
+        one_negative[20] = -0.1
+        for bad in (frame, fed.assign(stat_std=one_negative), fed.assign(stat_std=0.0), fed.assign(stat_mean=np.nan)):
+            try:
+                compute_signals(bad, spec, replace(params, stats_source="frame"))
+            except RuntimeError:
+                continue
+            raise AssertionError("missing, negative or empty statistics must be refused")
+
+    def test_profiles_are_command_lines():
+        from lib.profiles import PROFILES, expand_profile
+
+        # no --profile: the argv comes back as it went in
+        plain = ["--pair", "ccf_umc", "--window", "1560", "--entry-z", "1.5", "--exit-z", "0.5"]
+        assert expand_profile(plain) == (plain, None)
+        # a profile is its flags, on its own registry entry; what the user
+        # typed beside it comes after, and so wins
+        argv, profile = expand_profile(["--profile", "live", "--pair", "ccf_umc", "--entry-z", "2"])
+        assert profile is PROFILES["live"]["ccf_umc"]
+        assert argv == [*profile.argv, "--entry-z", "2"]
+        args = parse_args(argv)
+        assert args.pair == "ccf_umc_ovn" and args.entry_z == 2.0 and args.window == 1560
+        assert expand_profile(["--pair=qff_tsm", "--profile=live"])[1] is PROFILES["live"]["qff_tsm"]
+        for bad in (["--profile", "live"], ["--profile", "live", "--pair", "nope"], ["--profile", "nope", "--pair", "ccf_umc"]):
+            try:
+                expand_profile(bad)
+            except SystemExit:
+                continue
+            raise AssertionError(f"{bad} must be refused")
+        # every profile parses, names a registered pair and builds a Params
+        # the estimators accept
+        for by_pair in PROFILES.values():
+            for profile in by_pair.values():
+                args = parse_args(profile.argv)
+                spec = spec_from_args(args)
+                params = params_from_args(args)
+                assert spec.name == profile.pair
+                rng = np.random.default_rng(3)
+                frame = _synthetic_frame(rng.normal(0, 0.2, 40), _minutes("2026-01-05 22:30", 40))
+                signal_stats(frame["spread"].to_numpy(), pd.DatetimeIndex(frame["timestamp"]), spec, replace(params, window=10, sigma_window=None if params.sigma_kind == "sma" else 10))
+
+    def test_overseas_fee_bps_override():
+        base = parse_args(["--pair", "qff_tsm_binance", "--window", "10", "--entry-z", "2", "--exit-z", "0"])
+        assert spec_from_args(base) == get_pair("qff_tsm_binance"), "no override: the registry entry itself"
+        four = parse_args(["--pair", "qff_tsm_binance", "--overseas-fee-bps", "4"])
+        spec = spec_from_args(four)
+        assert spec.overseas_fee_bps == 4.0 and get_pair("qff_tsm_binance").overseas_fee_bps != 4.0
+        summary: dict = {}
+        stamp_overrides(summary, four)
+        assert summary == {"overseas_fee_bps": 4.0}
+        stamp_overrides(summary := {}, base)
+        assert summary == {}, "nothing overridden, nothing recorded"
+        try:
+            spec_from_args(parse_args(["--pair", "ccf_umc", "--overseas-fee-bps", "4"]))
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("a bps rate on a per-share leg must be refused")
 
     def test_day_only_entries():
         spec = _synthetic_spec(session_model="taifex_grid", entry_sessions="day")
@@ -3849,6 +4111,12 @@ def self_test() -> None:
     check("every estimator matches an independent loop", test_estimators_match_reference)
     check("session sigma scales each session on its own", test_session_sigma_scales_per_session)
     check("estimator footprint spanning a hole takes no entries", test_estimator_footprint_spans_hole)
+    check("hole guard off: the window counts bars, as live does", test_hole_guard_off_trades_through_the_hole)
+    check("sigma_ddof=0 is the population std; refused where it means nothing", test_sigma_ddof_population)
+    check("tw_lots sizes by contracts, audited", test_fixed_lots)
+    check("statistics read from the frame: fed its own, the engine is itself", test_stats_from_frame)
+    check("a profile is a command line: expanded, overridable, refused when unknown", test_profiles_are_command_lines)
+    check("--overseas-fee-bps overrides a bps leg, recorded only when given", test_overseas_fee_bps_override)
     check("displacement scale 1.0 is the default path", test_displacement_scale_default_identical)
     check("displacement scale moves gate and charge together", test_displacement_scale_prices_and_gates)
     check("measured book fed the regime's width is the default path", test_book_frame_regime_values_identical)
@@ -3898,6 +4166,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--pair")
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="A named set of flags for the pair (lib/profiles.py), e.g. 'live': what "
+        "the live system trades. Expanded before parsing; flags typed beside it win.",
+    )
     parser.add_argument("--window", type=int)
     parser.add_argument("--entry-z", type=float)
     parser.add_argument("--exit-z", type=float)
@@ -4041,6 +4315,40 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="'regime' (default): the pair's one width for both sides. 'frame': the "
         "spread file's measured disp_sell / disp_buy columns, bar by bar.",
     )
+    parser.add_argument(
+        "--sigma-ddof",
+        type=int,
+        choices=[0, 1],
+        default=1,
+        help="Degrees of freedom of the level sigma: 1 sample (default), 0 population "
+        "(the live indicator's).",
+    )
+    parser.add_argument(
+        "--no-hole-guard",
+        dest="hole_guard",
+        action="store_false",
+        help="Do not invalidate bars whose statistics reach across a data hole "
+        "(the live system has no such rule).",
+    )
+    parser.add_argument(
+        "--stats-source",
+        choices=list(STATS_SOURCES),
+        default="rolling",
+        help="'rolling' (default): mean and sigma computed from the spread. 'frame': "
+        "read from the spread file's stat_mean / stat_std columns.",
+    )
+    parser.add_argument(
+        "--tw-lots",
+        type=int,
+        default=None,
+        help="Size every position at this many TW contracts instead of by leg notional.",
+    )
+    parser.add_argument(
+        "--overseas-fee-bps",
+        type=float,
+        default=None,
+        help="Override the registry's taker rate for a 'bps' overseas leg.",
+    )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
 
@@ -4071,18 +4379,15 @@ def params_from_args(args: argparse.Namespace) -> Params:
         ovn_exit_z=args.ovn_exit_z,
         session_flat=args.session_flat,
         book_cost=args.book_cost,
+        sigma_ddof=args.sigma_ddof,
+        hole_guard=args.hole_guard,
+        stats_source=args.stats_source,
     )
 
 
-def main(argv: list[str]) -> int:
-    args = parse_args(argv)
-    if args.self_test:
-        self_test()
-        return 0
-    if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
-        raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
-
-    spec = get_pair(args.pair)
+def spec_from_args(args: argparse.Namespace, spec: PairSpec | None = None) -> PairSpec:
+    """The registry entry with the command line's overrides applied."""
+    spec = get_pair(args.pair) if spec is None else spec
     if args.entry_sessions:
         spec = replace(spec, entry_sessions=args.entry_sessions)
     if args.exit_sessions:
@@ -4094,6 +4399,51 @@ def main(argv: list[str]) -> int:
             spec,
             overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
         )
+    if args.tw_lots is not None:
+        if args.tw_lots < 1:
+            raise SystemExit("--tw-lots must be at least 1")
+        spec = replace(spec, tw_lots=args.tw_lots)
+    if args.overseas_fee_bps is not None:
+        if spec.overseas_fee_model != "bps":
+            raise SystemExit("--overseas-fee-bps applies to a 'bps' overseas leg only")
+        if args.overseas_fee_bps < 0:
+            raise SystemExit("--overseas-fee-bps must not be negative")
+        spec = replace(spec, overseas_fee_bps=args.overseas_fee_bps)
+    return spec
+
+
+def stamp_overrides(summary: dict, args: argparse.Namespace) -> None:
+    """What the command line overrode that neither Params nor the summary's
+    pair fields hold. Recorded only when given, so reproduce.py can pass it
+    back and every run that predates a flag keeps its summary byte for byte."""
+    if args.weekend_close:
+        summary["weekend_close"] = args.weekend_close
+    if args.overseas_fee_bps is not None:
+        summary["overseas_fee_bps"] = args.overseas_fee_bps
+    if args.spread_file:
+        spread_file = Path(args.spread_file).resolve()
+        try:
+            summary["spread_file"] = spread_file.relative_to(paths.REPO_ROOT).as_posix()
+        except ValueError:
+            summary["spread_file"] = spread_file.as_posix()
+
+
+def main(argv: list[str]) -> int:
+    from lib.profiles import expand_profile
+
+    argv, profile = expand_profile(argv)
+    if profile is not None:
+        print("profile ->", " ".join(argv))
+        for gap in profile.not_emulated:
+            print("  not emulated:", gap)
+    args = parse_args(argv)
+    if args.self_test:
+        self_test()
+        return 0
+    if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
+        raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
+
+    spec = spec_from_args(args)
     params = params_from_args(args)
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
@@ -4111,18 +4461,7 @@ def main(argv: list[str]) -> int:
         print("FX account ledger closes")
 
     summary = result["summary"]
-    # What the command line overrode that neither Params nor the summary's
-    # pair fields hold. Recorded only when given, so reproduce.py can pass
-    # it back and every run that predates this keeps its summary byte for
-    # byte.
-    if args.weekend_close:
-        summary["weekend_close"] = args.weekend_close
-    if args.spread_file:
-        spread_file = Path(args.spread_file).resolve()
-        try:
-            summary["spread_file"] = spread_file.relative_to(paths.REPO_ROOT).as_posix()
-        except ValueError:
-            summary["spread_file"] = spread_file.as_posix()
+    stamp_overrides(summary, args)
     print(json.dumps(summary, indent=2, default=str))
 
     tag = args.tag or (
@@ -4139,6 +4478,7 @@ def main(argv: list[str]) -> int:
         + (f"_ox{params.ovn_exit_z:g}" if params.ovn_exit_z is not None else "")
         + ("_flat" if params.session_flat else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
+        + (f"_fee{args.overseas_fee_bps:g}bps" if args.overseas_fee_bps is not None else "")
         + (
             f"_disp{params.displacement_scale:g}"
             if params.displacement_scale != 1.0
@@ -4148,6 +4488,10 @@ def main(argv: list[str]) -> int:
         # a measured book is named by its fingerprint: two measurements of
         # one pair must not write to the same directory
         + (f"_book{summary['book']['fingerprint']}" if "book" in summary else "")
+        + ("_ddof0" if params.sigma_ddof == 0 else "")
+        + ("_nohole" if not params.hole_guard else "")
+        + (f"_stats{summary['statistics']['fingerprint']}" if "statistics" in summary else "")
+        + (f"_lots{spec.tw_lots}" if spec.tw_lots is not None else "")
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)

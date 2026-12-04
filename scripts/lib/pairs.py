@@ -153,6 +153,18 @@ class PairSpec:
     max_entry_delay_minutes: float = 15.0
     capital_twd: float = 2_000_000.0
     leg_notional_twd: float = 1_000_000.0
+    # Size every position at this many TW contracts instead of the number
+    # leg_notional_twd buys at the fill price. None is notional sizing, the
+    # engine as it was. The live system trades fixed lots: at one lot a
+    # position's notional follows the price, where notional sizing changes
+    # the lot count instead.
+    tw_lots: int | None = None
+
+    def contracts_at(self, tw_price: float) -> int:
+        """TW contracts a position opened at ``tw_price`` holds."""
+        if self.tw_lots is not None:
+            return int(self.tw_lots)
+        return int(round(self.leg_notional_twd / (self.multiplier * tw_price)))
     # A rolling window counts bars, not time; one spanning a hole wider than
     # the widest legitimate weekend (~3.2 days) averages across a market that
     # did not exist and must be invalidated, not traded.

@@ -81,6 +81,8 @@ conda run -n ConceptProof python scripts/backtest/engine.py --self-test
 conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
 conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
+conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
+conda run -n ConceptProof python scripts/report/grid.py --profile live --pair ccf_umc       # the grid around it
 conda run -n ConceptProof python scripts/report/strategy_report.py # -> docs/strategy_report.html
 conda run -n ConceptProof python scripts/update_data.py            # refresh bars + rebuild spreads
 ```
@@ -102,7 +104,10 @@ scripts/
               pairs.py  <- THE registry: contract terms, tick & displacement
                            schedules, fees, session model, weekend policy,
                            the night session's opening minute and the
-                           contract rolls (night_start_minute, roll_breaks)
+                           contract rolls (night_start_minute, roll_breaks),
+                           fixed-lot sizing (tw_lots)
+              profiles.py  named command lines: `live` = what Project Lux
+                           trades, per pair (engine.py / grid.py --profile)
   ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
               ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
@@ -234,6 +239,26 @@ series is neither.
   is deliberately no fallback to the unscreened best.
 - **Windows count bars, not time.** A rolling window spanning a data hole
   wider than the widest legitimate weekend (3.3 days) takes no entries.
+- **A profile is a command line, not a default.** `--profile live` expands to
+  the flags in `scripts/lib/profiles.py` -- what Project Lux trades: its cell,
+  the population sigma its running sums keep (`--sigma-ddof 0`), no hole rule
+  (`--no-hole-guard`), fixed lots (`--tw-lots 1`), the account FX book, and
+  per pair the overnight-fed statistics traded in RTH only (ccf_umc) or the
+  Binance leg at its own fee with funding (qff_tsm). Flags typed beside it
+  win. The run records every knob the usual way, so it reproduces from its
+  own record and a profile edited later cannot change what an old run
+  directory says it ran. The engine prints what live does that no flag
+  reproduces on history (the T-5 contract switch with re-seeded statistics,
+  decisions on live quotes, same-minute fills, uptime); those gaps are
+  measured, not assumed, by `scripts/report/live_parity.py`. The registry,
+  the defaults and the three tracked runs do not move.
+- **Statistics can be somebody else's.** `--stats-source frame` reads the mean
+  and sigma from the spread file's `stat_mean` / `stat_std` instead of
+  computing them -- a live system's own record, re-seeded at restarts and
+  contract switches, which the bars alone cannot rebuild. Fed its own
+  statistics back, the engine is bit for bit itself (self-test); a bar with
+  no statistic takes no signal, and the run is named by the statistics'
+  fingerprint.
 - **The weekend rule belongs to qff_tsm only**, and is implemented as "the
   next session starts >24h from now": the perp trades through TAIFEX's halt,
   so holding is a naked perp position. It also fires before single-leg

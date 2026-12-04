@@ -190,6 +190,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         raise ValueError("scaled.py has no session_flat; it lives in engine.py")
     if spec.roll_breaks:
         raise ValueError("scaled.py does not implement roll_breaks; engine.py does")
+    if spec.tw_lots is not None:
+        raise ValueError("scaled.py sizes tranches by notional weight; tw_lots lives in engine.py")
     if params.book_cost != "regime":
         # Its fills charge the regime's width; a measured book here would gate
         # on one width and charge another.
@@ -794,6 +796,12 @@ def self_test() -> None:
             except ValueError:
                 continue
             raise AssertionError("session_flat and a measured book must be refused, not ignored")
+        try:
+            run_scaled(frame, replace(spec, tw_lots=1), params, Ladder())
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("fixed lots must be refused, not sized by notional anyway")
 
     def test_allocation():
         assert largest_remainder(5, np.array([1 / 3, 1 / 3, 1 / 3])) == [2, 2, 1]

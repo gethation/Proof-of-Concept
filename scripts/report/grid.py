@@ -2,6 +2,12 @@
 
     python scripts/report/grid.py --pair ccf_umc
     python scripts/report/grid.py --pair qff_tsm --windows 390,1950,3900
+    python scripts/report/grid.py --pair ccf_umc --profile live
+
+``--profile`` sweeps the three axes over a settings profile (lib/profiles.py)
+instead of over the registry entry: every cell keeps the profile's other
+knobs -- its pair, estimator, sizing, FX book -- and only window, entry_z and
+exit_z move.
 
 The screen encodes one idea: a configuration that earns sub-tick amounts has
 not been shown to work, however good its Sharpe looks. A bid-ask spread can
@@ -30,9 +36,11 @@ import pandas as pd  # noqa: E402
 
 from dataclasses import replace  # noqa: E402
 
+from backtest import engine  # noqa: E402
 from backtest.engine import Params, audit_trades, load_spread_frame, run_backtest  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
+from lib.profiles import get_profile  # noqa: E402
 
 DEFAULT_WINDOWS = "390,780,1170,1560,1950,2340,3120,3900"
 DEFAULT_ENTRY_Z = "1.5,2.0,2.5,3.0"
@@ -50,6 +58,12 @@ def parse_floats(text: str) -> list[float]:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pair", required=True)
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="Sweep over a settings profile (lib/profiles.py), e.g. 'live', "
+        "instead of over the registry entry.",
+    )
     parser.add_argument("--windows", default=DEFAULT_WINDOWS, help="bars, comma-separated")
     parser.add_argument("--entry-z", default=DEFAULT_ENTRY_Z)
     parser.add_argument("--exit-z", default=DEFAULT_EXIT_Z)
@@ -106,7 +120,17 @@ def neighbour_ok(
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    spec = get_pair(args.pair)
+    base = None  # the profile's Params; None is the engine's defaults, as before
+    if args.profile:
+        profile = get_profile(args.profile, args.pair)
+        typed = engine.parse_args(profile.argv)
+        spec = engine.spec_from_args(typed)
+        base = engine.params_from_args(typed)
+        print(f"profile {args.profile}: {' '.join(profile.argv)}")
+        for gap in profile.not_emulated:
+            print("  not emulated:", gap)
+    else:
+        spec = get_pair(args.pair)
     if args.entry_sessions:
         spec = replace(spec, entry_sessions=args.entry_sessions)
     if args.exit_sessions:
@@ -139,9 +163,18 @@ def main(argv: list[str]) -> int:
     for window in windows:
         for entry_z in entry_zs:
             for exit_z in exit_zs:
-                params = Params(window=window, entry_z=entry_z, exit_z=exit_z)
+                if base is None:
+                    params = Params(window=window, entry_z=entry_z, exit_z=exit_z)
+                else:
+                    params = replace(base, window=window, entry_z=entry_z, exit_z=exit_z)
                 result = run_backtest(frame, spec, params)
-                audit_trades(frame, spec, result["trades"])
+                audit_trades(
+                    frame,
+                    spec,
+                    result["trades"],
+                    displacement_scale=params.displacement_scale,
+                    book_cost=params.book_cost,
+                )
                 summary = result["summary"]
                 rows.append(
                     {
@@ -193,6 +226,7 @@ def main(argv: list[str]) -> int:
         + (f"_in{spec.entry_sessions}" if spec.entry_sessions in ("rth", "ovn") else "")
         + ("_outrth" if spec.exit_sessions == "rth" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
+        + (f"_{args.profile}" if args.profile else "")
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)
