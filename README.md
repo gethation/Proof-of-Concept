@@ -88,7 +88,11 @@ conda run -n ConceptProof python scripts/update_data.py            # refresh bar
 Single runs and grids write to `data/runs/<tag>/` (trades.csv, equity.csv,
 summary.json / grid.csv, survivors.csv). `reproduce.py --list` prints the
 exact command behind each tracked run, read back out of the run's own output
-rather than from a hand-written table.
+rather than from a hand-written table. A summary's `params` block holds every
+knob the run's results depend on, and the script passes every one of them
+back or refuses the run by name: `reproduce.py --self-test` sets each field
+of `Params` in turn and requires the recorded run to parse back to it, so a
+new knob cannot be added without being recorded and forwarded.
 
 ## Layout
 

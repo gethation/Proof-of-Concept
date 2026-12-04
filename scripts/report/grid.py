@@ -56,13 +56,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
-        choices=["all", "day", "night"],
+        choices=["all", "day", "night", "rth", "ovn"],
         default=None,
-        help="Restrict which sessions may OPEN a position.",
+        help="Restrict which sessions may OPEN a position: day/night on taifex_grid "
+        "pairs, rth/ovn on us_rth_ovn.",
     )
     parser.add_argument(
         "--exit-sessions",
-        choices=["all", "night"],
+        choices=["all", "night", "rth"],
         default=None,
         help="Restrict which sessions may CLOSE a position.",
     )
@@ -189,6 +190,8 @@ def main(argv: list[str]) -> int:
         f"grid_{spec.name}"
         + ("_day" if spec.entry_sessions == "day" else "")
         + ("_night" if spec.exit_sessions == "night" else "")
+        + (f"_in{spec.entry_sessions}" if spec.entry_sessions in ("rth", "ovn") else "")
+        + ("_outrth" if spec.exit_sessions == "rth" else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
     )
     out_dir = paths.run_dir(tag)

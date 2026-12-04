@@ -82,27 +82,64 @@ def fmt(x: float) -> str:
     return s
 
 
+class Unforwardable(Exception):
+    """A run records something this script does not know how to pass back."""
+
+
 def threshold_args(params: dict) -> list[str]:
-    out = ["--window", str(int(params["window"])),
-           "--entry-z", fmt(params["entry_z"]),
-           "--exit-z", fmt(params["exit_z"])]
+    """The engine flags for a summary's ``params`` block -- all of it.
+
+    Every key is consumed here or the run is refused by name. Before this, a
+    key the function had never heard of was skipped, and the run was re-run
+    as something else: a funding run without funding, a session-flat run
+    carrying overnight. A drift then looked like a code regression, and no
+    drift at all -- where the knob happened not to bind -- looked like proof.
+    """
+    left = dict(params)
+    out = ["--window", str(int(left.pop("window"))),
+           "--entry-z", fmt(left.pop("entry_z")),
+           "--exit-z", fmt(left.pop("exit_z"))]
     for key, flag in (("night_entry_z", "--night-entry-z"), ("night_exit_z", "--night-exit-z")):
-        if params.get(key) is not None:
-            out += [flag, fmt(params[key])]
-    # Estimator and book-width knobs, emitted only when they are not the
-    # default -- passing a default changes nothing but makes every command in
-    # --list longer than the one a person would have typed. sigma_window
-    # follows sigma_kind: it is meaningless while the sigma is the level std.
-    if params.get("mean_kind", "sma") != "sma":
-        out += ["--mean-kind", params["mean_kind"]]
-    if params.get("sigma_kind", "sma") != "sma":
-        out += ["--sigma-kind", params["sigma_kind"]]
-        if params.get("sigma_window") is not None:
-            out += ["--sigma-window", str(int(params["sigma_window"]))]
-    if params.get("displacement_scale", 1.0) != 1.0:
-        out += ["--displacement-scale", fmt(params["displacement_scale"])]
+        value = left.pop(key, None)
+        if value is not None:
+            out += [flag, fmt(value)]
+    # Knobs are emitted only when they are not the default -- passing a
+    # default changes nothing but makes every command in --list longer than
+    # the one a person would have typed. sigma_window follows sigma_kind: it
+    # is meaningless while the sigma is the level std.
+    mean_kind = left.pop("mean_kind", "sma")
+    if mean_kind != "sma":
+        out += ["--mean-kind", mean_kind]
+    sigma_kind = left.pop("sigma_kind", "sma")
+    sigma_window = left.pop("sigma_window", None)
+    if sigma_kind != "sma":
+        out += ["--sigma-kind", sigma_kind]
+        if sigma_window is not None:
+            out += ["--sigma-window", str(int(sigma_window))]
+    mean_sessions = left.pop("mean_sessions", None)
+    if mean_sessions is not None:
+        out += ["--mean-sessions", str(int(mean_sessions))]
+    if left.pop("funding", False):
+        out += ["--funding"]
+    scale = left.pop("displacement_scale", 1.0)
+    if scale != 1.0:
+        out += ["--displacement-scale", fmt(scale)]
+    phase = left.pop("phase", None)
+    if phase:
+        for key, flag in (("open_minutes", "--open-minutes"), ("open_entry_z", "--open-entry-z"),
+                          ("close_minutes", "--close-minutes"), ("close_entry_z", "--close-entry-z")):
+            if phase.get(key) is not None:
+                out += [flag, fmt(phase[key])]
+    ovn_exit_z = left.pop("ovn_exit_z", None)
+    if ovn_exit_z is not None:
+        out += ["--ovn-exit-z", fmt(ovn_exit_z)]
+    if left.pop("session_flat", False):
+        out += ["--session-flat"]
+    book_cost = left.pop("book_cost", "regime")
+    if book_cost != "regime":
+        out += ["--book-cost", book_cost]
     # Account-level FX is recorded only when in use (engine.recorded_extras).
-    fx = params.get("fx")
+    fx = left.pop("fx", None)
     if fx:
         out += ["--fx-accounting", fx["accounting"]]
         if fx.get("usd_capital_twd") is not None:
@@ -111,6 +148,10 @@ def threshold_args(params: dict) -> list[str]:
             out += ["--fx-sweep", fx["sweep"]]
         if fx.get("cost_bps"):
             out += ["--fx-cost-bps", fmt(fx["cost_bps"])]
+    if left:
+        raise Unforwardable(
+            f"summary records params {sorted(left)}, which reproduce.py cannot pass back"
+        )
     return out
 
 
@@ -125,6 +166,11 @@ def session_args(summary: dict) -> list[str]:
     fee = FEE_MODEL_TO_FLAG.get(summary.get("overseas_fee_model", ""))
     if fee:
         out += ["--overseas-fee", fee]
+    # Command-line overrides the engine records only when they were given.
+    if summary.get("weekend_close"):
+        out += ["--weekend-close", summary["weekend_close"]]
+    if summary.get("spread_file"):
+        out += ["--spread-file", summary["spread_file"]]
     return out
 
 
@@ -163,12 +209,89 @@ def classify(tag: str, d: Path) -> tuple[str, list[str] | None, str]:
     if summary_path.exists():
         s = read_json(summary_path)
         if "params" in s and (d / "trades.csv").exists():
-            argv = ["scripts/backtest/engine.py", "--pair", s["pair"],
-                    *threshold_args(s["params"]), *session_args(s), "--tag", tag]
+            try:
+                argv = ["scripts/backtest/engine.py", "--pair", s["pair"],
+                        *threshold_args(s["params"]), *session_args(s), "--tag", tag]
+            except Unforwardable as exc:
+                return "unknown", None, str(exc)
             return "engine", argv, ""
         return "unknown", None, "summary.json records results but no invocation"
 
     return "unknown", None, "no summary.json and no recognised shape"
+
+
+def self_test() -> None:
+    """A recorded run must parse back to the Params that made it.
+
+    Built on the engine's own two functions -- what a run records
+    (recorded_params) and what a command line means (params_from_args) -- so
+    neither side is copied here. Every field of Params must have a sample
+    below: a new knob with none fails this test before it can reach a
+    tracked run it would silently drop out of.
+    """
+    from dataclasses import fields, replace
+
+    from backtest.engine import Params, parse_args, params_from_args, recorded_params
+
+    samples = {
+        "night_entry_z": 2.5, "night_exit_z": 0.25,
+        "mean_kind": "session_mean", "sigma_kind": "dev_ewm", "sigma_window": 995,
+        "mean_sessions": 3, "displacement_scale": 1.5, "funding": True,
+        "open_minutes": 30.0, "open_entry_z": 3.0, "close_minutes": 20.0, "close_entry_z": 2.2,
+        "fx_accounting": "accounts", "usd_capital_twd": 764000.0, "fx_sweep": "monthly",
+        "fx_cost_bps": 1.5, "ovn_exit_z": -1.0, "session_flat": True, "book_cost": "frame",
+    }
+    base = Params(window=1560, entry_z=1.5, exit_z=0.5)
+    required = {"window", "entry_z", "exit_z"}
+    names = {f.name for f in fields(Params)} - required
+    missing = sorted(names - set(samples))
+    assert not missing, f"Params fields with no reproduce sample: {missing}"
+
+    def resolved(params: Params) -> Params:
+        # A run records the sigma window it used, not the None that meant
+        # "the same as window"; the two are one configuration.
+        return replace(params, sigma_window=params.sigma_bars)
+
+    def round_trip(params: Params) -> Params:
+        argv = ["--pair", "x", *threshold_args(recorded_params(params))]
+        return resolved(params_from_args(parse_args(argv)))
+
+    assert round_trip(base) == resolved(base), "the default Params must come back as itself"
+    full = replace(base, **samples)
+    assert round_trip(full) == resolved(full), "every knob together must come back as itself"
+    for name, value in samples.items():
+        # A knob that means nothing alone rides with the one that reads it:
+        # sigma_window with a deviation sigma, the fx knobs with accounts
+        # mode, a phase's length with its threshold (the engine refuses a
+        # length without one).
+        extra = {}
+        if name == "sigma_window":
+            extra = {"sigma_kind": "dev_ewm"}
+        elif name in ("usd_capital_twd", "fx_sweep", "fx_cost_bps"):
+            extra = {"fx_accounting": "accounts"}
+        elif name in ("open_minutes", "open_entry_z"):
+            extra = {"open_minutes": 30.0, "open_entry_z": 3.0}
+        elif name in ("close_minutes", "close_entry_z"):
+            extra = {"close_minutes": 20.0, "close_entry_z": 2.2}
+        extra.pop(name, None)
+        one = replace(base, **{name: value}, **extra)
+        assert round_trip(one) == resolved(one), f"{name} does not survive the round trip"
+
+    # a key nobody taught this script is refused by name, not skipped
+    try:
+        threshold_args({**recorded_params(base), "a_knob_from_the_future": 1})
+    except Unforwardable as exc:
+        assert "a_knob_from_the_future" in str(exc)
+    else:
+        raise AssertionError("an unknown recorded param must be refused")
+    # the overrides main() records are passed back
+    args = session_args({"entry_sessions": "rth", "exit_sessions": "rth",
+                         "overseas_fee_model": "ibkr_adr", "weekend_close": "off",
+                         "spread_file": "data/features/x/spread_1m.csv"})
+    assert args == ["--entry-sessions", "rth", "--exit-sessions", "rth", "--overseas-fee", "ibkr",
+                    "--weekend-close", "off", "--spread-file", "data/features/x/spread_1m.csv"]
+    parse_args(["--pair", "x", *args])  # and the engine accepts every one of them
+    print("reproduce self-tests: all passed")
 
 
 def git_dirty(rel: str) -> list[str]:
@@ -182,7 +305,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--only", default=None, help="substring filter on the run tag")
     ap.add_argument("--list", action="store_true", help="print the commands, run nothing")
     ap.add_argument("--keep-going", action="store_true", help="do not stop at the first drift")
+    ap.add_argument("--self-test", action="store_true",
+                    help="check that a recorded run parses back to the Params that made it")
     args = ap.parse_args(argv)
+    if args.self_test:
+        self_test()
+        return 0
 
     tracked = subprocess.run(["git", "ls-files", "data/runs"], cwd=REPO,
                              capture_output=True, text=True).stdout.split()

@@ -362,6 +362,8 @@ def recorded_extras(params: Params) -> dict:
         out["session_flat"] = True
     if params.book_cost != "regime":
         out["book_cost"] = params.book_cost
+    if params.displacement_scale != 1.0:
+        out["displacement_scale"] = params.displacement_scale
     if params.phase_specific:
         out["phase"] = {
             "open_minutes": params.open_minutes,
@@ -369,6 +371,26 @@ def recorded_extras(params: Params) -> dict:
             "close_minutes": params.close_minutes,
             "close_entry_z": params.close_entry_z,
         }
+    return out
+
+
+def recorded_params(params: Params) -> dict:
+    """The ``params`` block of a run's summary: everything about the Params
+    that the run's results depend on. reproduce.py rebuilds the command line
+    from this block alone, so a knob left out of it is a run that silently
+    re-runs as something else."""
+    out = {
+        "window": params.window,
+        "entry_z": params.entry_z,
+        "exit_z": params.exit_z,
+        "night_entry_z": params.night_entry_z,
+        "night_exit_z": params.night_exit_z,
+        "mean_kind": params.mean_kind,
+        "sigma_kind": params.sigma_kind,
+        "sigma_window": params.sigma_bars,
+        "funding": params.funding,
+    }
+    out.update(recorded_extras(params))
     return out
 
 
@@ -1759,17 +1781,7 @@ def summarise(
         "entry_sessions": spec.entry_sessions,
         "exit_sessions": spec.exit_sessions,
         "overseas_fee_model": spec.overseas_fee_model,
-        "params": {
-            "window": params.window,
-            "entry_z": params.entry_z,
-            "exit_z": params.exit_z,
-            "night_entry_z": params.night_entry_z,
-            "night_exit_z": params.night_exit_z,
-            "mean_kind": params.mean_kind,
-            "sigma_kind": params.sigma_kind,
-            "sigma_window": params.sigma_bars,
-            "funding": params.funding,
-        },
+        "params": recorded_params(params),
         "bars": int(len(index)),
         "sessions": int(session_id[-1] + 1) if len(index) else 0,
         "period_start": str(index[0]) if len(index) else None,
@@ -1783,7 +1795,6 @@ def summarise(
         "cancelled_exits_window": cancelled_exits,
         "displacement_provenance": spec.displacement_provenance,
     }
-    summary["params"].update(recorded_extras(params))
     if spec.session_model == "us_rth_ovn":
         # An overnight bar marks the ADR at its quote mid, and that book is
         # sometimes absurdly wide (2026-03-09 08:45: 9.09 bid, 11.30 ask) --
@@ -4034,27 +4045,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str]) -> int:
-    args = parse_args(argv)
-    if args.self_test:
-        self_test()
-        return 0
-    if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
-        raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
-
-    spec = get_pair(args.pair)
-    if args.entry_sessions:
-        spec = replace(spec, entry_sessions=args.entry_sessions)
-    if args.exit_sessions:
-        spec = replace(spec, exit_sessions=args.exit_sessions)
-    if args.weekend_close:
-        spec = replace(spec, weekend_force_close=args.weekend_close == "on")
-    if args.overseas_fee:
-        spec = replace(
-            spec,
-            overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
-        )
-    params = Params(
+def params_from_args(args: argparse.Namespace) -> Params:
+    """The Params a command line asks for. Apart from main(), reproduce.py's
+    self-test uses it to prove a recorded run parses back to itself."""
+    return Params(
         window=args.window,
         entry_z=args.entry_z,
         exit_z=args.exit_z,
@@ -4078,6 +4072,29 @@ def main(argv: list[str]) -> int:
         session_flat=args.session_flat,
         book_cost=args.book_cost,
     )
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    if args.self_test:
+        self_test()
+        return 0
+    if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
+        raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
+
+    spec = get_pair(args.pair)
+    if args.entry_sessions:
+        spec = replace(spec, entry_sessions=args.entry_sessions)
+    if args.exit_sessions:
+        spec = replace(spec, exit_sessions=args.exit_sessions)
+    if args.weekend_close:
+        spec = replace(spec, weekend_force_close=args.weekend_close == "on")
+    if args.overseas_fee:
+        spec = replace(
+            spec,
+            overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
+        )
+    params = params_from_args(args)
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
     result = run_backtest(frame, spec, params)
@@ -4094,6 +4111,18 @@ def main(argv: list[str]) -> int:
         print("FX account ledger closes")
 
     summary = result["summary"]
+    # What the command line overrode that neither Params nor the summary's
+    # pair fields hold. Recorded only when given, so reproduce.py can pass
+    # it back and every run that predates this keeps its summary byte for
+    # byte.
+    if args.weekend_close:
+        summary["weekend_close"] = args.weekend_close
+    if args.spread_file:
+        spread_file = Path(args.spread_file).resolve()
+        try:
+            summary["spread_file"] = spread_file.relative_to(paths.REPO_ROOT).as_posix()
+        except ValueError:
+            summary["spread_file"] = spread_file.as_posix()
     print(json.dumps(summary, indent=2, default=str))
 
     tag = args.tag or (
