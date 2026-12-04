@@ -1,0 +1,104 @@
+
+=== spf_spy_binance: frame 2026-04-07 08:46 .. 2026-11-16 13:31 (223.2 days), capital 3,000,000 TWD ===
+frame minutes with a futures print: 0.6%; median minutes since the last print: 164
+
+=== 1. futures change between consecutive prints vs the perp's change over the same minutes (bps; slope 0 = book stood still, 1 = book followed the perp) ===
+         pairs  slope_fut_on_perp     R2  sd_perp_move_bps  sd_fut_move_bps  sd_unexplained_bps
+gap_min                                                                                        
+1           48              0.840  0.326               4.0              5.5                 4.5
+2-3         37              0.900  0.141               3.7              9.2                 8.5
+4-7         33              0.860  0.592               4.3              4.8                 3.1
+8-15        52              1.037  0.856              11.9             13.3                 5.0
+16-60      143              0.934  0.856              20.9             21.1                 7.9
+
+=== 2. top 6 cells by Sharpe (>= 15 trades): return on 3,000,000 TWD ===
+cell                                 w1170 e1.5 x0.5  w1170 e1.5 x0.25  w2340 e1.5 x0.5  w1950 e1.5 x0.25  w1950 e1.5 x0.5  w780 e1.5 x0.5
+variant                                                                                                                                   
+engine                                          26.6              25.1             26.6              24.2             25.9            24.5
+next_print                                     -12.5             -13.3             -7.9              -8.0             -7.8           -14.6
+fresh_signal+next_print                         -4.7              -5.7             -1.8              -2.9             -2.6            -7.2
+fresh_signal+next_print, perp maker             -1.7              -2.6             -0.1              -0.7             -0.6            -3.3
+fill+1m                                         26.1              24.5             26.9              23.9             25.6            23.9
+fill+5m                                         23.7              22.4             25.9              23.7             25.7            23.5
+perp_maker_2bps                                 32.7              31.8             31.1              29.2             30.5            32.1
+fut_book_3ticks                                 26.1              24.5             26.9              24.2             26.1            23.3
+engine+funding                                  26.7              25.2             26.7              24.4             26.0            24.7
+
+===    annualised (simple, x365/days), % ===
+cell                                 w1170 e1.5 x0.5  w1170 e1.5 x0.25  w2340 e1.5 x0.5  w1950 e1.5 x0.25  w1950 e1.5 x0.5  w780 e1.5 x0.5
+variant                                                                                                                                   
+engine                                          44.0              41.0             44.0              40.0             42.0            40.0
+next_print                                     -20.0             -22.0            -13.0             -13.0            -13.0           -24.0
+fresh_signal+next_print                         -8.0              -9.0             -3.0              -5.0             -4.0           -12.0
+fresh_signal+next_print, perp maker             -3.0              -4.0             -0.0              -1.0             -1.0            -5.0
+fill+1m                                         43.0              40.0             44.0              39.0             42.0            39.0
+fill+5m                                         39.0              37.0             42.0              39.0             42.0            38.0
+perp_maker_2bps                                 53.0              52.0             51.0              48.0             50.0            52.0
+fut_book_3ticks                                 43.0              40.0             44.0              40.0             43.0            38.0
+engine+funding                                  44.0              41.0             44.0              40.0             43.0            40.0
+
+===    trades ===
+cell                                 w1170 e1.5 x0.5  w1170 e1.5 x0.25  w2340 e1.5 x0.5  w1950 e1.5 x0.25  w1950 e1.5 x0.5  w780 e1.5 x0.5
+variant                                                                                                                                   
+engine                                         202.0             221.0            148.0             164.0            153.0           253.0
+next_print                                     202.0             221.0            148.0             164.0            153.0           253.0
+fresh_signal+next_print                         99.0             104.0             57.0              73.0             67.0           129.0
+fresh_signal+next_print, perp maker             99.0             104.0             57.0              73.0             67.0           129.0
+fill+1m                                        202.0             221.0            148.0             164.0            153.0           253.0
+fill+5m                                        202.0             221.0            148.0             164.0            153.0           253.0
+perp_maker_2bps                                202.0             221.0            148.0             164.0            153.0           253.0
+fut_book_3ticks                                196.0             214.0            145.0             162.0            153.0           244.0
+engine+funding                                 202.0             221.0            148.0             164.0            153.0           253.0
+
+===    max drawdown, % of capital ===
+cell                                 w1170 e1.5 x0.5  w1170 e1.5 x0.25  w2340 e1.5 x0.5  w1950 e1.5 x0.25  w1950 e1.5 x0.5  w780 e1.5 x0.5
+variant                                                                                                                                   
+engine                                         -1.60             -1.64            -1.55             -1.52            -1.48           -1.77
+next_print                                    -13.98            -14.83            -9.58             -9.70            -9.58          -16.63
+fresh_signal+next_print                        -4.65             -5.74            -2.33             -2.91            -2.66           -7.21
+fresh_signal+next_print, perp maker            -2.18             -2.61            -1.19             -1.47            -1.38           -3.35
+fill+1m                                        -1.60             -1.62            -1.55             -1.50            -1.48           -1.76
+fill+5m                                        -1.57             -1.58            -1.53             -1.45            -1.43           -1.72
+perp_maker_2bps                                -1.51             -1.54            -1.48             -1.44            -1.41           -1.65
+fut_book_3ticks                                -1.61             -1.65            -1.55             -1.52            -1.48           -1.79
+engine+funding                                 -1.61             -1.64            -1.55             -1.52            -1.48           -1.77
+
+===    engine trades split by futures fill basis ===
+cell                   w1170 e1.5 x0.5  w1170 e1.5 x0.25  w2340 e1.5 x0.5  w1950 e1.5 x0.25  w1950 e1.5 x0.5  w780 e1.5 x0.5
+trades                          202.00            221.00           148.00            164.00           153.00          253.00
+both_fills_on_a_print             0.00              0.00             0.00              0.00             0.00            0.00
+return_%_fresh                    0.00              0.00             0.00              0.00             0.00            0.00
+return_%_stale                   26.64             25.15            26.62             24.25            25.86           24.47
+bps_per_trade_fresh               0.00              0.00             0.00              0.00             0.00            0.00
+bps_per_trade_stale              26.37             22.76            36.01             29.55            33.82           19.33
+median_hold_min                 243.50            173.00           286.00            163.00           268.00          216.00
+trades_per_day                    0.91              0.99             0.66              0.73             0.69            1.13
+
+=== 3. monthly return % (exit month), w1170 e1.5 x0.5 ===
+         engine  next_print  fresh_signal+next_print
+exit_ts                                             
+2026-04    3.39       -2.09                    -0.84
+2026-05    3.90       -1.48                    -0.91
+2026-06    4.37       -1.65                     0.88
+2026-07    4.95       -2.34                    -0.95
+2026-08    2.49       -1.17                    -0.94
+2026-09    1.82       -1.81                    -0.86
+2026-10    1.70       -0.82                    -0.47
+2026-11    4.02       -1.08                    -0.56
+
+=== whole grid (engine fills) ===
+100% of 144 cells net positive; best return 26.6%, median 12.7%
+
+=== 4. whole grid, fresh signal + next-print fills (real prices only), return % ===
+          cells  positive  best_return_pct  median_return_pct
+perp_fee                                                     
+maker       144        52             0.96              -0.38
+taker       144        16             0.35              -1.86
+
+===    best five cells ===
+ window  entry_z  exit_z perp_fee  trades  net_twd  return_%  ann_simple_%  maxDD_%  sharpe
+   3120      2.5    0.50    maker      24 28777.40      0.96          1.57    -0.67    0.64
+   1950      4.0    0.25    maker      19 27572.24      0.92          1.50    -0.74    0.62
+   3900      2.0    0.50    maker      25 25212.54      0.84          1.37    -0.69    0.57
+   1950      4.0    0.50    maker      19 25043.40      0.83          1.37    -0.77    0.56
+   2340      3.0    0.50    maker      25 22987.59      0.77          1.25    -0.84    0.51

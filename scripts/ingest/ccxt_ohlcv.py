@@ -72,6 +72,23 @@ FEEDS: dict[str, Feed] = {
         limit=1000,
         similar=["TSM"],
     ),
+    # Binance's TradFi perps on the two US index ETFs, listed 2026-04-06, the
+    # overseas legs of unf_qqq / spf_spy (TAIFEX's Nasdaq-100 and S&P 500
+    # futures). Fetch with --reference data/bars/taifex/unf1_1m.csv.
+    "binance_qqqusdtp": Feed(
+        exchange="binance",
+        symbol="QQQ/USDT:USDT",
+        out=paths.BINANCE / "qqqusdtp_1m.csv",
+        limit=1000,
+        similar=["QQQ"],
+    ),
+    "binance_spyusdtp": Feed(
+        exchange="binance",
+        symbol="SPY/USDT:USDT",
+        out=paths.BINANCE / "spyusdtp_1m.csv",
+        limit=1000,
+        similar=["SPY"],
+    ),
     "bitopro_usdttwd": Feed(
         exchange="bitopro",
         symbol="USDT/TWD",

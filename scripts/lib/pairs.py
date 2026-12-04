@@ -99,6 +99,16 @@ class PairSpec:
     # narrower entry restriction, or a position could open it cannot close.
     exit_sessions: str = "all"
 
+    # TAIFEX clock: minute (Taipei, past midnight) the night session opens.
+    # Stock futures open at 17:25; the US index futures (UNF/SPF/UDF/SXF) at
+    # 15:00. The day session (08:45-13:45) and the 05:00 close are shared.
+    night_start_minute: int = 17 * 60 + 25
+    # Taipei timestamps of the first bar on a new front contract. The bar
+    # before each is force-closed (labelled a halt), so no position carries a
+    # calendar spread across a roll as if it were profit. Empty = no rolls
+    # marked, which is every pair before the US index futures.
+    roll_breaks: tuple[str, ...] = ()
+
     # engine defaults
     max_entry_delay_minutes: float = 15.0
     capital_twd: float = 2_000_000.0
@@ -444,6 +454,89 @@ PAIRS: dict[str, PairSpec] = {
         weekend_force_close=True,
         capital_twd=140_000.0,
         leg_notional_twd=70_000.0,
+    ),
+    # TAIFEX's US index futures against Binance's TradFi ETF perps (listed
+    # 2026-04-06, 24/7), branch us-index-perp. UNF = Nasdaq-100 x TWD 50, tick
+    # 1 point; SPF = S&P 500 x TWD 200, tick 0.25 point. Both trade day
+    # 08:45-13:45 and night 15:00-05:00, so the clock's night opens at 15:00.
+    #
+    # The overseas leg is the perp multiplied into index points with FX fixed
+    # at 1 (scripts/research/us_index_perp_bars.py): both legs reference a USD
+    # index, so USD/TWD has no place in the spread. k steps at each quarterly
+    # roll by the calendar ratio measured before the roll; roll_breaks force a
+    # close on the old contract so the calendar spread is never booked as PnL.
+    #
+    # One contract per leg at every price in the sample (leg 1M rounds to 1 lot
+    # from ~13k to ~40k UNF, ~3.3k to ~10k SPF). Capital = the two legs' gross
+    # notional, ~1.5M each, so returns are on unlevered money.
+    #
+    # Displacement = futures half tick + the perp's half crossing at one lot:
+    # UNF 0.5 / 29,339 = 0.0017, SPF 0.125 / 7,528 = 0.0017, plus 0.005 for the
+    # perp, five times the 0.1 bps measured on Binance's book during US RTH
+    # (11-17 01:25, inside spread 0.13-0.15 bps, $45-48k walked) because no
+    # off-hours book was sampled. The futures book is assumed one tick wide:
+    # no UNF/SPF quotes are on hand. Taker fee 5 bps; TAIFEX fee 88 TWD/lot is
+    # carried over from the stock futures.
+    "unf_qqq_binance": PairSpec(
+        name="unf_qqq_binance",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=50,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=0.0067,
+                displacement_ref_price=29339.0,
+            ),
+        ),
+        tw_bars=paths.TAIFEX / "unf1_1m.csv",
+        overseas_bars=paths.BARS / "us_index_perp" / "unf_qqq_leg_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.BARS / "us_index_perp" / "fx_one_1m.csv",
+        funding_bars=paths.FUNDING / "binance_qqqusdtp.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=5.0,
+        displacement_provenance=(
+            "ASSUMED FUTURES SIDE: UNF book taken as one tick wide (no quotes); "
+            "perp half crossing 0.5 bps = 5x one RTH snapshot of Binance QQQ"
+        ),
+        weekend_force_close=True,
+        night_start_minute=15 * 60,
+        roll_breaks=("2026-06-18 15:00", "2026-09-18 15:11"),
+        capital_twd=3_000_000.0,
+        leg_notional_twd=1_000_000.0,
+    ),
+    "spf_spy_binance": PairSpec(
+        name="spf_spy_binance",
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=200,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=0.25,
+                displacement=0.0067,
+                displacement_ref_price=7528.0,
+            ),
+        ),
+        tw_bars=paths.TAIFEX / "spf1_1m.csv",
+        overseas_bars=paths.BARS / "us_index_perp" / "spf_spy_leg_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.BARS / "us_index_perp" / "fx_one_1m.csv",
+        funding_bars=paths.FUNDING / "binance_spyusdtp.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=5.0,
+        displacement_provenance=(
+            "ASSUMED FUTURES SIDE: SPF book taken as one tick wide (no quotes, "
+            "~7 printing minutes a day); perp half crossing 0.5 bps = 5x one RTH "
+            "snapshot of Binance SPY"
+        ),
+        weekend_force_close=True,
+        night_start_minute=15 * 60,
+        roll_breaks=("2026-06-18 15:31", "2026-09-18 21:25"),
+        capital_twd=3_000_000.0,
+        leg_notional_twd=1_000_000.0,
     ),
 }
 

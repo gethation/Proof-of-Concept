@@ -68,7 +68,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib import paths  # noqa: E402
 from lib.ibkr_fees import ibkr_adr_fee_usd  # noqa: E402
 from lib.pairs import PairSpec, Regime, get_pair  # noqa: E402
-from lib.timeutil import TAIPEI_TZ, format_taipei  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, format_taipei, parse_taipei  # noqa: E402
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
 DAY_START_MINUTE = 8 * 60 + 45
@@ -353,11 +353,13 @@ def asi8_ns(index: pd.DatetimeIndex) -> np.ndarray:
     return index.as_unit("ns").asi8
 
 
-def taifex_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
+def taifex_session_keys(
+    index: pd.DatetimeIndex, night_start: int = NIGHT_START_MINUTE
+) -> np.ndarray:
     """Session key per bar: the session's start date + day/night half."""
     minute = index.hour * 60 + index.minute
     day = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-    night_late = minute >= NIGHT_START_MINUTE
+    night_late = minute >= night_start
     night_early = minute <= NIGHT_END_MINUTE
     outside = ~(day | night_late | night_early)
     if outside.any():
@@ -372,10 +374,12 @@ def taifex_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
     return (start_day // DAY_NS) * 2 + half
 
 
-def taifex_night_bars(index: pd.DatetimeIndex) -> np.ndarray:
-    """True on TAIFEX night-session bars (17:25 through 05:00 Taipei)."""
+def taifex_night_bars(
+    index: pd.DatetimeIndex, night_start: int = NIGHT_START_MINUTE
+) -> np.ndarray:
+    """True on TAIFEX night-session bars (night_start through 05:00 Taipei)."""
     minute = np.asarray(index.hour) * 60 + np.asarray(index.minute)
-    return (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
+    return (minute >= night_start) | (minute <= NIGHT_END_MINUTE)
 
 
 def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
@@ -396,7 +400,7 @@ def build_masks(
     position; ``entry_allowed`` is always a subset of ``close_allowed``.
     """
     if spec.session_model == "taifex_grid":
-        keys = taifex_session_keys(index)
+        keys = taifex_session_keys(index, spec.night_start_minute)
     elif spec.session_model == "us_rth":
         keys = us_session_keys(index)
     else:
@@ -419,7 +423,7 @@ def build_masks(
             )
         minute = index.hour * 60 + index.minute
         day_bar = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-        night_bar = (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
+        night_bar = (minute >= spec.night_start_minute) | (minute <= NIGHT_END_MINUTE)
         if spec.entry_sessions == "day":
             entry_allowed &= day_bar
         elif spec.entry_sessions == "night":
@@ -449,6 +453,16 @@ def build_masks(
                 entry_allowed[session_id == session_id[pos]] = False
                 force_close[pos] = True
                 is_halt[pos] = True
+
+    # Contract rolls: flat at the last bar of the old contract. Entries stay
+    # open -- a position opened after the roll trades the new contract.
+    if spec.roll_breaks:
+        ts_ns = asi8_ns(index)
+        for text in spec.roll_breaks:
+            pos = int(np.searchsorted(ts_ns, asi8_ns(pd.DatetimeIndex([parse_taipei(text)]))[0]))
+            if 0 < pos < n:
+                force_close[pos - 1] = True
+                is_halt[pos - 1] = True
 
     force_close[-1] = True  # end of data
     return session_id, entry_allowed, close_allowed, force_close, is_halt
@@ -620,7 +634,7 @@ def signal_stats(
     else:  # session_rms: the last sw bars of the SAME session type
         if spec.session_model != "taifex_grid":
             raise RuntimeError("sigma_kind='session_rms' refers to the TAIFEX clock")
-        night = taifex_night_bars(index)
+        night = taifex_night_bars(index, spec.night_start_minute)
         var = np.full(n, np.nan)
         for mask in (night, ~night):
             if mask.any():
@@ -860,7 +874,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     # session. The night mask is always real on the TAIFEX clock (it labels
     # every trade's entry_session); only the thresholds depend on the params.
     is_night = (
-        taifex_night_bars(index)
+        taifex_night_bars(index, spec.night_start_minute)
         if spec.session_model == "taifex_grid"
         else np.zeros(n, dtype=bool)
     )
@@ -1781,6 +1795,43 @@ def self_test() -> None:
             assert trade["entry_ts"] >= mon_day[0]
         audit_trades(frame, spec, trades)
 
+    def test_roll_break_force_close():
+        # A roll inside an ordinary day->night boundary: the position open on
+        # the old contract must be flat on the last bar before the new one,
+        # and the same tape without the roll must carry it through.
+        fri_day = _minutes("2026-01-09 08:45", 100)
+        fri_night = _minutes("2026-01-09 15:00", 100)
+        stamps = fri_day.append(fri_night)
+        s = _base_spread(len(stamps))
+        s[50:] = 3.0
+        frame = _synthetic_frame(s, stamps)
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        base = dict(session_model="taifex_grid", night_start_minute=15 * 60)
+        rolled = run_backtest(
+            frame, _synthetic_spec(**base, roll_breaks=("2026-01-09 15:00",)), params
+        )["trades"]
+        first = rolled.iloc[0]
+        assert first["exit_reason"] == "halt"
+        assert first["exit_ts"] == fri_day[-1], "flat on the old contract's last bar"
+        plain = run_backtest(frame, _synthetic_spec(**base), params)["trades"]
+        assert plain.iloc[0]["exit_ts"] > fri_day[-1], "no roll, no forced close"
+        audit_trades(frame, _synthetic_spec(**base), plain)
+
+    def test_night_start_clock():
+        # 15:00-17:24 bars are night bars on a 15:00 clock and refused on the
+        # default 17:25 one.
+        stamps = _minutes("2026-01-09 15:00", 30)
+        assert taifex_night_bars(stamps, 15 * 60).all()
+        assert not taifex_night_bars(stamps).any()
+        keys = taifex_session_keys(stamps, 15 * 60)
+        assert (keys == keys[0]).all()
+        try:
+            taifex_session_keys(stamps)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("15:00 bars must be outside the default clock")
+
     def test_weekend_rule_off_rides_through():
         # Same tape as test_weekend_force_close, rule off: the position must
         # survive the halt and the close-only session must accept entries.
@@ -2575,6 +2626,8 @@ def self_test() -> None:
     check("entry delay cancels", test_entry_delay_cancel)
     check("missing open is labelled close-basis", test_fill_basis_labelled)
     check("weekend halt force-close (taifex grid)", test_weekend_force_close)
+    check("roll break force-closes on the old contract", test_roll_break_force_close)
+    check("night-session start is per pair (15:00 clock)", test_night_start_clock)
     check("weekend rule off: position rides through the halt", test_weekend_rule_off_rides_through)
     check("tick regime resolved at entry", test_tick_regime_at_entry)
     check("window spanning a hole takes no entries", test_window_hole_invalidates)

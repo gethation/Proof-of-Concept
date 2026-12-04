@@ -77,6 +77,20 @@ FEEDS: dict[str, Feed] = {
         horizon_note="back to listing (2026-04-03 for TSM/USDT)",
         similar=["TSM"],
     ),
+    "binance_qqqusdtp": Feed(
+        exchange="binance",
+        symbol="QQQ/USDT:USDT",
+        out=paths.FUNDING / "binance_qqqusdtp.csv",
+        horizon_note="back to listing (2026-04-06 for QQQ/USDT)",
+        similar=["QQQ"],
+    ),
+    "binance_spyusdtp": Feed(
+        exchange="binance",
+        symbol="SPY/USDT:USDT",
+        out=paths.FUNDING / "binance_spyusdtp.csv",
+        horizon_note="back to listing (2026-04-06 for SPY/USDT)",
+        similar=["SPY"],
+    ),
 }
 
 
