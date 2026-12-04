@@ -59,6 +59,25 @@ class Regime:
 
 
 @dataclass(frozen=True)
+class PriceTier:
+    """Contract terms in force while the TW leg trades at or above
+    ``price_floor`` and below the next tier's floor.
+
+    TAIFEX single stock futures inherit the underlying's tick schedule, and
+    that schedule steps by PRICE, not by date: 0.05 TWD from 10 to 50, 0.1
+    from 50 to 100, 0.5 from 100 to 500. A book measured in one tier says
+    nothing about the tick in another, so each tier carries its own
+    ``displacement`` at its own ``displacement_ref_price``, rescaled per bar
+    exactly as a Regime's is.
+    """
+
+    price_floor: float
+    tick_size_twd: float
+    displacement: float
+    displacement_ref_price: float
+
+
+@dataclass(frozen=True)
 class PairSpec:
     name: str
 
@@ -83,6 +102,13 @@ class PairSpec:
     # costs
     overseas_fee_model: str  # "ibkr_adr" | "bps"
     displacement_provenance: str
+    # A price-tier schedule for the TW leg's tick and book, ascending by
+    # floor. Empty (the default) means the date regimes decide alone, bit
+    # for bit. When given, the tier holding each bar's own TW close decides
+    # that bar's tick and displacement, and ``regimes`` must be a single
+    # entry: two schedules deciding one bar is a question nobody has asked.
+    # (Ported 2026-11-22 from main's uncommitted ccf-low-price adoption.)
+    price_tiers: tuple[PriceTier, ...] = ()
     taifex_fee_twd: float = 88.0  # per contract per side
     taifex_tax_rate: float = 2e-5  # round(price * multiplier * rate) per contract/side
     overseas_fee_bps: float = 5.0  # used when overseas_fee_model == "bps"
@@ -122,6 +148,66 @@ class PairSpec:
         regime = self.regime_at(ts)
         return regime.tick_size_twd * self.multiplier
 
+    def tier_at(self, price: float) -> PriceTier:
+        """The price tier holding ``price``; the schedule must reach it."""
+        current = None
+        for tier in self.price_tiers:
+            if price >= tier.price_floor:
+                current = tier
+            else:
+                break
+        if current is None:
+            raise RuntimeError(
+                f"{self.name}: price {price} is below the lowest tier floor"
+            )
+        return current
+
+    def tick_size_at(self, ts: pd.Timestamp, price: float) -> float:
+        """The tick in force at ``ts`` for a TW leg trading at ``price``:
+        by tier where the pair has a price schedule, by date otherwise."""
+        if self.price_tiers:
+            return self.tier_at(price).tick_size_twd
+        return self.regime_at(ts).tick_size_twd
+
+
+# ccf_umc's measured book, 0.2317 spread units at 121.50, is 0.2815 TWD per
+# share: the CCF half-tick (0.25) plus what is left, the ADR's half-cent
+# (0.005 USD x ~31.5 TWD / 5 shares). That remainder is the part of the
+# book that does not change when CCF's tick does. (Ported from main's
+# uncommitted ccf-low-price adoption, 2026-11-22.)
+CCF_ADR_HALF_CENT_TWD = 0.2317 * 121.50 / 100 - 0.25
+
+
+def _ccf_tier(
+    floor: float, tick: float, ref_price: float, displacement: float | None = None
+) -> PriceTier:
+    """A CCF tier whose half-width is the half-tick plus the ADR's half-cent,
+    at ``ref_price``, unless a measured ``displacement`` is given."""
+    if displacement is None:
+        displacement = (tick / 2 + CCF_ADR_HALF_CENT_TWD) / ref_price * 100
+    return PriceTier(floor, tick, displacement, ref_price)
+
+
+CCF_TIERS = (
+    _ccf_tier(10.0, 0.05, 45.0),
+    _ccf_tier(50.0, 0.1, 60.0),
+    _ccf_tier(100.0, 0.5, 121.50, displacement=0.2317),
+    _ccf_tier(500.0, 1.0, 600.0),
+    _ccf_tier(1000.0, 5.0, 1200.0),
+)
+
+# ADR-linked UMC perps (1 unit = 1 ADR = 5 shares) as ccf_umc's overseas leg,
+# 2026-11-22. A tier's half-width is CCF's half-tick plus the perp's half
+# book-crossing in bps (fee charged separately), at the tier's ref price.
+UMC_ADR_PERP_HALF_BPS = 10.0  # optimistic: ~half the quoted spread seen in trades, no walk
+
+
+def _perp_tiers(half_bps: float) -> tuple[PriceTier, ...]:
+    def tier(floor: float, tick: float, ref: float) -> PriceTier:
+        return PriceTier(floor, tick, tick / 2 / ref * 100 + half_bps / 100, ref)
+    return (tier(10.0, 0.05, 45.0), tier(50.0, 0.1, 92.0), tier(100.0, 0.5, 115.0),
+            tier(500.0, 1.0, 600.0), tier(1000.0, 5.0, 1200.0))
+
 
 PAIRS: dict[str, PairSpec] = {
     # TAIFEX CCF (UMC stock futures, 2,000 shares) vs NYSE:UMC ADR (1 ADR = 5
@@ -150,6 +236,7 @@ PAIRS: dict[str, PairSpec] = {
             "measured from 2,618 live CCF quote bars at ref price 121.50; "
             "validated three independent ways against live fills to ~1%"
         ),
+        price_tiers=CCF_TIERS,
         weekend_force_close=False,
     ),
     # TAIFEX QFF (TSMC stock futures, 100 shares) vs OKX TSM-USDT perpetual
@@ -256,6 +343,50 @@ PAIRS: dict[str, PairSpec] = {
     # (day session 36.9 / 34.3 bps, night 17.0 / 14.2). The engine rescales the
     # whole number by ref/price, which is right for the tick and only roughly
     # right for the perp's part.
+    # CCF against the ADR-linked UMC perps (OKX listed 11-02, Bybit 10-09).
+    # Taifex clock with the weekend rule, like every perp pair; displacement
+    # by CCF price tier, at the optimistic UMC_ADR_PERP_HALF_BPS book.
+    "ccf_umcadr_okx": PairSpec(
+        name="ccf_umcadr_okx",
+        session_model="taifex_grid",
+        share_ratio=ADR_SHARE_RATIO,
+        multiplier=2000,
+        regimes=(Regime("2000-01-01", 0.5, 0.2317, 121.50),),
+        price_tiers=_perp_tiers(UMC_ADR_PERP_HALF_BPS),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / "okx_umc_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "okx_umc.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=5.0,
+        displacement_provenance=(
+            "ASSUMED, OPTIMISTIC: CCF half tick plus 10 bps for the perp, about "
+            "half its quoted spread from trade bounces (11-03..11-20); larger "
+            "orders walked 15-50 bps outside US RTH"
+        ),
+        weekend_force_close=True,
+    ),
+    "ccf_umcadr_bybit": PairSpec(
+        name="ccf_umcadr_bybit",
+        session_model="taifex_grid",
+        share_ratio=ADR_SHARE_RATIO,
+        multiplier=2000,
+        regimes=(Regime("2000-01-01", 0.5, 0.2317, 121.50),),
+        price_tiers=_perp_tiers(UMC_ADR_PERP_HALF_BPS),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / "bybit_umc_1m.csv",
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / "bybit_umc.csv",
+        overseas_fee_model="bps",
+        overseas_fee_bps=5.5,
+        displacement_provenance=(
+            "ASSUMED, OPTIMISTIC: CCF half tick plus 10 bps for the perp; the "
+            "10-26 snapshots had Bybit at ~200 bps/side for $7.5k"
+        ),
+        weekend_force_close=True,
+    ),
     "ccf_umcperp_mexc": PairSpec(
         name="ccf_umcperp_mexc",
         session_model="taifex_grid",
@@ -446,6 +577,55 @@ PAIRS: dict[str, PairSpec] = {
         leg_notional_twd=70_000.0,
     ),
 }
+
+
+# CCF at ONE lot against each Taiwan-linked UMC perp, 2026-11-22: gate's
+# TWUMC_USDT (listed 11-05) next to mexc and bitget on the same cost rule,
+# so the venues differ only in their prints and their fee. CCF is under 100
+# TWD from 11-05 (tick 0.1), so the displacement goes by CCF price tier: the
+# half tick plus an ASSUMED perp half crossing (UMC_TW_PERP_HALF_BPS). Gate's
+# weekday book has never been sampled; mexc and bitget measured 17-48 bps at
+# 1M TWD (10-26..10-30), and one lot is a fifth of that size. The leg is sized
+# so every trade is one CCF contract between ~60 and ~135 TWD.
+UMC_TW_PERP_HALF_BPS = 25.0
+
+
+def _ccf_tw_perp_lot(name: str, bars: str, funding: str, fee_bps: float, note: str) -> PairSpec:
+    return PairSpec(
+        name=name,
+        session_model="taifex_grid",
+        share_ratio=1.0,
+        multiplier=2000,
+        regimes=(Regime("2000-01-01", 0.5, 0.2317, 121.50),),
+        price_tiers=_perp_tiers(UMC_TW_PERP_HALF_BPS),
+        tw_bars=paths.CCF1_1M,
+        overseas_bars=paths.BARS / "umc_perp" / bars,
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.FUNDING / funding,
+        overseas_fee_model="bps",
+        overseas_fee_bps=fee_bps,
+        displacement_provenance=(
+            f"ASSUMED: CCF half tick by price tier plus {UMC_TW_PERP_HALF_BPS:g} bps for the "
+            f"perp's half crossing at one CCF lot; {note}"
+        ),
+        weekend_force_close=True,
+        capital_twd=360_000.0,
+        leg_notional_twd=180_000.0,
+    )
+
+
+PAIRS.update({
+    "ccf_umcperp_gate": _ccf_tw_perp_lot(
+        "ccf_umcperp_gate", "gate_twumc_1m.csv", "gate_twumc.csv", 7.5,
+        "gate's weekday book unmeasured; bars rebuilt from its trades, ~2% of minutes traded"),
+    "ccf_umcperp_mexc_lot": _ccf_tw_perp_lot(
+        "ccf_umcperp_mexc_lot", "mexc_umcstock_1m.csv", "mexc_umcstock.csv", 2.0,
+        "mexc measured 17.0 night / 36.8 day at 1M TWD"),
+    "ccf_umcperp_bitget_lot": _ccf_tw_perp_lot(
+        "ccf_umcperp_bitget_lot", "bitget_twumc_1m.csv", "bitget_twumc.csv", 6.0,
+        "bitget measured 18.4 night / 48.3 day at 1M TWD"),
+})
 
 
 def get_pair(name: str) -> PairSpec:

@@ -64,6 +64,11 @@ VENUES: tuple[Venue, ...] = (
     Venue("htx", "htx", "UMC/USDT:USDT", "adr", 150),
     Venue("bingx", "bingx", "NCSKUMC2USD/USDT:USDT", "adr", 1000),
     Venue("hyperliquid", "hyperliquid", "XYZ-UMC/USDC:USDC", "adr", None),
+    # found 2026-11-22 (not listed at the 10-26 survey): okx listed 11-02
+    Venue("okx", "okx", "UMC/USDT:USDT", "adr", 400),
+    Venue("xt", "xt", "UMC/USDT:USDT", "adr", 200),
+    Venue("lbank", "lbank", "UMC/USDT:USDT", "adr", 100),
+    Venue("gate_tw", "gate", "TWUMC/USDT:USDT", "tw", 100),
     Venue("mexc", "mexc", "UMCSTOCK/USDT:USDT", "tw", 1000),
     Venue("weex", "weex", "UMC/USDT:USDT", "tw", 200),
     Venue("bitget", "bitget", "TWUMC/USDT:USDT", "tw", 100),
