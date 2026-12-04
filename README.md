@@ -83,6 +83,7 @@ conda run -n ConceptProof python scripts/report/reproduce.py       # do the thre
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
 conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
 conda run -n ConceptProof python scripts/report/grid.py --profile live --pair ccf_umc       # the grid around it
+conda run -n ConceptProof python scripts/report/live_parity.py --pair ccf_umc               # this engine against the live record
 conda run -n ConceptProof python scripts/report/strategy_report.py # -> docs/strategy_report.html
 conda run -n ConceptProof python scripts/update_data.py            # refresh bars + rebuild spreads
 ```
@@ -142,6 +143,9 @@ scripts/
   report/     grid.py (parameter sweep + tick-based screen)
               equity_chart.py / equity_compare.py (one run, or several runs
               overlaid on one interactive chart)
+              live_parity.py (this engine against Project Lux's live record,
+              opened read-only: statistics, decisions, fills, history ->
+              reports/live_parity_<pair>.md, not tracked)
   research/   walk_forward.py (block walk-forward over a whole selection
               pipeline -- choose on one block, score on the next -- so a rule
               that only fits its sample says so. The study tools that used to
@@ -252,6 +256,25 @@ series is neither.
   decisions on live quotes, same-minute fills, uptime); those gaps are
   measured, not assumed, by `scripts/report/live_parity.py`. The registry,
   the defaults and the three tracked runs do not move.
+- **Parity with live is measured in layers, never as one total.**
+  `scripts/report/live_parity.py` opens Project Lux's store read-only and
+  reports four things apart: (A) live's sigma recomputed from its own bars,
+  (B) this engine's rule on live's bars, statistics and quotes -- bar by bar
+  against live's own position, then replayed through `run_backtest` -- (C)
+  each live fill against the quote it was decided on and the bill against the
+  fee model, (D) the same weeks on this repo's history. Every difference is
+  listed with what the store says happened in that minute; what it cannot
+  explain is printed as unexplained. On the record to 2026-12-05 (ccf_umc, 33
+  closed trades): `--sigma-ddof 0` is live's estimator exactly wherever no
+  restart sits in the window; the rule is live's (32 trades on the same bar,
+  2 displaced by an operator pause and a missing bar, 1 live failed to
+  execute; every differing bar has an event in the store); live's crossing
+  cost is 9% above this repo's book and its fees within 1%; and on this
+  repo's own history z is within 0.25 of live's on only 37% of minutes --
+  because the history's futures price is the last trade and live's is the
+  quote's middle, half a tick apart. The gap between a backtest and live is
+  in the bars, not in the engine. The report and its tables are not tracked:
+  they hold live account results.
 - **Statistics can be somebody else's.** `--stats-source frame` reads the mean
   and sigma from the spread file's `stat_mean` / `stat_std` instead of
   computing them -- a live system's own record, re-seeded at restarts and

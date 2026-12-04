@@ -50,16 +50,24 @@ class Profile:
         return ["--pair", self.pair, *self.flags]
 
 
+# Ordered by what scripts/report/live_parity.py measured on ccf_umc's live
+# record (2026-09-08..12-05): the first is most of the gap, and it is in the
+# data, not in any rule.
 _LIVE_COMMON_GAPS = (
+    "the futures price: live reads the quote's middle and decides on both "
+    "legs' bid and ask; the history holds last trades, half a tick from the "
+    "middle whenever the book is one tick wide and carried forward through "
+    "the minutes with no print (about half of them on CCF)",
+    "restarts: live re-seeds its window from fetched history at every restart "
+    "(its sigma then differs from one continuous window's by 6-10% at the "
+    "median), and misses the sessions it was down for",
     "contract switch: live moves to the next contract 5 business days before "
     "expiry, only when flat, and re-seeds its statistics from the new "
     "contract's own history; the history here is one continuous front-month "
     "series that rolls at expiry",
-    "live decides on the quotes it sees (bid/ask of both legs, fresh or the "
-    "signal is skipped); here it is the bar's close plus a modelled width",
-    "live fills in the minute it decides; here at the next bar's open",
-    "uptime: restarts, pauses, missing-book minutes and manual closes are not "
-    "in the history",
+    "live fills one to three seconds after the minute it decides on, about "
+    "35 TWD a fill pair worse than the quote it decided on; here at the next "
+    "bar's open, at the modelled width",
 )
 
 PROFILES: dict[str, dict[str, Profile]] = {

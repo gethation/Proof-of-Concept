@@ -19,3 +19,9 @@ data/runs/**/bars.csv
 
 __pycache__/
 *.pyc
+
+# The parity report reads Project Lux's live store: what it writes holds live
+# account results, so it stays on this machine. The script that makes it is
+# tracked (scripts/report/live_parity.py).
+reports/live_parity_*.md
+data/runs/live_parity_*/
