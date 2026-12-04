@@ -30,7 +30,7 @@ The only runs tracked here are the three that are configuration:
 |---|---|---|
 | `qff_tsm_recommended` | qff_tsm | the adopted configuration: w2340, 1.5 / 0.25, night 2.5, deviation-EWMA sigma at span 995 |
 | `qff_tsm_best` | qff_tsm | the baseline -- the same shape as ccf_umc's (one threshold pair, level sigma, no night rule) at qff's own parameters |
-| `ccf_umc_best` | ccf_umc | ccf_umc's configuration, unchanged since it was first found and still the best measured |
+| `ccf_umc_best` | ccf_umc | ccf_umc's configuration (w1560, 1.5 / 0.5), unchanged since it was first found and still the best measured; costed on TAIFEX's price-tiered tick since 2026-11-21 |
 
 `docs/strategy_report.html` draws all three and puts their numbers in one
 table — trades, net, return, drawdown, Sharpe, win rate, median ticks, the
@@ -108,7 +108,9 @@ scripts/
               session phase (open_minutes / open_entry_z, close_minutes /
               close_entry_z), and FX can be booked per cash account instead
               of on the notional (fx_accounting, usd_capital_twd, fx_sweep,
-              fx_cost_bps); every default is the original engine bit for bit)
+              fx_cost_bps), and a pair's TW tick and book can follow a price
+              schedule instead of a date one (PairSpec.price_tiers); every
+              default is the original engine bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; a close rung that adds the
               next tranche in the last minutes of a session while the signal
@@ -156,14 +158,19 @@ series is neither.
   `z_long = z + d/σ`; closing flips the side) *and* is charged on every fill
   (`notional × d / 100` per side). Both live in `engine.py` a few lines apart.
   It scales 1/price and follows a per-date schedule (QFF's tick cut
-  2026-07-05: 5 → 1 TWD), resolved per bar; the guard checks the **resolved**
-  value.
+  2026-07-05: 5 → 1 TWD) or, where the pair carries one, a per-price tier
+  schedule (ccf_umc: TAIFEX's stock-futures tick is 0.1 TWD from 50 to 100
+  and 0.5 from 100 to 500). The signal gate reads the tier holding the bar's
+  own CCF close; a fill reads the tier holding its own fill price, so a bar
+  that opens at 99.9 and closes at 100.0 fills in the 0.1 tier. Resolved per
+  bar; the guard checks the **resolved** value.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never
   silently substituted (`tw_entry_basis` / `tw_exit_basis` on every trade).
 - **Ticks, at the entry-time tick.** `ticks = net / contracts / tick_value`,
-  with the tick in force at ENTRY. The grid screen requires ≥15 trades,
+  with the tick in force at ENTRY (by date, or by the tier holding the entry
+  fill's own price). The grid screen requires ≥15 trades,
   median ≥2 ticks, ≤15% of trades under 1 tick, and neighbour cells' mean
   Sharpe ≥ the grid median. **If nothing passes, that is the finding** — there
   is deliberately no fallback to the unscreened best.
@@ -196,9 +203,9 @@ series is neither.
   at position close.
 - **Costs**: crossing, TAIFEX fee 88 TWD/contract/side, TAIFEX tax
   `round(price × mult × 2e-5)`, IBKR per-share schedule (ccf_umc) or 5 bps
-  (qff_tsm). Crossing must dominate (observed here: ~78% ccf_umc, ~61%
-  qff_tsm); if it does not, suspect the displacement is not reaching the
-  fills.
+  (qff_tsm). Crossing must dominate (observed here, bars to 2026-11-27: ~68%
+  ccf_umc, ~57% qff_tsm); if it does not, suspect the displacement is not
+  reaching the fills.
 - **FX is booked on the notional by default, and that makes every trade
   FX-neutral.** The overseas leg is marked as price × FX on its whole entry
   notional -- the same as converting TWD to USD at every entry and back at

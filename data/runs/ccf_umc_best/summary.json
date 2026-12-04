@@ -14,41 +14,73 @@
     "sigma_window": 1560,
     "funding": false
   },
-  "bars": 68534,
-  "sessions": 178,
+  "bars": 80140,
+  "sessions": 208,
   "period_start": "2026-01-06 22:30:00+08:00",
-  "period_end": "2026-10-15 03:59:00+08:00",
-  "period_days": 281.2284722222222,
-  "n_trades": 53,
-  "cancelled_entries_delay": 1,
+  "period_end": "2026-11-26 04:59:00+08:00",
+  "period_days": 323.2701388888889,
+  "n_trades": 80,
+  "cancelled_entries_delay": 2,
   "cancelled_entries_size": 0,
   "cancelled_exits_window": 0,
-  "displacement_provenance": "measured from 2,618 live CCF quote bars at ref price 121.50; validated three independent ways against live fills to ~1%",
-  "net_pnl_twd": 476379.92996557953,
-  "gross_pnl_twd": 837862.8165308756,
-  "total_costs_twd": 361482.88656529586,
-  "fill_costs_twd": 361482.88656529586,
+  "displacement_provenance": "the >= 100 TWD tier is the measured book (2,618 live CCF quote bars at 121.50; validated three independent ways against live fills to ~1%); every other tier is that book's rule at its own tick -- half-tick plus the ADR's half-cent -- derived, not measured",
+  "tick_schedule": [
+    {
+      "price_floor": 10.0,
+      "tick_size_twd": 0.05,
+      "displacement": 0.1255900000000001,
+      "displacement_ref_price": 45.0
+    },
+    {
+      "price_floor": 50.0,
+      "tick_size_twd": 0.1,
+      "displacement": 0.1358591666666667,
+      "displacement_ref_price": 60.0
+    },
+    {
+      "price_floor": 100.0,
+      "tick_size_twd": 0.5,
+      "displacement": 0.2317,
+      "displacement_ref_price": 121.5
+    },
+    {
+      "price_floor": 500.0,
+      "tick_size_twd": 1.0,
+      "displacement": 0.08858591666666667,
+      "displacement_ref_price": 600.0
+    },
+    {
+      "price_floor": 1000.0,
+      "tick_size_twd": 5.0,
+      "displacement": 0.21095962500000004,
+      "displacement_ref_price": 1200.0
+    }
+  ],
+  "net_pnl_twd": 660611.0921443565,
+  "gross_pnl_twd": 1074642.241474321,
+  "total_costs_twd": 414031.14932996454,
+  "fill_costs_twd": 414031.14932996454,
   "funding_twd": 0.0,
   "funding_settlements": 0,
   "funding_trades": 0,
   "funding_paid_twd": 0.0,
   "funding_received_twd": -0.0,
-  "crossing_cost_share": 0.7787796060689828,
-  "period_return": 0.23818996498278977,
-  "win_rate": 0.8301886792452831,
-  "median_ticks": 2.0925910182598577,
-  "mean_ticks": 2.264846600526315,
-  "pct_trades_under_1_tick": 0.2830188679245283,
-  "sharpe_session": 4.4143534219592935,
-  "max_drawdown": -0.022388494899830715,
-  "tw_entry_fill_close_basis": 0.1509433962264151,
-  "tw_exit_fill_close_basis": 0.1509433962264151,
+  "crossing_cost_share": 0.6779536188382275,
+  "period_return": 0.3303055460721782,
+  "win_rate": 0.825,
+  "median_ticks": 3.1878280438939717,
+  "mean_ticks": 3.411245811297993,
+  "pct_trades_under_1_tick": 0.25,
+  "sharpe_session": 4.487061489164848,
+  "max_drawdown": -0.030256968958967033,
+  "tw_entry_fill_close_basis": 0.1625,
+  "tw_exit_fill_close_basis": 0.2,
   "exit_reasons": {
-    "signal": 52,
+    "signal": 79,
     "end_of_data": 1
   },
   "entries_by_session": {
-    "rth": 53
+    "rth": 80
   },
   "median_entry_delay_minutes": 1.0
 }
