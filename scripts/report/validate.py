@@ -42,6 +42,7 @@ from backtest.engine import (  # noqa: E402
     DAY_START_MINUTE,
     NIGHT_END_MINUTE,
     NIGHT_START_MINUTE,
+    OVN_MODELS,
     Params,
     asi8_ns,
     load_spread_frame,
@@ -124,23 +125,31 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         "tw_close_filled is the most recent raw TW close at or before each row",
     )
 
-    overseas = read_bars_raw(spec.overseas_bars).set_index("timestamp")
-    # us_rth_ovn: the overnight rows' ADR price is the quote mid, checked
-    # against the raw BID_ASK bars below; every other row is an RTH bar.
+    # An overnight row's ADR price is the quote mid, checked against the raw
+    # BID_ASK bars below; every other row is an RTH bar. us_ovn has no RTH
+    # row at all, so the trade bars are neither read nor "checked" there: a
+    # check over zero rows passes whatever the file says.
     ovn = (
-        ovn_bars(index) if spec.session_model == "us_rth_ovn" else np.zeros(len(index), dtype=bool)
+        ovn_bars(index) if spec.session_model in OVN_MODELS else np.zeros(len(index), dtype=bool)
     )
-    os_close = overseas["close"].reindex(index[~ovn])
-    os_open = overseas["open"].reindex(index[~ovn])
-    c.ok(
-        bool(
-            os_close.notna().all()
-            and np.allclose(frame["overseas_close"].to_numpy()[~ovn], os_close.to_numpy())
-            and np.allclose(frame["overseas_open"].to_numpy()[~ovn], os_open.to_numpy())
-        ),
-        "overseas open/close equal the raw bars on every RTH row",
-    )
-    if spec.session_model == "us_rth_ovn":
+    overseas = None
+    if spec.session_model == "us_ovn":
+        c.ok(bool(ovn.all()), "every us_ovn row sits on the TAIFEX day clock (the window alone)")
+    else:
+        overseas = read_bars_raw(spec.overseas_bars).set_index("timestamp")
+        os_close = overseas["close"].reindex(index[~ovn])
+        os_open = overseas["open"].reindex(index[~ovn])
+        c.ok(
+            bool(
+                (~ovn).any()
+                and os_close.notna().all()
+                and np.allclose(frame["overseas_close"].to_numpy()[~ovn], os_close.to_numpy())
+                and np.allclose(frame["overseas_open"].to_numpy()[~ovn], os_open.to_numpy())
+            ),
+            "overseas open/close equal the raw bars on every RTH row",
+        )
+    if spec.session_model in OVN_MODELS:
+        c.ok(bool(ovn.any()), "the frame has overnight rows to check")
         quotes = pd.read_csv(spec.overseas_ovn_bidask)
         quotes["timestamp"] = pd.to_datetime(
             quotes["timestamp"], utc=True, format="mixed"
@@ -159,15 +168,16 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
             f"{int(ovn.sum()):,} overnight rows: ADR price is the raw quote mid, "
             "half-spread the raw quote half-width, every one two-sided",
         )
-        c.ok(
-            bool(np.isnan(frame["overseas_half_spread"].to_numpy()[~ovn]).all()),
-            "RTH rows carry no quoted half-spread (their cost is the registry's)",
-        )
+        if spec.session_model != "us_ovn":
+            c.ok(
+                bool(np.isnan(frame["overseas_half_spread"].to_numpy()[~ovn]).all()),
+                "RTH rows carry no quoted half-spread (their cost is the registry's)",
+            )
         et = index[ovn].tz_convert("America/New_York")
         et_minute = np.asarray(et.hour) * 60 + np.asarray(et.minute)
         c.ok(
             bool(((et_minute >= 20 * 60) | (et_minute < 3 * 60 + 50)).all()),
-            "every overnight row sits inside UMC's overnight session (20:00-03:50 New York)",
+            "every overnight row sits inside the ADR's overnight session (20:00-03:50 New York)",
         )
         native_day = (
             tw.assign(day=lambda d: d["timestamp"].dt.normalize())
@@ -177,7 +187,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
         first_native = native_day.reindex(index[ovn].normalize()).to_numpy()
         c.ok(
             bool((index[ovn].to_numpy() >= first_native).all()),
-            "no overnight row precedes that day session's first native CCF bar",
+            "no overnight row precedes that day session's first native futures bar",
         )
         tw_ns = asi8_ns(pd.DatetimeIndex(tw["timestamp"]))
         row_ns = asi8_ns(index[ovn])
@@ -209,7 +219,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
             | (minute <= NIGHT_END_MINUTE)
         )
         c.ok(bool(in_session.all()), "every row sits inside the TAIFEX session clock")
-    else:
+    elif overseas is not None:
         c.ok(
             bool(pd.Index(index[~ovn]).isin(overseas.index).all()),
             "every non-overnight row is an actual overseas RTH bar (the binding session)",

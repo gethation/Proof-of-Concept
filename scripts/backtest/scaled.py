@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backtest.engine import (  # noqa: E402
     MEAN_KINDS,
+    OVN_MODELS,
     SIGMA_KINDS,
     TRADING_DAYS_PER_YEAR,
     Params,
@@ -185,6 +186,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         raise ValueError(
             "scaled.py books FX on notional only; account-level FX lives in engine.py"
         )
+    if params.session_flat:
+        raise ValueError("scaled.py has no session_flat; it lives in engine.py")
     if params.ovn_exit_z is not None:
         # Refused, not ignored: a run that records a threshold it never
         # applied reports numbers for a rule nobody ran.
@@ -214,7 +217,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     is_night = (
         taifex_night_bars(index) if spec.session_model == "taifex_grid" else np.zeros(n, dtype=bool)
     )
-    is_ovn = ovn_bars(index) if spec.session_model == "us_rth_ovn" else np.zeros(n, dtype=bool)
+    is_ovn = ovn_bars(index) if spec.session_model in OVN_MODELS else np.zeros(n, dtype=bool)
     # the same per-bar entry threshold as engine.py: night rule, then phases
     entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
 

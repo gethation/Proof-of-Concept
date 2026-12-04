@@ -116,7 +116,10 @@ scripts/
               the overseas leg's overnight window, 08:45-13:45 Taipei, to its
               NYSE hours (ccf_umc_ovn; entry_sessions / exit_sessions pick
               which of the two may trade, ovn_exit_z gives the window its own
-              exit); every default is the original engine bit for bit)
+              exit) or us_ovn, the window alone, for a futures leg with no
+              night session (no pair here is declared on it), and
+              session_flat closes whatever is open at the end of every
+              session; every default is the original engine bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; a close rung that adds the
               next tranche in the last minutes of a session while the signal
@@ -184,6 +187,12 @@ series is neither.
   on `ccf_umc`'s scale, and `max_drawdown_rth` reports the drawdown over NYSE
   bars alone -- the overnight quote is sometimes several percent wide and
   marking a position at its mid moves equity by a move that never traded.
+- **Flat means flat where a fill can happen.** `session_flat` closes at the
+  close of each session's last bar that can take a fill -- 13:44 in an
+  overnight window, the session's own last bar elsewhere -- labelled
+  `session_end`, and that bar takes no entry: one filled at its open would
+  be closed at its close, two books for one minute. The halt rule's forced
+  close obeys the same 13:44 on an overnight window.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never
