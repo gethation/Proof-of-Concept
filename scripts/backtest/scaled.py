@@ -63,9 +63,11 @@ from backtest.engine import (  # noqa: E402
     leg_costs,
     load_funding,
     load_spread_frame,
+    ovn_bars,
     recorded_extras,
     run_backtest,
     session_phase_minutes,
+    sharpe_sample_bars,
     taifex_night_bars,
 )
 from lib import paths  # noqa: E402
@@ -183,6 +185,10 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         raise ValueError(
             "scaled.py books FX on notional only; account-level FX lives in engine.py"
         )
+    if params.ovn_exit_z is not None:
+        # Refused, not ignored: a run that records a threshold it never
+        # applied reports numbers for a rule nobody ran.
+        raise ValueError("scaled.py does not implement ovn_exit_z; it lives in engine.py")
     sig = compute_signals(frame, spec, params)
     index = sig["index"]
     n = len(frame)
@@ -199,6 +205,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
+    ovn_quote = sig["ovn_quote"]
     spread = sig["spread"]
     mean, std = sig["mean"], sig["std"]  # whatever estimator the params chose
 
@@ -207,6 +214,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     is_night = (
         taifex_night_bars(index) if spec.session_model == "taifex_grid" else np.zeros(n, dtype=bool)
     )
+    is_ovn = ovn_bars(index) if spec.session_model == "us_rth_ovn" else np.zeros(n, dtype=bool)
     # the same per-bar entry threshold as engine.py: night rule, then phases
     entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
 
@@ -254,7 +262,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         notional = contracts * spec.multiplier * tw_price
         qty = notional / (os_price * fx_rate)
         book_base, book_ref, book_tick = fill_book(
-            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale
+            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale, ovn_quote
         )
         costs = leg_costs(
             spec,
@@ -298,7 +306,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         exit_cost_total = 0.0
         tranche_nets: list[float] = []
         book_base, book_ref, _ = fill_book(
-            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale
+            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale, ovn_quote
         )
         for t in p["tranches"]:
             costs = leg_costs(
@@ -356,7 +364,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
                 "entry_session": (
                     ("night" if p["entry_night"] else "day")
                     if spec.session_model == "taifex_grid"
-                    else "rth"
+                    else ("ovn" if is_ovn[p["signal_i"]] else "rth")
                 ),
                 "entry_signal_ts": index[p["signal_i"]],
                 "entry_ts": index[first["fill_i"]],
@@ -571,11 +579,11 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     return {"positions": positions_df, "fills": fills_df, "equity": equity_df, "summary": summary}
 
 
-def session_sharpe(equity: np.ndarray, session_id: np.ndarray) -> float:
-    last = np.zeros(len(equity), dtype=bool)
-    last[:-1] = session_id[1:] != session_id[:-1]
-    last[-1] = True
-    se = equity[last]
+def session_sharpe(
+    equity: np.ndarray, session_id: np.ndarray, spec: PairSpec, index: pd.DatetimeIndex
+) -> float:
+    # the bars engine.py samples, so the two report one number
+    se = equity[sharpe_sample_bars(spec, index, session_id)]
     r = np.diff(se) / se[:-1]
     if len(r) > 1 and r.std(ddof=1) > 0:
         return float(r.mean() / r.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR))
@@ -620,7 +628,7 @@ def summarise_scaled(
         "bars": int(len(index)),
         "n_positions": int(len(positions)),
         "n_fills": int(len(fills)),
-        "sharpe_session": session_sharpe(equity, session_id),
+        "sharpe_session": session_sharpe(equity, session_id, spec, index),
         "max_drawdown": float(((equity - running_max) / running_max).min()),
         **counters,
     }
@@ -685,6 +693,9 @@ def gate_against_engine(frame: pd.DataFrame, spec: PairSpec, params: Params) -> 
             problems.append("contracts differ")
     if not np.array_equal(base["equity"]["equity"].to_numpy(), mine["equity"]["equity"].to_numpy()):
         problems.append("equity curve not bit-identical")
+    sharpes = np.array([base["summary"]["sharpe_session"], mine["summary"]["sharpe_session"]])
+    if not np.array_equal(sharpes[:1], sharpes[1:], equal_nan=True):
+        problems.append(f"sharpe_session {sharpes[0]} vs {sharpes[1]}")
     return {"passed": not problems, "problems": problems, "n_trades": int(len(bt))}
 
 
@@ -725,6 +736,45 @@ def self_test() -> None:
             gate = gate_against_engine(frame, spec, params)
             assert gate["passed"], gate["problems"]
             assert gate["n_trades"] >= 1
+
+    def test_gate_overnight_model():
+        # us_rth_ovn: an entry inside the overnight window, three RTH closes.
+        # Label, quoted book, per-day Sharpe sampling and the untradable
+        # 13:45 row all have to match engine.py for the gate to pass.
+        from dataclasses import replace
+
+        from backtest.engine import ovn_bars as _ovn
+
+        stamps = (
+            _minutes("2026-01-05 22:30", 40)
+            .append(_minutes("2026-01-06 13:06", 40))  # 13:06 .. 13:45
+            .append(_minutes("2026-01-06 22:30", 40))
+            .append(_minutes("2026-01-07 09:00", 40))
+            .append(_minutes("2026-01-07 22:30", 40))
+        )
+        s = _base_spread(200)
+        s[50:56] = 3.0
+        s[56:79] = 2.9
+        s[78:130] = -3.0
+        s[79:130:2] = -2.9
+        s[130:136] = 3.0
+        s[136:] = -3.0
+        frame = _synthetic_frame(s, stamps)
+        frame["overseas_half_spread"] = np.where(_ovn(stamps), 0.0001, np.nan)
+        spec = _synthetic_spec(session_model="us_rth_ovn")
+        params = Params(10, 2.0, 0.0)
+        gate = gate_against_engine(frame, spec, params)
+        assert gate["passed"], gate["problems"]
+        assert gate["n_trades"] >= 2
+        positions = run_scaled(frame, spec, params, Ladder())["positions"]
+        assert (positions["entry_session"] == "ovn").any(), "an entry inside the window is labelled ovn"
+        assert not (positions["exit_ts"] == stamps[79]).any(), "nothing fills on the 13:45 row"
+        try:
+            run_scaled(frame, spec, replace(params, ovn_exit_z=0.0), Ladder())
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("ovn_exit_z must be refused, not silently ignored")
 
     def test_allocation():
         assert largest_remainder(5, np.array([1 / 3, 1 / 3, 1 / 3])) == [2, 2, 1]
@@ -900,6 +950,7 @@ def self_test() -> None:
 
     print("scaled-engine self-tests:")
     check("no-rung run is bit-identical to engine.py (plain and session thresholds)", test_gate_synthetic)
+    check("no-rung run is bit-identical to engine.py on the overnight model", test_gate_overnight_model)
     check("largest-remainder allocation and per-session tranche plans", test_allocation)
     check("rung fires on frozen delta, fills next bar, beats the first tranche", test_rung_fires_and_beats_first)
     check("no adverse move, no rung", test_no_rung_without_adverse_move)

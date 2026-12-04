@@ -24,7 +24,7 @@ import pandas as pd  # noqa: E402
 
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
-from report.equity_chart import FOOTNOTES  # noqa: E402
+from report.equity_chart import footnote_for  # noqa: E402
 
 COLORS = ["#2a78d6", "#e0862b", "#898781", "#3a9d5d", "#b04ac0"]
 
@@ -234,7 +234,7 @@ def main(argv: list[str]) -> int:
     title = args.title or f"{pair} 權益曲線比較"
     subtitle = (f"{ds['timestamp'].iloc[0]:%Y-%m-%d} → {ds['timestamp'].iloc[-1]:%Y-%m-%d} · "
                 f"起始資金 {capital:,.0f} TWD · 每 30 分鐘取最後值")
-    footnote = FOOTNOTES[spec.session_model]
+    footnote = footnote_for(spec)
     if "INHERITED" in spec.displacement_provenance:
         footnote += "displacement 為 Binance 簿上量測的繼承值，OKX 簿較薄，成本可能低估。"
     data = {"t": [ts.strftime("%Y-%m-%d %H:%M") for ts in ds["timestamp"]], "series": series,

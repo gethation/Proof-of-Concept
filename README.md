@@ -100,6 +100,8 @@ scripts/
   ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
               ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
+              ibkr_overnight (a US stock's quotes and prints on IBKR's
+              OVERNIGHT venue -- Taipei 08:00-15:50; needs IB Gateway)
   features/   spread.py -> data/features/<pair>/spread_1m.csv
   backtest/   engine.py (signals, fills, costs, audit, self-tests; the mean
               and sigma behind the z-score are pluggable -- Params.mean_kind,
@@ -109,8 +111,12 @@ scripts/
               close_entry_z), and FX can be booked per cash account instead
               of on the notional (fx_accounting, usd_capital_twd, fx_sweep,
               fx_cost_bps), and a pair's TW tick and book can follow a price
-              schedule instead of a date one (PairSpec.price_tiers); every
-              default is the original engine bit for bit)
+              schedule instead of a date one (PairSpec.price_tiers), and a
+              pair can be declared on session model us_rth_ovn, which adds
+              the overseas leg's overnight window, 08:45-13:45 Taipei, to its
+              NYSE hours (ccf_umc_ovn; entry_sessions / exit_sessions pick
+              which of the two may trade, ovn_exit_z gives the window its own
+              exit); every default is the original engine bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; a close rung that adds the
               next tranche in the last minutes of a session while the signal
@@ -164,6 +170,20 @@ series is neither.
   own CCF close; a fill reads the tier holding its own fill price, so a bar
   that opens at 99.9 and closes at 100.0 fills in the 0.1 tier. Resolved per
   bar; the guard checks the **resolved** value.
+- **An overnight bar is a quote, and says so.** On `us_rth_ovn` the overseas
+  leg of an overnight bar is the mean bid/ask mid of that minute on IBKR's
+  OVERNIGHT venue, the Taiwan leg the futures print carried at most 15
+  minutes, and the book charged on it is half a futures tick plus the ADR's
+  own quoted half-spread of that minute -- not the registry's figure. The
+  window's last row, 13:45, is the day session's close: it feeds the
+  statistics and takes no fill. `ccf_umc_ovn` is `ccf_umc` with the window
+  added and nothing else changed (same tiers, same fees), so the two differ
+  only by what the window does; run with `--entry-sessions rth
+  --exit-sessions rth` the window feeds the mean and sigma and trades
+  nothing. Its Sharpe is sampled once a day, at each NYSE close, so it reads
+  on `ccf_umc`'s scale, and `max_drawdown_rth` reports the drawdown over NYSE
+  bars alone -- the overnight quote is sometimes several percent wide and
+  marking a position at its mid moves equity by a move that never traded.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never

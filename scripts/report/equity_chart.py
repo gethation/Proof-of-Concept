@@ -31,7 +31,23 @@ FOOTNOTES = {
         "x 軸為交易時間（僅 NYSE 交易時段的分鐘 bar，夜間與週末不佔寬度）；"
         "虛線為起始資金。"
     ),
+    "us_rth_ovn": (
+        "x 軸為交易時間（NYSE 交易時段，加上 TAIFEX 日盤 08:45–13:45 內 ADR 隔夜盤"
+        "有報價的分鐘 bar，其餘時間不佔寬度）；虛線為起始資金。"
+    ),
 }
+
+
+def footnote_for(spec) -> str:
+    """The x-axis footnote for a pair's session model. A model without one is
+    refused by name: the chart's axis would otherwise be described by nobody."""
+    try:
+        return FOOTNOTES[spec.session_model]
+    except KeyError:
+        raise SystemExit(
+            f"No chart footnote for session model {spec.session_model!r} ({spec.name}); "
+            "add one to report/equity_chart.py FOOTNOTES."
+        ) from None
 
 TEMPLATE = """<!doctype html>
 <html lang="zh-Hant">
@@ -241,7 +257,7 @@ def main(argv: list[str]) -> int:
         f"{ds['timestamp'].iloc[0]:%Y-%m-%d} → {ds['timestamp'].iloc[-1]:%Y-%m-%d} · "
         f"起始資金 {capital:,.0f} TWD"
     )
-    footnote = FOOTNOTES[spec.session_model]
+    footnote = footnote_for(spec)
     if "INHERITED" in spec.displacement_provenance:
         footnote += "displacement 為 Binance 簿上量測的繼承值，OKX 簿較薄，成本可能低估。"
 

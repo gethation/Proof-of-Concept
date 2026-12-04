@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pandas as pd  # noqa: E402
 
 from lib.pairs import get_pair  # noqa: E402
-from report.equity_chart import FOOTNOTES  # noqa: E402
+from report.equity_chart import footnote_for  # noqa: E402
 from report.equity_compare import COLORS, describe, load_run  # noqa: E402
 
 # COLORS[2] is the grey the axis labels and muted text already use, so a
@@ -273,7 +273,7 @@ def main(argv: list[str]) -> int:
             "id": pair, "capital": capital, "series": series, "ticks": month_ticks(ds),
             "t": [ts.strftime("%Y-%m-%d %H:%M") for ts in ds["timestamp"]],
         })
-        foot = FOOTNOTES[spec.session_model]
+        foot = footnote_for(spec)
         if "INHERITED" in spec.displacement_provenance:
             foot += "displacement 為 Binance 簿上量測的繼承值，OKX 簿較薄，成本可能低估。"
         panels_html.append(

@@ -27,6 +27,15 @@ Two market structures decide what index the formula is evaluated on:
     minute, staleness recorded); FX is the FX_IDC splice aligned on known-time
     so a coarse bar cannot leak hindsight.
 
+``us_rth_ovn`` (ccf_umc_ovn)  The us_rth rows, verbatim, plus an overnight
+    window: TAIFEX day-session minutes (08:45-13:45) while UMC's overnight
+    session (IBKR OVERNIGHT, 20:00-03:50 New York) is open. The roles swap
+    there -- CCF is the liquid leg and prints nearly every minute, the ADR is
+    a quoted book that rarely trades -- so the ADR price is the quote mid
+    (IBKR BID_ASK bars: time-averaged bid and ask over the minute) and the
+    file carries ``overseas_half_spread`` (USD) for the engine's cost. NaN on
+    RTH rows, whose cost stays the registry's measured displacement.
+
 Data contract (one row per minute, sorted, unique, tz-aware Taipei):
 
     timestamp, tw_close, tw_close_filled, tw_was_filled, tw_open,
@@ -55,7 +64,7 @@ from lib import paths  # noqa: E402
 from lib.barsio import read_ohlcv, write_frame_csv  # noqa: E402
 from lib.fx import asof_fx, build_fx_series  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
-from lib.timeutil import parse_taipei  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, parse_taipei  # noqa: E402
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
 DAY_START_MINUTE = 8 * 60 + 45
@@ -384,6 +393,233 @@ def build_us_rth(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------
+# us_rth_ovn: the us_rth rows plus TAIFEX's day session against UMC overnight
+# --------------------------------------------------------------------------
+
+# UMC's overnight session, New York local minutes: 20:00 to 03:50 (exclusive).
+OVN_ET_START_MINUTE = 20 * 60
+OVN_ET_END_MINUTE = 3 * 60 + 50
+# A day's overnight window is kept only if a two-sided quote stood on at least
+# this share of its minutes. A US holiday shuts the session while TAIFEX
+# trades, and the venue then shows a stale pre-session book, not a market.
+MIN_OVN_QUOTED_SHARE = 0.5
+# An overnight row is kept only while the futures price it stands on is this
+# fresh. The live system builds no window bar once CCF's last print is older
+# than its carry ceiling (tw_leg_forward_fill_max_seconds = 900), so neither
+# does this: the RTH rows' 240-minute cap is for a futures leg that is thin by
+# nature at night, and the day session is not.
+OVN_TW_STALENESS_MAX_MINUTES = 15.0
+# The two whole-day filters below (a day's count of futures bars, its quoted
+# share) are known only when the day is over. That is fine for what they are
+# for -- a US holiday's stale book, a closed exchange -- and wrong as a way to
+# pick active days out of a thin product: a pair that loses more than this
+# share of its days to them would be backtested on a sample chosen in
+# hindsight, so the build refuses it.
+MAX_OVN_DAYS_DROPPED_SHARE = 0.10
+
+
+def in_overnight_session(index: pd.DatetimeIndex) -> np.ndarray:
+    et = index.tz_convert("America/New_York")
+    minute = np.asarray(et.hour) * 60 + np.asarray(et.minute)
+    return (minute >= OVN_ET_START_MINUTE) | (minute < OVN_ET_END_MINUTE)
+
+
+def read_bidask(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Overnight quotes do not exist: {path}. Run "
+            "scripts/ingest/ibkr_overnight.py first."
+        )
+    q = pd.read_csv(path)
+    q["timestamp"] = pd.to_datetime(q["timestamp"], utc=True, format="mixed").dt.tz_convert(
+        TAIPEI_TZ
+    )
+    if q["timestamp"].duplicated().any():
+        raise RuntimeError(f"{path} has duplicate timestamps")
+    q = q.sort_values("timestamp").reset_index(drop=True)
+    # A two-sided book or nothing: a zero or crossed quote is not a price.
+    ok = (q["avg_bid"] > 0) & (q["avg_ask"] > q["avg_bid"])
+    return q[ok].reset_index(drop=True)
+
+
+def build_overnight_rows(
+    spec: PairSpec,
+    tw: pd.DataFrame,
+    fx: pd.DataFrame,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+) -> pd.DataFrame:
+    quotes = read_bidask(spec.overseas_ovn_bidask)
+    quotes = quotes[(quotes["timestamp"] >= start) & (quotes["timestamp"] <= end)]
+
+    tw_ts = pd.DatetimeIndex(tw["timestamp"])
+    tw_minute = np.asarray(tw_ts.hour) * 60 + np.asarray(tw_ts.minute)
+    day_bar = (tw_minute >= DAY_START_MINUTE) & (tw_minute <= DAY_END_MINUTE)
+    # Only the days the frame spans: a day outside it has no quotes here by
+    # construction, and must not be counted as a day that lost its session.
+    day_tw = tw[day_bar & (tw_ts >= start) & (tw_ts <= end)]
+    day_key = pd.DatetimeIndex(day_tw["timestamp"]).normalize()
+
+    q_ts = pd.DatetimeIndex(quotes["timestamp"])
+    q_minute = np.asarray(q_ts.hour) * 60 + np.asarray(q_ts.minute)
+    q_window = (
+        (q_minute >= DAY_START_MINUTE)
+        & (q_minute <= DAY_END_MINUTE)
+        & in_overnight_session(q_ts)
+    )
+    quotes = quotes[q_window]
+    q_day = pd.DatetimeIndex(quotes["timestamp"]).normalize()
+
+    pieces = []
+    days_seen = days_dropped = 0
+    for day, group in day_tw.groupby(day_key):
+        days_seen += 1
+        if len(group) < MIN_TW_BARS_PER_SESSION:
+            print(f"Overnight {day.date()}: only {len(group)} TAIFEX day bars, skipped")
+            days_dropped += 1
+            continue
+        # The window opens at the day session's first trade: before it, the
+        # as-of CCF price would be last night's.
+        first = group["timestamp"].iloc[0]
+        close = day + pd.Timedelta(minutes=DAY_END_MINUTE)
+        clock = pd.date_range(first, close, freq="min")
+        clock = clock[in_overnight_session(clock)]
+        if clock.empty:
+            continue
+        day_q = quotes[(q_day == day)]
+        day_q = day_q[(day_q["timestamp"] >= first) & (day_q["timestamp"] <= close)]
+        share = len(day_q) / len(clock)
+        if share < MIN_OVN_QUOTED_SHARE:
+            print(
+                f"Overnight {day.date()}: two-sided quotes on {share:.0%} of "
+                f"{len(clock)} window minutes, skipped (session closed?)"
+            )
+            days_dropped += 1
+            continue
+        pieces.append(day_q)
+    if not pieces:
+        raise RuntimeError("No overnight window survived the coverage filters")
+    if days_dropped > MAX_OVN_DAYS_DROPPED_SHARE * days_seen:
+        raise RuntimeError(
+            f"{spec.name}: {days_dropped} of {days_seen} day sessions fail the whole-day "
+            f"filters (more than {MAX_OVN_DAYS_DROPPED_SHARE:.0%}). Those filters are judged "
+            "after the day is over; a sample that leans on them this much is selected in "
+            "hindsight, and a backtest on it trades only the days that turned out active."
+        )
+    q = pd.concat(pieces, ignore_index=True)
+    index = pd.DatetimeIndex(q["timestamp"])
+
+    # FX staleness is cut by the minute here, not by the session as on RTH:
+    # a Monday window opens before the onshore TWD market does, so its first
+    # minutes carry Friday's rate -- a weekend, not an outage. A day that
+    # loses most of its window to stale FX is an outage and goes whole.
+    probe = asof_fx(fx, index, 1)
+    stale = probe["fx_close_staleness_minutes"].to_numpy() > MAX_FX_STALENESS_MINUTES
+    lost = pd.Series(stale, index=index.normalize()).groupby(level=0).mean()
+    gone = set(lost[lost > 1 - MIN_OVN_QUOTED_SHARE].index)
+    for day in sorted(gone):
+        print(f"Overnight {day.date()}: FX stale on {lost[day]:.0%} of the window, skipped")
+    trimmed = lost[(lost > 0) & ~lost.index.isin(list(gone))]
+    if len(trimmed):
+        print(
+            f"Overnight: stale-FX minutes cut from {len(trimmed)} days "
+            f"(median {trimmed.median():.1%} of a window)"
+        )
+    keep = ~stale & ~index.normalize().isin(list(gone))
+    q = q[keep].reset_index(drop=True)
+    index = pd.DatetimeIndex(q["timestamp"])
+
+    tw_closes = pd.Series(tw["close"].to_numpy(), index=tw_ts)
+    tw_opens = pd.Series(tw["open"].to_numpy(), index=tw_ts)
+    tw_exact = tw_closes.reindex(index)
+    union = tw_closes.index.union(index)
+    tw_filled = tw_closes.reindex(union).sort_index().ffill().reindex(index)
+    matched = pd.merge_asof(
+        pd.DataFrame({"t": index}),
+        tw[["timestamp"]].assign(tw_start=lambda d: d["timestamp"]),
+        left_on="t",
+        right_on="timestamp",
+        direction="backward",
+    )["tw_start"]
+    tw_staleness = np.asarray((index - pd.DatetimeIndex(matched)).total_seconds() / 60.0)
+
+    fresh = tw_staleness <= OVN_TW_STALENESS_MAX_MINUTES
+    if not fresh.all():
+        print(
+            f"Overnight: {int((~fresh).sum()):,} rows dropped, futures price older than "
+            f"{OVN_TW_STALENESS_MAX_MINUTES:.0f} minutes"
+        )
+        q = q[fresh].reset_index(drop=True)
+        index = pd.DatetimeIndex(q["timestamp"])
+        tw_exact, tw_filled = tw_exact[fresh], tw_filled[fresh]
+        tw_staleness = tw_staleness[fresh]
+
+    fx_aligned = asof_fx(fx, index, 1)
+    mid = ((q["avg_bid"] + q["avg_ask"]) / 2).to_numpy()
+    fair, spread = fair_and_spread(
+        mid, fx_aligned["close"].to_numpy(), tw_filled.to_numpy(), spec.share_ratio
+    )
+    return pd.DataFrame(
+        {
+            "timestamp": index,
+            "tw_close": tw_exact.to_numpy(),
+            "tw_close_filled": tw_filled.to_numpy(),
+            "tw_was_filled": tw_exact.isna().to_numpy(),
+            "tw_staleness_minutes": np.asarray(tw_staleness),
+            "tw_open": tw_opens.reindex(index).to_numpy(),
+            # The BID_ASK bar is a time average over its minute, so the fill
+            # price "at the open" is that minute's average mid -- a price
+            # strictly after the signal bar, and the half-spread is charged on
+            # top of it.
+            "overseas_open": mid,
+            "overseas_close": mid,
+            "fx_open": fx_aligned["open"].to_numpy(),
+            "fx_close": fx_aligned["close"].to_numpy(),
+            "fx_staleness_minutes": fx_aligned["fx_close_staleness_minutes"].to_numpy(),
+            "fair": fair,
+            "spread": spread,
+            "overseas_half_spread": ((q["avg_ask"] - q["avg_bid"]) / 2).to_numpy(),
+        }
+    )
+
+
+def build_us_rth_ovn(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
+    rth = build_us_rth(spec, args)
+    rth["overseas_half_spread"] = np.nan
+    tw = read_ohlcv(spec.tw_bars, "TW leg")
+    fx = build_fx_series(paths.FX_IDC_SPLICE)
+    # The RTH rows must not outlive the overnight file. Past its last day the
+    # frame would be us_rth rows alone -- B0 wearing this pair's name, with
+    # statistics still half made of a window that has stopped arriving. So the
+    # frame ends with the RTH session that follows the file's last window.
+    quotes_end = read_bidask(spec.overseas_ovn_bidask)["timestamp"].iloc[-1]
+    cut = quotes_end.normalize() + pd.Timedelta(days=1, minutes=DAY_START_MINUTE)
+    beyond = rth["timestamp"] >= cut
+    if beyond.any():
+        print(
+            f"Overnight quotes end {quotes_end}: {int(beyond.sum()):,} later RTH rows "
+            f"(to {rth['timestamp'].iloc[-1]}) are left out. Refresh the file with "
+            "scripts/ingest/ibkr_overnight.py to extend this frame."
+        )
+        rth = rth[~beyond].reset_index(drop=True)
+    # The overnight rows live inside the RTH frame's span, so a difference
+    # between the two runs is the window, not a longer sample.
+    start, end = rth["timestamp"].iloc[0], rth["timestamp"].iloc[-1]
+    ovn = build_overnight_rows(spec, tw, fx, start, end)
+    clash = set(rth["timestamp"]).intersection(ovn["timestamp"])
+    if clash:
+        raise RuntimeError(f"{len(clash)} overnight minutes collide with RTH minutes")
+    frame = pd.concat([rth, ovn], ignore_index=True)
+    frame = frame.sort_values("timestamp").reset_index(drop=True)
+    print(
+        f"Overnight window: {len(ovn):,} rows on "
+        f"{pd.DatetimeIndex(ovn['timestamp']).normalize().nunique()} days; "
+        f"median half-spread {np.nanmedian(ovn['overseas_half_spread']):.4f} USD"
+    )
+    return frame
+
+
+# --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
@@ -424,6 +660,8 @@ def main(argv: list[str]) -> int:
         frame = build_taifex_grid(spec, args)
     elif spec.session_model == "us_rth":
         frame = build_us_rth(spec, args)
+    elif spec.session_model == "us_rth_ovn":
+        frame = build_us_rth_ovn(spec, args)
     else:
         raise RuntimeError(f"Unknown session model: {spec.session_model}")
 
