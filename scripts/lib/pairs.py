@@ -126,6 +126,19 @@ class PairSpec:
     # a position could open it cannot close.
     exit_sessions: str = "all"
 
+    # TAIFEX clock: minute (Taipei, past midnight) the night session opens.
+    # Stock futures open at 17:25; the index futures (TX, the US index
+    # contracts) at 15:00. The day session (08:45-13:45) and the 05:00 close
+    # are shared.
+    night_start_minute: int = 17 * 60 + 25
+    # Taipei timestamps of the first bar on a new front contract. Before each
+    # the engine is flat: it closes at the last bar on which the old contract
+    # actually printed, labelled "roll", and takes no entry from there to the
+    # break -- so neither a calendar spread nor a stale forward-filled price
+    # is ever booked as PnL. Empty = no rolls marked: every pair whose series
+    # switches contract at expiry, where the two prices have converged.
+    roll_breaks: tuple[str, ...] = ()
+
     # The overnight window (us_rth_ovn only). UMC's overnight session -- IBKR
     # exchange OVERNIGHT, 20:00-03:50 New York -- is the only ADR price while
     # TAIFEX's day session trades, so the us_rth_ovn model adds those minutes

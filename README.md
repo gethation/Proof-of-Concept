@@ -96,7 +96,9 @@ rather than from a hand-written table.
 scripts/
   lib/        paths, Taipei time, bar IO, FX splice, IBKR fee schedule,
               pairs.py  <- THE registry: contract terms, tick & displacement
-                           schedules, fees, session model, weekend policy
+                           schedules, fees, session model, weekend policy,
+                           the night session's opening minute and the
+                           contract rolls (night_start_minute, roll_breaks)
   ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
               ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
@@ -199,6 +201,17 @@ series is neither.
   registry line it did not read, and the fingerprint is in its default tag,
   so two measurements of one pair cannot land in one directory. No pair's
   default frame carries the columns; a study builds its own.
+- **A roll is closed on a print.** A pair that marks its contract rolls
+  (`PairSpec.roll_breaks`, the first bar on each new front contract) is flat
+  before every one: the engine closes at the last bar on which the old
+  contract actually traded, labelled `roll`, takes no signal and no fill
+  from there to the break, and cancels an order still pending from the old
+  contract. The bar just before the break is the wrong place on a grid that
+  forward-fills -- on TAIFEX's Nasdaq future the September 2026 roll's last
+  print was 13:44 and the break 15:11, and closing at 15:10 would have
+  booked 86 minutes of the overseas leg's move against a price that had
+  stopped. No pair here marks a roll: CCF and QFF switch at expiry, where
+  the two contracts have converged.
 - **Flat means flat where a fill can happen.** `session_flat` closes at the
   close of each session's last bar that can take a fill -- 13:44 in an
   overnight window, the session's own last bar elsewhere -- labelled

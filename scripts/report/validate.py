@@ -41,7 +41,6 @@ from backtest.engine import (  # noqa: E402
     DAY_END_MINUTE,
     DAY_START_MINUTE,
     NIGHT_END_MINUTE,
-    NIGHT_START_MINUTE,
     OVN_MODELS,
     Params,
     asi8_ns,
@@ -51,7 +50,7 @@ from backtest.engine import (  # noqa: E402
 )
 from lib import paths  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
-from lib.timeutil import TAIPEI_TZ  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, parse_taipei  # noqa: E402
 
 FX_SAMPLE_ROWS = 800
 SEED = 20260901
@@ -215,7 +214,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
     if spec.session_model == "taifex_grid":
         in_session = (
             ((minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE))
-            | (minute >= NIGHT_START_MINUTE)
+            | (minute >= spec.night_start_minute)
             | (minute <= NIGHT_END_MINUTE)
         )
         c.ok(bool(in_session.all()), "every row sits inside the TAIFEX session clock")
@@ -354,6 +353,20 @@ def validate_trade_invariants(
             spanning == 0,
             "no position is ever held across a halt longer than "
             f"{spec.halt_gap_hours:g}h (the hedge-integrity rule)",
+        )
+
+    if spec.roll_breaks:
+        breaks = [parse_taipei(text) for text in spec.roll_breaks]
+        across = sum(
+            int(((trades["entry_ts"] < b) & (trades["exit_ts"] >= b)).sum()) for b in breaks
+        )
+        c.ok(across == 0, f"no position is held across any of the {len(breaks)} contract rolls")
+        native = ~frame["tw_was_filled"].to_numpy(dtype=bool)
+        rolls = trades[trades["exit_reason"] == "roll"]
+        on_print = all(bool(native[index.get_loc(ts)]) for ts in rolls["exit_ts"])
+        c.ok(
+            on_print,
+            f"all {len(rolls)} roll closes sit on a bar the old contract printed on",
         )
 
     net = trades["net_pnl"]

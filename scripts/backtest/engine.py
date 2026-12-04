@@ -74,7 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib import paths  # noqa: E402
 from lib.ibkr_fees import ibkr_adr_fee_usd  # noqa: E402
 from lib.pairs import PairSpec, PriceTier, Regime, get_pair  # noqa: E402
-from lib.timeutil import TAIPEI_TZ, format_taipei  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, format_taipei, parse_taipei  # noqa: E402
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
 DAY_START_MINUTE = 8 * 60 + 45
@@ -432,11 +432,13 @@ def asi8_ns(index: pd.DatetimeIndex) -> np.ndarray:
     return index.as_unit("ns").asi8
 
 
-def taifex_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
+def taifex_session_keys(
+    index: pd.DatetimeIndex, night_start: int = NIGHT_START_MINUTE
+) -> np.ndarray:
     """Session key per bar: the session's start date + day/night half."""
     minute = index.hour * 60 + index.minute
     day = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-    night_late = minute >= NIGHT_START_MINUTE
+    night_late = minute >= night_start
     night_early = minute <= NIGHT_END_MINUTE
     outside = ~(day | night_late | night_early)
     if outside.any():
@@ -451,10 +453,50 @@ def taifex_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
     return (start_day // DAY_NS) * 2 + half
 
 
-def taifex_night_bars(index: pd.DatetimeIndex) -> np.ndarray:
-    """True on TAIFEX night-session bars (17:25 through 05:00 Taipei)."""
+def taifex_night_bars(
+    index: pd.DatetimeIndex, night_start: int = NIGHT_START_MINUTE
+) -> np.ndarray:
+    """True on TAIFEX night-session bars (night_start through 05:00 Taipei;
+    17:25 for stock futures, the pair's own ``night_start_minute`` otherwise)."""
     minute = np.asarray(index.hour) * 60 + np.asarray(index.minute)
-    return (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
+    return (minute >= night_start) | (minute <= NIGHT_END_MINUTE)
+
+
+def roll_bars(
+    spec: PairSpec, index: pd.DatetimeIndex, tw_native: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """(roll_close, roll_block) per bar for the pair's ``roll_breaks``.
+
+    A break is the first bar on a new front contract. ``roll_close`` marks,
+    for each, the last bar before it on which the old contract PRINTED: the
+    forced close happens there, at a futures price and an overseas price of
+    the same minute. The bar just before the break is the wrong place on a
+    grid that forward-fills -- a thin contract's last print can be hours
+    old by then, and closing against it books the overseas leg's move since
+    as profit or loss. ``roll_block`` covers that bar through the last one
+    before the break: no entry signal and no entry fill, so nothing opens on
+    the old contract's dying price and no order signalled on one contract
+    fills on the other.
+    """
+    n = len(index)
+    roll_close = np.zeros(n, dtype=bool)
+    roll_block = np.zeros(n, dtype=bool)
+    if not spec.roll_breaks:
+        return roll_close, roll_block
+    ts_ns = asi8_ns(index)
+    native = np.flatnonzero(np.asarray(tw_native, dtype=bool))
+    for text in spec.roll_breaks:
+        stamp = asi8_ns(pd.DatetimeIndex([parse_taipei(text)]))[0]
+        pos = int(np.searchsorted(ts_ns, stamp))  # first bar at or after the break
+        if not 0 < pos < n:
+            continue  # the roll is outside this frame
+        before = native[native < pos]
+        if len(before) == 0:
+            continue  # the old contract never printed here: nothing to close
+        last = int(before[-1])
+        roll_close[last] = True
+        roll_block[last:pos] = True
+    return roll_close, roll_block
 
 
 def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
@@ -525,7 +567,7 @@ def build_masks(
     position; ``entry_allowed`` is always a subset of ``close_allowed``.
     """
     if spec.session_model == "taifex_grid":
-        keys = taifex_session_keys(index)
+        keys = taifex_session_keys(index, spec.night_start_minute)
     elif spec.session_model == "us_rth":
         keys = us_session_keys(index)
     elif spec.session_model == "us_rth_ovn":
@@ -590,7 +632,7 @@ def build_masks(
             )
         minute = index.hour * 60 + index.minute
         day_bar = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-        night_bar = (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
+        night_bar = (minute >= spec.night_start_minute) | (minute <= NIGHT_END_MINUTE)
         if spec.entry_sessions == "day":
             entry_allowed &= day_bar
         elif spec.entry_sessions == "night":
@@ -891,7 +933,7 @@ def signal_stats(
     else:  # session_rms: the last sw bars of the SAME session type
         if spec.session_model != "taifex_grid":
             raise RuntimeError("sigma_kind='session_rms' refers to the TAIFEX clock")
-        night = taifex_night_bars(index)
+        night = taifex_night_bars(index, spec.night_start_minute)
         var = np.full(n, np.nan)
         for mask in (night, ~night):
             if mask.any():
@@ -1174,6 +1216,13 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         session_end = session_flat_bars(session_id, close_allowed) & ~force_close
         force_close = force_close | session_end
         entry_allowed = entry_allowed & ~session_end
+    # Contract rolls: flat on the old contract's last print, nothing opened
+    # from there to the break (a pending entry is cancelled on a blocked bar
+    # and no signal is taken on one, below). No roll_breaks leaves every
+    # mask as it was.
+    roll_close, roll_block = roll_bars(spec, index, ~frame["tw_was_filled"].to_numpy(dtype=bool))
+    if spec.roll_breaks:
+        force_close = force_close | roll_close
 
     arrays = {
         "tw_open": frame["tw_open"].to_numpy(dtype=float),
@@ -1186,6 +1235,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     ts_ns = asi8_ns(index)
     max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
+    if spec.roll_breaks:
+        valid = valid & ~roll_block  # `valid` gates entry signals only
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
     ovn_quote = sig["ovn_quote"]
     frame_book = params.book_cost == "frame"
@@ -1202,7 +1253,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     # session. The night mask is always real on the TAIFEX clock (it labels
     # every trade's entry_session); only the thresholds depend on the params.
     is_night = (
-        taifex_night_bars(index)
+        taifex_night_bars(index, spec.night_start_minute)
         if spec.session_model == "taifex_grid"
         else np.zeros(n, dtype=bool)
     )
@@ -1495,7 +1546,10 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         # 2. fill or cancel a pending entry at this bar's open
         if pending_entry is not None:
             delay_ok = (ts_ns[i] - ts_ns[pending_entry["signal_i"]]) <= max_delay_ns
-            if not delay_ok:
+            # An order signalled on the old contract dies at the roll (it is
+            # counted with the delay cancellations); roll_block is all False
+            # on a pair with no roll_breaks.
+            if not delay_ok or roll_block[i]:
                 pending_entry = None
                 cancelled_delay += 1
             elif entry_allowed[i]:
@@ -1548,6 +1602,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 reason=(
                     "halt"
                     if force_is_halt[i]
+                    else "roll"
+                    if roll_close[i]
                     else ("session_end" if session_end[i] else "end_of_data")
                 ),
                 exit_signal_i=None,
@@ -2214,6 +2270,110 @@ def self_test() -> None:
         for _, trade in trades.iloc[1:].iterrows():
             assert trade["entry_ts"] >= mon_day[0]
         audit_trades(frame, spec, trades)
+
+    def test_roll_break_closes_on_the_last_print():
+        # A roll between a day session and the night that follows, on a 15:00
+        # clock. The old contract prints for the last time at bar 80 of the
+        # day session; bars 81..99 are the grid's forward-fill. The position
+        # must be closed on bar 80 -- a futures price and an overseas price
+        # of the same minute -- not on bar 99 against a price 19 minutes old.
+        day = _minutes("2026-01-09 08:45", 100)
+        night = _minutes("2026-01-09 15:00", 100)
+        stamps = day.append(night)
+        s = _base_spread(len(stamps))
+        s[50:] = 3.0
+        frame = _synthetic_frame(s, stamps)
+        filled = np.zeros(len(stamps), dtype=bool)
+        filled[81:100] = True
+        frame["tw_was_filled"] = filled
+        frame.loc[filled, "tw_close"] = np.nan
+        frame.loc[filled, "tw_open"] = np.nan
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        base = dict(session_model="taifex_grid", night_start_minute=15 * 60)
+        rolled_spec = _synthetic_spec(**base, roll_breaks=("2026-01-09 15:00",))
+        rolled = run_backtest(frame, rolled_spec, params)["trades"]
+        first = rolled.iloc[0]
+        assert first["exit_reason"] == "roll"
+        assert first["exit_ts"] == day[80], f"closed at {first['exit_ts']}, not the last print"
+        # nothing is opened between the last print and the break, and no
+        # order signalled before the break fills after it
+        entries = pd.DatetimeIndex(rolled["entry_ts"])
+        assert not ((entries >= day[80]) & (entries < night[0])).any()
+        signals = pd.DatetimeIndex(rolled["entry_signal_ts"])
+        assert not ((signals < night[0]) & (entries >= night[0])).any()
+        audit_trades(frame, rolled_spec, rolled)
+        plain = run_backtest(frame, _synthetic_spec(**base), params)["trades"]
+        assert plain.iloc[0]["exit_ts"] > day[-1], "no roll, no forced close"
+        assert not (plain["exit_reason"] == "roll").any()
+        # a roll outside the frame, or declared on a pair that has none in
+        # range, changes nothing
+        far = _synthetic_spec(**base, roll_breaks=("2027-01-09 15:00",))
+        pd.testing.assert_frame_equal(run_backtest(frame, far, params)["trades"], plain)
+
+    def test_roll_cancels_an_order_from_the_old_contract():
+        # A roll inside a session: the old contract prints last on bar 60,
+        # bars 61-62 are forward-fill, the new contract starts on bar 63. A
+        # signal on bar 59 would by default fill on bar 60. With the roll
+        # that bar is the closing one -- and the order must be cancelled
+        # there, not held three minutes and filled on the new contract at a
+        # price its signal never saw.
+        stamps = _minutes("2026-01-09 17:25", 100)
+        s = _base_spread(len(stamps))
+        s[59] = 3.0
+        frame = _synthetic_frame(s, stamps)
+        filled = np.zeros(len(stamps), dtype=bool)
+        filled[61:63] = True
+        frame["tw_was_filled"] = filled
+        frame.loc[filled, "tw_close"] = np.nan
+        frame.loc[filled, "tw_open"] = np.nan
+        params = Params(window=10, entry_z=2.0, exit_z=2.0)
+        plain = run_backtest(frame, _synthetic_spec(session_model="taifex_grid"), params)
+        assert len(plain["trades"]) == 1 and plain["trades"]["entry_ts"].iloc[0] == stamps[60]
+        rolled_spec = _synthetic_spec(
+            session_model="taifex_grid", roll_breaks=(str(stamps[63]),)
+        )
+        close_bar, block = roll_bars(rolled_spec, stamps, ~filled)
+        assert np.flatnonzero(close_bar).tolist() == [60]
+        assert np.flatnonzero(block).tolist() == [60, 61, 62]
+        rolled = run_backtest(frame, rolled_spec, params)
+        assert rolled["trades"].empty, "the order must die at the roll"
+        assert (
+            rolled["summary"]["cancelled_entries_delay"]
+            == plain["summary"]["cancelled_entries_delay"] + 1
+        )
+        # A "signal" on the last forward-filled bar is the old contract's
+        # stale price against a live overseas leg. It must not be taken at
+        # all: the next bar is the new contract and would fill it.
+        late = _base_spread(len(stamps))
+        late[62] = 3.0
+        late_frame = _synthetic_frame(late, stamps)
+        late_frame["tw_was_filled"] = filled
+        late_frame.loc[filled, "tw_close"] = np.nan
+        late_frame.loc[filled, "tw_open"] = np.nan
+        taken = run_backtest(late_frame, _synthetic_spec(session_model="taifex_grid"), params)["trades"]
+        assert len(taken) == 1 and taken["entry_ts"].iloc[0] == stamps[63]
+        assert run_backtest(late_frame, rolled_spec, params)["trades"].empty
+
+    def test_night_start_clock():
+        # 15:00-17:24 bars are night bars on a 15:00 clock and refused on the
+        # default 17:25 one.
+        stamps = _minutes("2026-01-09 15:00", 30)
+        assert taifex_night_bars(stamps, 15 * 60).all()
+        assert not taifex_night_bars(stamps).any()
+        keys = taifex_session_keys(stamps, 15 * 60)
+        assert (keys == keys[0]).all()
+        try:
+            taifex_session_keys(stamps)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("15:00 bars must be outside the default clock")
+        # and the masks follow the pair: a night-only entry policy on a 15:00
+        # clock admits the 15:00 bar
+        spec = _synthetic_spec(session_model="taifex_grid", night_start_minute=15 * 60, entry_sessions="night")
+        both = _minutes("2026-01-09 13:00", 30).append(stamps)
+        entry_ok = build_masks(spec, both)[1]
+        assert not entry_ok[:30].any() and entry_ok[30:].all()
 
     def test_weekend_rule_off_rides_through():
         # Same tape as test_weekend_force_close, rule off: the position must
@@ -3659,6 +3819,9 @@ def self_test() -> None:
     check("entry delay cancels", test_entry_delay_cancel)
     check("missing open is labelled close-basis", test_fill_basis_labelled)
     check("weekend halt force-close (taifex grid)", test_weekend_force_close)
+    check("roll break closes on the old contract's last print, labelled roll", test_roll_break_closes_on_the_last_print)
+    check("roll break: an order from the old contract is cancelled", test_roll_cancels_an_order_from_the_old_contract)
+    check("night-session start is per pair (15:00 clock)", test_night_start_clock)
     check("weekend rule off: position rides through the halt", test_weekend_rule_off_rides_through)
     check("tick regime resolved at entry", test_tick_regime_at_entry)
     check("price tiers: a one-tier schedule is the date path bit for bit", test_price_tiers_empty_is_default)

@@ -24,7 +24,7 @@ from lib.pairs import get_pair  # noqa: E402
 
 FOOTNOTES = {
     "taifex_grid": (
-        "x 軸為交易時間（TAIFEX 日盤 08:45–13:45 與夜盤 17:25–05:00 的分鐘 bar，"
+        "x 軸為交易時間（TAIFEX 日盤 08:45–13:45 與夜盤 {night_start}–05:00 的分鐘 bar，"
         "休市不佔寬度）；虛線為起始資金。"
     ),
     "us_rth": (
@@ -46,12 +46,16 @@ def footnote_for(spec) -> str:
     """The x-axis footnote for a pair's session model. A model without one is
     refused by name: the chart's axis would otherwise be described by nobody."""
     try:
-        return FOOTNOTES[spec.session_model]
+        text = FOOTNOTES[spec.session_model]
     except KeyError:
         raise SystemExit(
             f"No chart footnote for session model {spec.session_model!r} ({spec.name}); "
             "add one to report/equity_chart.py FOOTNOTES."
         ) from None
+    # the night session opens at the pair's own minute (17:25 stock futures,
+    # 15:00 index futures); only the TAIFEX-clock footnote names it
+    hour, minute = divmod(spec.night_start_minute, 60)
+    return text.replace("{night_start}", f"{hour:02d}:{minute:02d}")
 
 TEMPLATE = """<!doctype html>
 <html lang="zh-Hant">

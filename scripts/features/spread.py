@@ -153,6 +153,7 @@ def check_output(frame: pd.DataFrame, ratio: float) -> None:
 
 def build_taifex_session_index(
     observed: pd.DatetimeIndex,
+    night_start: int = NIGHT_START_MINUTE,
 ) -> pd.DatetimeIndex:
     """Every TAIFEX 1m session bar-start spanned by the observed bars.
 
@@ -166,7 +167,7 @@ def build_taifex_session_index(
     local_day = observed.normalize()
 
     day_clock = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-    night_clock = (minute >= NIGHT_START_MINUTE) | (minute <= NIGHT_END_MINUTE)
+    night_clock = (minute >= night_start) | (minute <= NIGHT_END_MINUTE)
 
     night_start_day = pd.Series(local_day, index=observed)
     early = minute <= NIGHT_END_MINUTE
@@ -178,7 +179,7 @@ def build_taifex_session_index(
         end = session_day + pd.Timedelta(minutes=DAY_END_MINUTE)
         ranges.append(pd.date_range(start, end, freq="min"))
     for session_day in sorted(set(night_start_day.loc[night_clock])):
-        start = session_day + pd.Timedelta(minutes=NIGHT_START_MINUTE)
+        start = session_day + pd.Timedelta(minutes=night_start)
         end = session_day + pd.Timedelta(days=1, minutes=NIGHT_END_MINUTE)
         ranges.append(pd.date_range(start, end, freq="min"))
 
@@ -220,7 +221,7 @@ def build_taifex_grid(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
 
     tw_in = tw[(tw["timestamp"] >= start) & (tw["timestamp"] <= end)]
     observed = pd.DatetimeIndex(tw_in["timestamp"])
-    index = build_taifex_session_index(observed)
+    index = build_taifex_session_index(observed, spec.night_start_minute)
 
     tw_close = pd.Series(tw_in["close"].to_numpy(), index=observed)
     tw_open = pd.Series(tw_in["open"].to_numpy(), index=observed)

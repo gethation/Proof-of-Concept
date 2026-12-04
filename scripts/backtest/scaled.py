@@ -188,6 +188,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         )
     if params.session_flat:
         raise ValueError("scaled.py has no session_flat; it lives in engine.py")
+    if spec.roll_breaks:
+        raise ValueError("scaled.py does not implement roll_breaks; engine.py does")
     if params.book_cost != "regime":
         # Its fills charge the regime's width; a measured book here would gate
         # on one width and charge another.
@@ -221,7 +223,9 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     if (ladder.day_rungs != ladder.night_rungs) and spec.session_model != "taifex_grid":
         raise RuntimeError("day/night rung lists differ but the pair has no TAIFEX clock")
     is_night = (
-        taifex_night_bars(index) if spec.session_model == "taifex_grid" else np.zeros(n, dtype=bool)
+        taifex_night_bars(index, spec.night_start_minute)
+        if spec.session_model == "taifex_grid"
+        else np.zeros(n, dtype=bool)
     )
     is_ovn = ovn_bars(index) if spec.session_model in OVN_MODELS else np.zeros(n, dtype=bool)
     # the same per-bar entry threshold as engine.py: night rule, then phases
