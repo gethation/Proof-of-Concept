@@ -38,6 +38,18 @@ FXIDC = BARS / "fxidc"
 CCF1_1M = TAIFEX / "ccf1_1m.csv"
 QFF1_1M = TAIFEX / "qff1_1m.csv"
 UMC_1M = NYSE / "umc_1m.csv"
+# A US listing on IBKR's OVERNIGHT venue -- a separate book from NYSE RTH, so
+# separate files (scripts/ingest/ibkr_overnight.py).
+IBKR_OVERNIGHT = BARS / "ibkr_overnight"
+
+
+def ibkr_overnight(symbol: str, what: str) -> Path:
+    """A listing's IBKR OVERNIGHT series, what = 'trades' or 'bidask'."""
+    return IBKR_OVERNIGHT / f"{symbol.lower()}_{what}_1m.csv"
+
+
+UMC_OVN_TRADES_1M = ibkr_overnight("UMC", "trades")
+UMC_OVN_BIDASK_1M = ibkr_overnight("UMC", "bidask")
 OKX_TSMUSDTP_1M = OKX / "tsmusdtp_1m.csv"
 BINANCE_TSMUSDTP_1M = BINANCE / "tsmusdtp_1m.csv"
 OKX_TSMUSDTP_FUNDING = FUNDING / "okx_tsmusdtp.csv"
