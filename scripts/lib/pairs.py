@@ -59,6 +59,25 @@ class Regime:
 
 
 @dataclass(frozen=True)
+class PriceTier:
+    """Contract terms in force while the TW leg trades at or above
+    ``price_floor`` and below the next tier's floor.
+
+    TAIFEX single stock futures inherit the underlying's tick schedule, and
+    that schedule steps by PRICE, not by date: 0.05 TWD from 10 to 50, 0.1
+    from 50 to 100, 0.5 from 100 to 500. A book measured in one tier says
+    nothing about the tick in another, so each tier carries its own
+    ``displacement`` at its own ``displacement_ref_price``, rescaled per bar
+    exactly as a Regime's is.
+    """
+
+    price_floor: float
+    tick_size_twd: float
+    displacement: float
+    displacement_ref_price: float
+
+
+@dataclass(frozen=True)
 class PairSpec:
     name: str
 
@@ -83,6 +102,12 @@ class PairSpec:
     # costs
     overseas_fee_model: str  # "ibkr_adr" | "bps"
     displacement_provenance: str
+    # A price-tier schedule for the TW leg's tick and book, ascending by
+    # floor. Empty (the default) means the date regimes decide alone, bit
+    # for bit. When given, the tier holding each bar's own TW close decides
+    # that bar's tick and displacement, and ``regimes`` must be a single
+    # entry: two schedules deciding one bar is a question nobody has asked.
+    price_tiers: tuple[PriceTier, ...] = ()
     taifex_fee_twd: float = 88.0  # per contract per side
     taifex_tax_rate: float = 2e-5  # round(price * multiplier * rate) per contract/side
     overseas_fee_bps: float = 5.0  # used when overseas_fee_model == "bps"
@@ -122,11 +147,62 @@ class PairSpec:
         regime = self.regime_at(ts)
         return regime.tick_size_twd * self.multiplier
 
+    def tier_at(self, price: float) -> PriceTier:
+        """The price tier holding ``price``; the schedule must reach it."""
+        current = None
+        for tier in self.price_tiers:
+            if price >= tier.price_floor:
+                current = tier
+            else:
+                break
+        if current is None:
+            raise RuntimeError(
+                f"{self.name}: price {price} is below the lowest tier floor"
+            )
+        return current
+
+    def tick_size_at(self, ts: pd.Timestamp, price: float) -> float:
+        """The tick in force at ``ts`` for a TW leg trading at ``price``:
+        by tier where the pair has a price schedule, by date otherwise."""
+        if self.price_tiers:
+            return self.tier_at(price).tick_size_twd
+        return self.regime_at(ts).tick_size_twd
+
+
+# ccf_umc's measured book, 0.2317 spread units at 121.50, is 0.2815 TWD per
+# share: the CCF half-tick (0.25) plus what is left, the ADR's half-cent
+# (0.005 USD x ~31.5 TWD / 5 shares). That remainder is the part of the
+# book that does not change when CCF's tick does.
+CCF_ADR_HALF_CENT_TWD = 0.2317 * 121.50 / 100 - 0.25
+
+
+def _ccf_tier(
+    floor: float, tick: float, ref_price: float, displacement: float | None = None
+) -> PriceTier:
+    """A CCF tier whose half-width is the half-tick plus the ADR's half-cent,
+    at ``ref_price``, unless a measured ``displacement`` is given."""
+    if displacement is None:
+        displacement = (tick / 2 + CCF_ADR_HALF_CENT_TWD) / ref_price * 100
+    return PriceTier(floor, tick, displacement, ref_price)
+
 
 PAIRS: dict[str, PairSpec] = {
     # TAIFEX CCF (UMC stock futures, 2,000 shares) vs NYSE:UMC ADR (1 ADR = 5
     # shares). Tradable only inside NYSE RTH, both legs halt together at the
     # weekend, so no weekend rule.
+    #
+    # The tick follows TAIFEX's own schedule, which for single stock futures
+    # steps by PRICE, not by date: CCF printed on a 0.1 TWD grid from January
+    # to 2026-05-13 (price 50-100), on 0.5 from then, and on 0.1 again from
+    # 2026-11-05. Until 2026-11-21 this pair carried the 0.5-tier book for
+    # every bar -- right above 100, about three times too wide below it (study
+    # ccf-low-price, registered there as ccf_umc_tiered; adopted here on the
+    # user's decision). The >= 100 tier IS the measured book, verbatim, so no
+    # bar above 100 moves; every other tier is the same rule at its own tick,
+    # half-tick plus the ADR's half-cent -- derived, not measured, though the
+    # 0.1 tier's book was checked on time & sales in that study (Roll
+    # half-spread 0.13-0.23 ticks, 90-94% of non-zero trade-to-trade changes
+    # one tick, in the RTH window).
     "ccf_umc": PairSpec(
         name="ccf_umc",
         session_model="us_rth",
@@ -140,6 +216,13 @@ PAIRS: dict[str, PairSpec] = {
                 displacement_ref_price=121.50,
             ),
         ),
+        price_tiers=(
+            _ccf_tier(10.0, 0.05, 45.0),
+            _ccf_tier(50.0, 0.1, 60.0),
+            _ccf_tier(100.0, 0.5, 121.50, displacement=0.2317),
+            _ccf_tier(500.0, 1.0, 600.0),
+            _ccf_tier(1000.0, 5.0, 1200.0),
+        ),
         tw_bars=paths.CCF1_1M,
         overseas_bars=paths.UMC_1M,
         fx_mode="splice",
@@ -147,8 +230,10 @@ PAIRS: dict[str, PairSpec] = {
         funding_bars=None,  # an NYSE ADR pays no funding
         overseas_fee_model="ibkr_adr",
         displacement_provenance=(
-            "measured from 2,618 live CCF quote bars at ref price 121.50; "
-            "validated three independent ways against live fills to ~1%"
+            "the >= 100 TWD tier is the measured book (2,618 live CCF quote "
+            "bars at 121.50; validated three independent ways against live "
+            "fills to ~1%); every other tier is that book's rule at its own "
+            "tick -- half-tick plus the ADR's half-cent -- derived, not measured"
         ),
         weekend_force_close=False,
     ),

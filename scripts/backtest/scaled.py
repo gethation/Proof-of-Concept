@@ -58,6 +58,7 @@ from backtest.engine import (  # noqa: E402
     build_masks,
     compute_signals,
     entry_thresholds,
+    fill_book,
     fill_prices,
     leg_costs,
     load_funding,
@@ -252,6 +253,9 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
         notional = contracts * spec.multiplier * tw_price
         qty = notional / (os_price * fx_rate)
+        book_base, book_ref, book_tick = fill_book(
+            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale
+        )
         costs = leg_costs(
             spec,
             tw_price=tw_price,
@@ -259,8 +263,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
             fx=fx_rate,
             contracts=contracts,
             qty=qty,
-            disp_base=float(disp_base[i]),
-            disp_ref=float(disp_ref[i]),
+            disp_base=book_base,
+            disp_ref=book_ref,
             overseas_is_sell=p["os_dir"] < 0,
         )
         realized -= sum(costs.values())
@@ -276,7 +280,7 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
             "fx_entry": fx_rate,
             "entry_notional": notional,
             "entry_costs": costs,
-            "tick_value": float(tick_size[i]) * spec.multiplier,
+            "tick_value": book_tick * spec.multiplier,
             "delta_at_signal": 0.0 if k == 1 else frozen_delta(p, signal_i),
             "trigger": trigger,
         }
@@ -293,6 +297,9 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         entry_cost_total = 0.0
         exit_cost_total = 0.0
         tranche_nets: list[float] = []
+        book_base, book_ref, _ = fill_book(
+            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale
+        )
         for t in p["tranches"]:
             costs = leg_costs(
                 spec,
@@ -301,8 +308,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
                 fx=fx_rate,
                 contracts=t["contracts"],
                 qty=t["qty"],
-                disp_base=float(disp_base[i]),
-                disp_ref=float(disp_ref[i]),
+                disp_base=book_base,
+                disp_ref=book_ref,
                 overseas_is_sell=p["os_dir"] > 0,
             )
             tw_pnl = (tw_price - t["tw_entry"]) * spec.multiplier * t["contracts"] * p["tw_dir"]

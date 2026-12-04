@@ -41,6 +41,12 @@ Other rules carried from the measured system (see docs and lib.pairs):
   entries and force-closes on its final bar.
 * Displacement is guarded on the **resolved per-bar value**, not on any input
   parameter.
+* A pair may carry a price-tier schedule (``PairSpec.price_tiers``), because
+  TAIFEX's stock-futures tick steps by price, not by date. The signal gate at
+  a bar reads the tier holding that bar's own TW close -- what is known when
+  the signal is judged -- and a fill reads the tier holding its own fill
+  price (``fill_book``): a bar that opens at 99.9 and closes at 100.0 fills
+  in the 0.1 tier. Empty by default, which is the date schedule bit for bit.
 * Results are reported in ticks per contract, using the tick in force at the
   trade's ENTRY time.
 * FX is booked one of two ways (``Params.fx_accounting``). The default,
@@ -67,7 +73,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
 from lib.ibkr_fees import ibkr_adr_fee_usd  # noqa: E402
-from lib.pairs import PairSpec, Regime, get_pair  # noqa: E402
+from lib.pairs import PairSpec, PriceTier, Regime, get_pair  # noqa: E402
 from lib.timeutil import TAIPEI_TZ, format_taipei  # noqa: E402
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
@@ -511,9 +517,38 @@ def entry_thresholds(
 
 
 def resolve_regimes(
-    spec: PairSpec, index: pd.DatetimeIndex
+    spec: PairSpec, index: pd.DatetimeIndex, price: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(displacement, displacement_ref_price, tick_size) arrays per bar."""
+    """(displacement, displacement_ref_price, tick_size) arrays per bar.
+
+    By date from ``spec.regimes``, or -- when the pair carries a price-tier
+    schedule -- by the tier holding each bar's own TW close, which is why the
+    per-bar ``price`` is required then. The date path is the previous engine
+    bit for bit and never reads ``price``.
+    """
+    if spec.price_tiers:
+        if price is None:
+            raise ValueError(
+                f"{spec.name} has a price-tier schedule; the per-bar TW price is required"
+            )
+        if len(spec.regimes) != 1:
+            raise RuntimeError(
+                f"{spec.name}: a price-tier schedule and more than one date regime "
+                "cannot both decide a bar"
+            )
+        floors = np.array([t.price_floor for t in spec.price_tiers], dtype=float)
+        if len(floors) > 1 and not (np.diff(floors) > 0).all():
+            raise RuntimeError(f"{spec.name}: price tiers must ascend by floor")
+        price = np.asarray(price, dtype=float)
+        tier_idx = np.searchsorted(floors, price, side="right") - 1
+        if not np.isfinite(price).all() or (tier_idx < 0).any():
+            raise RuntimeError(
+                f"{spec.name}: a bar's TW price is below the lowest tier floor"
+            )
+        disp = np.array([t.displacement for t in spec.price_tiers])[tier_idx]
+        ref = np.array([t.displacement_ref_price for t in spec.price_tiers])[tier_idx]
+        tick = np.array([t.tick_size_twd for t in spec.price_tiers])[tier_idx]
+        return disp, ref, tick
     regime_idx = np.zeros(len(index), dtype=np.int64)
     for k, regime in enumerate(spec.regimes[1:], start=1):
         regime_idx[index >= regime.effective_ts] = k
@@ -660,7 +695,7 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     with np.errstate(invalid="ignore", divide="ignore"):
         z = (spread - mean) / std
 
-    disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    disp_base, disp_ref, tick_size = resolve_regimes(spec, index, tw_close_filled)
     if not np.isfinite(params.displacement_scale) or params.displacement_scale <= 0:
         raise ValueError("displacement_scale must be finite and > 0")
     # Scale the BASE, not the resolved value: disp_base is what the fill sites
@@ -804,6 +839,34 @@ def fill_prices(arrays: dict, i: int) -> tuple[float, str, float, float]:
     )
 
 
+def fill_book(
+    spec: PairSpec,
+    i: int,
+    tw_price: float,
+    disp_base: np.ndarray,
+    disp_ref: np.ndarray,
+    tick_size: np.ndarray,
+    displacement_scale: float,
+) -> tuple[float, float, float]:
+    """(disp_base, disp_ref, tick) the fill at bar ``i`` at ``tw_price`` meets.
+
+    By date the bar decides, and these are its resolved values unchanged. By
+    price the FILL decides. The per-bar arrays hold the tier of the bar's
+    close, which is right for the signal gate and wrong for a fill at the
+    bar's open: it would charge a bar that opens at 99.9 and closes at 100.0
+    the 0.5-tick book and report it in 0.5 ticks, from a price the fill had
+    not seen yet.
+    """
+    if spec.price_tiers:
+        tier = spec.tier_at(tw_price)
+        return (
+            tier.displacement * displacement_scale,
+            tier.displacement_ref_price,
+            tier.tick_size_twd,
+        )
+    return float(disp_base[i]), float(disp_ref[i]), float(tick_size[i])
+
+
 def leg_costs(
     spec: PairSpec,
     *,
@@ -930,6 +993,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         # short the spread = spread too high = overseas leg rich: short
         # overseas, long TW futures. Long spread is the mirror.
         tw_dir, os_dir = (1, -1) if side < 0 else (-1, 1)
+        book_base, book_ref, book_tick = fill_book(
+            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale
+        )
         costs = leg_costs(
             spec,
             tw_price=tw_price,
@@ -937,8 +1003,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             fx=fx_rate,
             contracts=contracts,
             qty=qty,
-            disp_base=float(disp_base[i]),
-            disp_ref=float(disp_ref[i]),
+            disp_base=book_base,
+            disp_ref=book_ref,
             overseas_is_sell=os_dir < 0,
         )
         return {
@@ -961,7 +1027,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             "fx_entry": fx_rate,
             "entry_notional": notional,
             "entry_costs": costs,
-            "tick_value": float(tick_size[i]) * spec.multiplier,
+            "tick_value": book_tick * spec.multiplier,
             "funding_twd": 0.0,
             "funding_settlements": 0,
         }
@@ -981,6 +1047,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             fx_rate = float(arrays["fx_close"][i])
         else:
             tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        book_base, book_ref, _ = fill_book(
+            spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale
+        )
         costs = leg_costs(
             spec,
             tw_price=tw_price,
@@ -988,8 +1057,8 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             fx=fx_rate,
             contracts=pos["contracts"],
             qty=pos["qty"],
-            disp_base=float(disp_base[i]),
-            disp_ref=float(disp_ref[i]),
+            disp_base=book_base,
+            disp_ref=book_ref,
             overseas_is_sell=pos["os_dir"] > 0,  # closing flips the side
         )
         tw_pnl = (
@@ -1344,6 +1413,18 @@ def summarise(
         "displacement_provenance": spec.displacement_provenance,
     }
     summary["params"].update(recorded_extras(params))
+    if spec.price_tiers:
+        # Recorded only where a schedule is in force, so every summary that
+        # predates the capability stays byte for byte.
+        summary["tick_schedule"] = [
+            {
+                "price_floor": tier.price_floor,
+                "tick_size_twd": tier.tick_size_twd,
+                "displacement": tier.displacement,
+                "displacement_ref_price": tier.displacement_ref_price,
+            }
+            for tier in spec.price_tiers
+        ]
     if params.phase_specific:
         if n_trades:
             from_open, to_close = session_phase_minutes(index, session_id)
@@ -1429,7 +1510,8 @@ def audit_trades(
     if trades.empty:
         return
     index = pd.DatetimeIndex(frame["timestamp"])
-    disp_base, disp_ref, tick_size = resolve_regimes(spec, index)
+    tw_close_filled = frame["tw_close_filled"].to_numpy(dtype=float)
+    disp_base, disp_ref, tick_size = resolve_regimes(spec, index, tw_close_filled)
     disp_base = disp_base * displacement_scale
     # Whether funding was charged is read off the run's own settlement counts
     # rather than passed in, so the audit cannot be pointed at the wrong mode
@@ -1490,6 +1572,17 @@ def audit_trades(
         qty = notional / (os_entry * fx_entry)
         tw_dir, os_dir = (1, -1) if trade["side"] == "short" else (-1, 1)
 
+        # The book each fill met, looked up here and not through fill_book:
+        # by date the fill bar's, by price the tier holding the fill's own
+        # price (never the bar's close, which a fill at the open has not seen).
+        def book_at(i: int, tw_price: float) -> tuple[float, float]:
+            if spec.price_tiers:
+                tier = spec.tier_at(tw_price)
+                return tier.displacement * displacement_scale, tier.displacement_ref_price
+            return float(disp_base[i]), float(disp_ref[i])
+
+        entry_base, entry_ref = book_at(entry_i, tw_entry)
+        exit_base, exit_ref = book_at(exit_i, tw_exit)
         entry_costs = leg_costs(
             spec,
             tw_price=tw_entry,
@@ -1497,8 +1590,8 @@ def audit_trades(
             fx=fx_entry,
             contracts=contracts,
             qty=qty,
-            disp_base=float(disp_base[entry_i]),
-            disp_ref=float(disp_ref[entry_i]),
+            disp_base=entry_base,
+            disp_ref=entry_ref,
             overseas_is_sell=os_dir < 0,
         )
         exit_costs = leg_costs(
@@ -1508,8 +1601,8 @@ def audit_trades(
             fx=fx_exit,
             contracts=contracts,
             qty=qty,
-            disp_base=float(disp_base[exit_i]),
-            disp_ref=float(disp_ref[exit_i]),
+            disp_base=exit_base,
+            disp_ref=exit_ref,
             overseas_is_sell=os_dir > 0,
         )
         gross = (
@@ -1553,7 +1646,9 @@ def audit_trades(
                 f"AUDIT: trade {t} net PnL mismatch: recomputed {net:.4f}, "
                 f"recorded {trade['net_pnl']:.4f}"
             )
-        expected_tick_value = spec.tick_value_twd(trade["entry_ts"])
+        # The tick in force at the entry FILL -- by date, or by the tier
+        # holding the fill's own price where the pair has a price schedule.
+        expected_tick_value = spec.tick_size_at(trade["entry_ts"], tw_entry) * spec.multiplier
         if abs(expected_tick_value - trade["tick_value_twd"]) > 1e-9:
             raise RuntimeError(
                 f"AUDIT: trade {t} tick value is not the one in force at entry"
@@ -1828,6 +1923,133 @@ def self_test() -> None:
                 "ticks must use the tick in force at the trade's ENTRY time"
             )
             audit_trades(frame, spec, trades)
+
+    def test_price_tiers_empty_is_default():
+        # A schedule whose only tier repeats the date regime is the date path
+        # bit for bit, in the signals, the trades and the audit.
+        spec = _synthetic_spec()
+        tiered = _synthetic_spec(price_tiers=(PriceTier(0.0, 0.5, 0.0001, 100.0),))
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        s = _base_spread(60)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", 60))
+        base = compute_signals(frame, spec, params)
+        same = compute_signals(frame, tiered, params)
+        for key in ("displacement", "z_short", "z_long", "valid", "tick_size"):
+            assert np.array_equal(base[key], same[key], equal_nan=True), key
+        one = run_backtest(frame, spec, params)["trades"]
+        two = run_backtest(frame, tiered, params)["trades"]
+        pd.testing.assert_frame_equal(one, two)
+        assert len(two) == 1
+        audit_trades(frame, tiered, two)
+
+    def test_price_tiers_follow_the_bar_price():
+        # The tier is the bar's own TW close. A tape that steps from 60 to
+        # 120 TWD half way changes tick and book at the step, and each fill
+        # reads its own bar's tier: the gate, the charge, the tick value the
+        # trade is reported in, and the independent audit.
+        tiers = (PriceTier(0.0, 0.1, 0.10, 60.0), PriceTier(100.0, 0.5, 0.20, 120.0))
+        spec = _synthetic_spec(price_tiers=tiers)
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        n = 120
+        s = _base_spread(n)
+        s[30:36] = 3.0
+        s[36:60] = -3.0  # first episode, below 100
+        s[90:96] = 3.0
+        s[96:] = -3.0  # second episode, above 100
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", n))
+        tw = np.where(np.arange(n) < 60, 60.0, 120.0)
+        fair = tw * (200 + s) / (200 - s)
+        for column in ("tw_close", "tw_close_filled", "tw_open"):
+            frame[column] = tw
+        for column in ("overseas_open", "overseas_close", "fair"):
+            frame[column] = fair
+        frame["spread"] = (fair - tw) / (fair + tw) * 200
+        sig = compute_signals(frame, spec, params)
+        assert (sig["tick_size"][:60] == 0.1).all() and (sig["tick_size"][60:] == 0.5).all()
+        assert np.allclose(sig["displacement"][:60], 0.10 * 60.0 / 60.0)
+        assert np.allclose(sig["displacement"][60:], 0.20 * 120.0 / 120.0)
+        trades = run_backtest(frame, spec, params)["trades"]
+        assert len(trades) == 2, "one trade in each tier"
+        assert trades.iloc[0]["tick_value_twd"] == 0.1 * spec.multiplier
+        assert trades.iloc[1]["tick_value_twd"] == 0.5 * spec.multiplier
+        for k, disp in ((0, 0.10), (1, 0.20)):
+            trade = trades.iloc[k]
+            expected = trade["entry_notional"] * disp / 100
+            assert abs(trade["entry_cost_crossing"] - expected) < 1e-9, (
+                "the crossing charge must be the fill bar's own tier"
+            )
+        audit_trades(frame, spec, trades)
+        # Without the schedule the same tape is scored in the date regime's
+        # 0.5 tick throughout -- the tier, not the tape, set the first trade's
+        # tick value.
+        dated = run_backtest(frame, _synthetic_spec(), params)["trades"]
+        assert dated.iloc[0]["tick_value_twd"] == 0.5 * spec.multiplier
+        # Two schedules deciding one bar is refused.
+        both = _synthetic_spec(
+            price_tiers=tiers,
+            regimes=(
+                Regime("2000-01-01", 0.5, 0.0001, 100.0),
+                Regime("2026-01-05 09:30", 1.0, 0.0001, 100.0),
+            ),
+        )
+        try:
+            compute_signals(frame, both, params)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("a price schedule beside two date regimes must be refused")
+
+    def test_price_tier_is_the_fills_own():
+        # A fill bar that opens at 99.9 and closes at 100.0 straddles the
+        # tier boundary. The fill is at the open, so it is costed and
+        # reported in the 0.1 tier; reading the tier off the bar's close
+        # would charge the 0.5-tick book from a price the fill had not seen.
+        tiers = (PriceTier(0.0, 0.1, 0.10, 60.0), PriceTier(100.0, 0.5, 0.20, 120.0))
+        spec = _synthetic_spec(price_tiers=tiers)
+        params = Params(window=10, entry_z=2.0, exit_z=0.0)
+        n = 60
+        s = _base_spread(n)
+        s[30:36] = 3.0
+        s[36:] = -3.0
+        frame = _synthetic_frame(s, _minutes("2026-01-05 09:00", n))
+        sig0 = compute_signals(frame, _synthetic_spec(), params)
+        fill_i = expected_first_signal(s, _synthetic_spec(), params) + 1
+        assert np.isfinite(sig0["z"][fill_i])
+        tw_close = np.full(n, 99.0)
+        tw_open = np.full(n, 99.0)
+        tw_open[fill_i], tw_close[fill_i] = 99.9, 100.0
+        frame["tw_close"] = frame["tw_close_filled"] = tw_close
+        frame["tw_open"] = tw_open
+        fair_c = tw_close * (200 + s) / (200 - s)
+        frame["overseas_close"] = frame["fair"] = fair_c
+        frame["overseas_open"] = tw_open * (200 + s) / (200 - s)
+        frame["spread"] = (fair_c - tw_close) / (fair_c + tw_close) * 200
+        sig = compute_signals(frame, spec, params)
+        assert sig["tick_size"][fill_i] == 0.5, "the bar's close sits in the upper tier"
+        trades = run_backtest(frame, spec, params)["trades"]
+        assert len(trades) >= 1
+        first = trades.iloc[0]
+        assert first["entry_ts"] == frame["timestamp"].iloc[fill_i]
+        assert first["tw_entry"] == 99.9 and first["tw_entry_basis"] == "open"
+        assert first["tick_value_twd"] == 0.1 * spec.multiplier, (
+            "a fill at 99.9 is reported in the 0.1 tick, whatever the bar closed at"
+        )
+        expected = first["entry_notional"] * (0.10 * 60.0 / 99.9) / 100
+        assert abs(first["entry_cost_crossing"] - expected) < 1e-9, (
+            "the crossing charge must be the tier of the fill's own price"
+        )
+        audit_trades(frame, spec, trades)
+        # The audit is independent: a trade recorded in the close's tier fails it.
+        wrong = trades.copy()
+        wrong.loc[wrong.index[0], "tick_value_twd"] = 0.5 * spec.multiplier
+        try:
+            audit_trades(frame, spec, wrong)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("the audit must refuse a tick value read off the bar's close")
 
     def test_window_hole_invalidates():
         spec = _synthetic_spec()
@@ -2577,6 +2799,9 @@ def self_test() -> None:
     check("weekend halt force-close (taifex grid)", test_weekend_force_close)
     check("weekend rule off: position rides through the halt", test_weekend_rule_off_rides_through)
     check("tick regime resolved at entry", test_tick_regime_at_entry)
+    check("price tiers: a one-tier schedule is the date path bit for bit", test_price_tiers_empty_is_default)
+    check("price tiers follow the bar's own price", test_price_tiers_follow_the_bar_price)
+    check("price tiers: a fill is costed in the tier of its own fill price", test_price_tier_is_the_fills_own)
     check("window spanning a hole takes no entries", test_window_hole_invalidates)
     check("day-only entries: night signal cancels, day fills", test_day_only_entries)
     check("night-only trading: day exit waits for the night session", test_night_only_trading)
