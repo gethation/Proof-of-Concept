@@ -582,12 +582,15 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
     fills_df = pd.DataFrame(fills)
     # a rung filled at or after the bar whose close produced the exit signal
     if not fills_df.empty and not positions_df.empty:
-        exit_sig = positions_df["exit_signal_ts"]
+        # A forced close has no exit signal. Left in, a run of nothing but
+        # forced closes makes this column all-NaT without a time zone, and
+        # comparing it with the fills' stamps is a TypeError.
+        exit_sig = positions_df["exit_signal_ts"].dropna()
         late = fills_df[fills_df["tranche"] > 1].merge(
             exit_sig.rename("exit_signal_ts"), left_on="position", right_index=True
         )
-        counters["rung_fills_after_exit_signal"] = int(
-            (late["fill_ts"] >= late["exit_signal_ts"]).sum()
+        counters["rung_fills_after_exit_signal"] = (
+            int((late["fill_ts"] >= late["exit_signal_ts"]).sum()) if len(late) else 0
         )
     equity_df = pd.DataFrame({"timestamp": index, "equity": equity})
     summary = summarise_scaled(positions_df, fills_df, equity, index, session_id, spec, params, ladder, counters)
@@ -871,6 +874,20 @@ def self_test() -> None:
         assert p["n_tranches"] == 1, "no add where the engine refuses entries"
         assert out["summary"]["cancelled_rungs_delay"] >= 1
 
+    def test_only_forced_exits():
+        # Two tranches, then the data ends and closes the only position of
+        # the run: no exit signal anywhere, and the run still has to finish.
+        spec = _synthetic_spec(session_model="taifex_grid", weekend_force_close=True)
+        stamps = _minutes("2026-01-09 08:45", 100).append([_minutes("2026-01-09 17:25", 100)])
+        s = _base_spread(len(stamps))
+        s[50:60] = 0.3
+        s[60:] = 0.6  # the add fills in the Friday day session
+        out = run_scaled(_synthetic_frame(s, stamps), spec, Params(10, 2.0, 0.0), Ladder((0.5, 0.5), (0.5,), (0.5,)))
+        assert len(out["positions"]) == 1
+        p = out["positions"].iloc[0]
+        assert p["exit_reason"] == "end_of_data" and p["n_tranches"] == 2 and pd.isna(p["exit_signal_ts"])
+        assert out["summary"]["rung_fills_after_exit_signal"] == 0
+
     def test_funding_across_tranches():
         # A rung filled at the settlement bar was not on the book when the
         # settlement happened, so only the earlier tranche pays.
@@ -983,6 +1000,7 @@ def self_test() -> None:
     check("no adverse move, no rung", test_no_rung_without_adverse_move)
     check("day and night positions use their own rung lists", test_session_rung_lists)
     check("no rung in the close-only session before a halt", test_no_rung_in_close_only_session)
+    check("a run whose only exit is a forced close still finishes", test_only_forced_exits)
     check("addon sizing and capital scaling", test_addon_sizing)
     check("time fallback fires the next rung after T minutes", test_time_fallback)
     check("funding charges only the tranches open at each settlement", test_funding_across_tranches)
