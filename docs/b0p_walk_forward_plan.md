@@ -56,6 +56,27 @@ session on 10-23 or 10-26). The half zip `Daily_2026_10_27.zip` (night of
 
 B0p is called better only if H1, H2 and H4 all hold under both rankings.
 
+## Addendum, 2026-10-28: H3 joins the comparison
+
+Written after the B0/B0p results (commit 80ef21b) and before any H3 run, at
+the user's request. **H3** = the `ccf_umc_ovn` frame with no session limit:
+entries and exits in RTH and in the overnight window, the overnight leg
+charged half a CCF tick plus each bar's quoted ADR half-spread. Same data
+(bars as of commit 5cfe1f2), same 120 cells, same selection; B0 and B0p are
+re-run in the same grid and must come out unchanged.
+
+The `umc-overnight` study's priors: H3 at w1560 nearly doubled B0's net
+(916k vs 476k) without moving Sharpe, its window-entered trades thin (median
+1.2-1.7 ticks), and its fills rest on a touch size nobody has measured.
+
+- **H5.** H3's walk-forward earns more net than B0p's, under both rankings.
+- **H6.** H3's walk-forward daily Sharpe is not above B0p's, under both
+  rankings.
+
+Whatever H5 says, H3's numbers assume every overnight fill at the quoted
+spread for ~1,700 ADRs a leg; they are an upper bound until the touch is
+measured.
+
 ## Limits known in advance
 
 - A cell switch at a month boundary inherits the new cell's open position

@@ -1,13 +1,14 @@
-"""B0 vs B0p with each frame's cell chosen month by month, on the past only.
+"""B0, B0p and H3 with each frame's cell chosen month by month, on the past only.
 
-    python scripts/research/b0p_walk_forward.py grid     # 240 backtests
+    python scripts/research/b0p_walk_forward.py grid     # 360 backtests
     python scripts/research/b0p_walk_forward.py select   # walk-forward + references
     python scripts/research/b0p_walk_forward.py viz      # dashboard JSON
 
 ``docs/b0p_walk_forward_plan.md`` holds the design and the hypotheses,
 written before the runs. B0 is ccf_umc on its RTH frame; B0p is the same
 strategy on the ``ccf_umc_ovn`` frame (the overnight quotes enter the rolling
-statistics) with entries and exits held to RTH. Every cell runs once on the
+statistics) with entries and exits held to RTH; H3 (added 2026-10-28, see the
+plan's addendum) is that frame with no session limit. Every cell runs once on the
 full frame and months are read off its daily equity, the way
 ``walk_forward.py`` reads blocks: a position straddling a month boundary is
 marked to market on both sides. Outputs go to
@@ -41,6 +42,7 @@ TEST_MONTHS = ["2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08",
 FRAMES = {
     "B0": ("ccf_umc", {}),
     "B0p": ("ccf_umc_ovn", {"entry_sessions": "rth", "exit_sessions": "rth"}),
+    "H3": ("ccf_umc_ovn", {}),
 }
 REF_CELL = (1560, 1.5, 0.5)  # ccf_umc_best's cell, which both ran in umc_overnight
 METRICS = ("sharpe", "net")
@@ -202,6 +204,13 @@ def select() -> None:
         m: stats[f"B0 WF {m}"]["net"] < stats["B0 fixed w1560"]["net"] for m in METRICS
     }
     verdict["B0p_better"] = all(verdict[m]["H1_sharpe"] and verdict[m]["H2_net"] and verdict[m]["H4"] for m in METRICS)
+    for metric in METRICS:
+        h, p = stats[f"H3 WF {metric}"], stats[f"B0p WF {metric}"]
+        verdict[metric].update({
+            "H5_H3_net_above_B0p": h["net"] > p["net"],
+            "H6_H3_sharpe_not_above_B0p": h["sharpe_daily"] <= p["sharpe_daily"],
+            "H3_months_ahead_of_B0p": int((monthly[f"H3 WF {metric}"] > monthly[f"B0p WF {metric}"]).sum()),
+        })
 
     # the B0 fixed cell before the hole the refresh filled must reproduce umc_overnight's trades
     old = pd.read_csv(paths.run_dir("study_umc_overnight") / "trades_B0.csv")

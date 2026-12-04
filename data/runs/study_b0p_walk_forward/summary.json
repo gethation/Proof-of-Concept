@@ -64,6 +64,36 @@
       "ret": 0.37184527600847395,
       "sharpe_daily": 6.147558931993382,
       "max_dd": -0.011417015752114956
+    },
+    "H3 WF sharpe": {
+      "net": 757181.2880200855,
+      "ret": 0.3785906440100428,
+      "sharpe_daily": 5.461847237018279,
+      "max_dd": -0.02826854503283227
+    },
+    "H3 WF net": {
+      "net": 805666.5148716085,
+      "ret": 0.4028332574358042,
+      "sharpe_daily": 5.575312463520971,
+      "max_dd": -0.035195650300485104
+    },
+    "H3 fixed w1560": {
+      "net": 828197.0432194755,
+      "ret": 0.41409852160973776,
+      "sharpe_daily": 5.939578912703951,
+      "max_dd": -0.012612226618649358
+    },
+    "H3 hindsight sharpe": {
+      "net": 900614.8100030473,
+      "ret": 0.45030740500152366,
+      "sharpe_daily": 7.480243996708185,
+      "max_dd": -0.009012722532344863
+    },
+    "H3 hindsight net": {
+      "net": 1022153.3722385969,
+      "ret": 0.5110766861192985,
+      "sharpe_daily": 6.476122330458126,
+      "max_dd": -0.024279645871308042
     }
   },
   "verdict": {
@@ -71,13 +101,19 @@
       "H1_sharpe": true,
       "H2_net": true,
       "H4_months_ahead": 6,
-      "H4": true
+      "H4": true,
+      "H5_H3_net_above_B0p": true,
+      "H6_H3_sharpe_not_above_B0p": false,
+      "H3_months_ahead_of_B0p": 6
     },
     "net": {
       "H1_sharpe": true,
       "H2_net": true,
       "H4_months_ahead": 7,
-      "H4": true
+      "H4": true,
+      "H5_H3_net_above_B0p": true,
+      "H6_H3_sharpe_not_above_B0p": false,
+      "H3_months_ahead_of_B0p": 5
     },
     "H3_B0_wf_below_fixed": {
       "sharpe": true,
