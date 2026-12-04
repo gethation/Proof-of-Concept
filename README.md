@@ -119,7 +119,10 @@ scripts/
               exit) or us_ovn, the window alone, for a futures leg with no
               night session (no pair here is declared on it), and
               session_flat closes whatever is open at the end of every
-              session; every default is the original engine bit for bit)
+              session, and book_cost="frame" reads the book width from the
+              spread file, bar by bar and side by side (disp_sell /
+              disp_buy), instead of from the registry; every default is the
+              original engine bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; a close rung that adds the
               next tranche in the last minutes of a session while the signal
@@ -187,6 +190,15 @@ series is neither.
   on `ccf_umc`'s scale, and `max_drawdown_rth` reports the drawdown over NYSE
   bars alone -- the overnight quote is sometimes several percent wide and
   marking a position at its mid moves equity by a move that never traded.
+- **A measured book is named by what was measured.** `--book-cost frame`
+  gates and charges each side on the spread file's own `disp_sell` /
+  `disp_buy` -- selling the overseas leg and buying it are two different
+  widths on a real book -- and replaces the whole registry width, tier and
+  overnight quote included. Such a run's `displacement_provenance` describes
+  the frame's columns (medians and a fingerprint of their bytes), never the
+  registry line it did not read, and the fingerprint is in its default tag,
+  so two measurements of one pair cannot land in one directory. No pair's
+  default frame carries the columns; a study builds its own.
 - **Flat means flat where a fill can happen.** `session_flat` closes at the
   close of each session's last bar that can take a fill -- 13:44 in an
   overnight window, the session's own last bar elsewhere -- labelled

@@ -196,6 +196,19 @@ class Params:
     # bit. For a pair whose overseas leg trades through the futures leg's
     # halt every day, this is the version that never carries it unhedged.
     session_flat: bool = False
+    # Where the book width comes from. "regime" (the default, the engine bit
+    # for bit): the pair's regimes, tiers and overnight quote -- one width
+    # for both sides. "frame": the spread file carries the width bar by bar
+    # and side by side, in spread units, as measured on the two books:
+    #   disp_sell  sell the overseas leg, buy the TW leg (a short spread's
+    #              entry, a long spread's exit)
+    #   disp_buy   buy the overseas leg, sell the TW leg
+    # The two channels read the same numbers: z_short = z - disp_sell / std,
+    # z_long = z + disp_buy / std, and every fill is charged the side it
+    # trades, at its own bar. displacement_scale multiplies both. It replaces
+    # the whole width, the overnight quote and the tier's included: what the
+    # frame says is what the fill met.
+    book_cost: str = "regime"
 
     @property
     def fx_accounts(self) -> bool:
@@ -259,6 +272,48 @@ MEAN_KINDS = ("sma", "ewm") + SESSION_MEAN_KINDS
 SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
 FX_ACCOUNTINGS = ("notional", "accounts")
 FX_SWEEPS = ("end", "monthly")
+BOOK_COSTS = ("regime", "frame")
+FRAME_BOOK_COLUMNS = ("disp_sell", "disp_buy")
+
+
+def frame_book_cost(frame: pd.DataFrame, scale: float) -> tuple[np.ndarray, np.ndarray]:
+    """(disp_sell, disp_buy) per bar from the spread file, times ``scale``.
+
+    Guarded like the regime's resolved displacement: a missing, zero or
+    non-finite width would let a bar trade against no book at all.
+    """
+    missing = [c for c in FRAME_BOOK_COLUMNS if c not in frame.columns]
+    if missing:
+        raise RuntimeError(f"book_cost='frame' needs the spread file to carry {missing}")
+    out = []
+    for column in FRAME_BOOK_COLUMNS:
+        values = frame[column].to_numpy(dtype=float) * scale
+        if not np.isfinite(values).all() or (values <= 0).any():
+            raise RuntimeError(f"{column} must be finite and > 0 on every bar")
+        out.append(values)
+    return out[0], out[1]
+
+
+def frame_book_record(frame: pd.DataFrame) -> dict:
+    """What a run on a measured book says about the book it used.
+
+    The registry's provenance line describes a width this run never read, so
+    the summary carries this instead: the two columns' medians and a
+    fingerprint of their bytes. Two measurements of the same pair are then
+    two different records -- and two different default tags.
+    """
+    import hashlib
+
+    sell = np.ascontiguousarray(frame["disp_sell"].to_numpy(dtype=np.float64))
+    buy = np.ascontiguousarray(frame["disp_buy"].to_numpy(dtype=np.float64))
+    digest = hashlib.sha1(sell.tobytes() + buy.tobytes()).hexdigest()[:8]
+    return {
+        "source": "frame",
+        "bars": int(len(frame)),
+        "median_disp_sell": float(np.median(sell)),
+        "median_disp_buy": float(np.median(buy)),
+        "fingerprint": digest,
+    }
 
 
 def resolve_usd_capital(spec: PairSpec, params: Params) -> float | None:
@@ -305,6 +360,8 @@ def recorded_extras(params: Params) -> dict:
         out["ovn_exit_z"] = params.ovn_exit_z
     if params.session_flat:
         out["session_flat"] = True
+    if params.book_cost != "regime":
+        out["book_cost"] = params.book_cost
     if params.phase_specific:
         out["phase"] = {
             "open_minutes": params.open_minutes,
@@ -891,12 +948,23 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     if not np.isfinite(displacement).all() or (displacement <= 0).any():
         raise RuntimeError("Resolved per-bar displacement must be finite and > 0")
 
-    with np.errstate(invalid="ignore", divide="ignore"):
-        gap_z = displacement / std
-        z_short = z - gap_z
-        z_long = z + gap_z
+    # The width each side trades against. On the default path both are the
+    # resolved displacement, so the two gaps below are the one gap they were.
+    if params.book_cost not in BOOK_COSTS:
+        raise ValueError(f"Unknown book_cost {params.book_cost!r}; expected {BOOK_COSTS}")
+    disp_sell = disp_buy = displacement
+    if params.book_cost == "frame":
+        disp_sell, disp_buy = frame_book_cost(frame, params.displacement_scale)
 
-    valid = np.isfinite(z) & np.isfinite(gap_z) & (std > 0) & ~spans_hole
+    with np.errstate(invalid="ignore", divide="ignore"):
+        gap_short = disp_sell / std
+        gap_long = disp_buy / std
+        z_short = z - gap_short
+        z_long = z + gap_long
+
+    valid = (
+        np.isfinite(z) & np.isfinite(gap_short) & np.isfinite(gap_long) & (std > 0) & ~spans_hole
+    )
 
     return {
         "index": index,
@@ -908,6 +976,8 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
         "z_long": z_long,
         "valid": valid,
         "displacement": displacement,
+        "disp_sell": disp_sell,
+        "disp_buy": disp_buy,
         "disp_base": disp_base,
         "disp_ref": disp_ref,
         "tick_size": tick_size,
@@ -1063,10 +1133,16 @@ def leg_costs(
     disp_base: float,
     disp_ref: float,
     overseas_is_sell: bool,
+    displacement: float | None = None,
 ) -> dict:
-    """All costs of one fill (one side), in TWD, itemised."""
+    """All costs of one fill (one side), in TWD, itemised.
+
+    ``displacement`` is the measured width of the side this fill trades
+    (book_cost="frame"); None resolves the regime's, as it always did.
+    """
     notional = contracts * spec.multiplier * tw_price
-    displacement = disp_base * disp_ref / tw_price
+    if displacement is None:
+        displacement = disp_base * disp_ref / tw_price
     return {
         "crossing": notional * displacement / 100,
         "taifex_fee": spec.taifex_fee_twd * contracts,
@@ -1112,6 +1188,14 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
     ovn_quote = sig["ovn_quote"]
+    frame_book = params.book_cost == "frame"
+    disp_sell, disp_buy = sig["disp_sell"], sig["disp_buy"]
+
+    def side_width(i: int, overseas_is_sell: bool) -> float | None:
+        """The measured width of the side a fill at bar i trades; None = regime."""
+        if not frame_book:
+            return None
+        return float(disp_sell[i]) if overseas_is_sell else float(disp_buy[i])
 
     # Session-specific and phase thresholds: the entry threshold is per bar;
     # the exit threshold is resolved once, at open, from the SIGNAL bar's
@@ -1212,6 +1296,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             disp_base=book_base,
             disp_ref=book_ref,
             overseas_is_sell=os_dir < 0,
+            displacement=side_width(i, os_dir < 0),
         )
         return {
             "side": side,
@@ -1267,6 +1352,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             disp_base=book_base,
             disp_ref=book_ref,
             overseas_is_sell=pos["os_dir"] > 0,  # closing flips the side
+            displacement=side_width(i, pos["os_dir"] > 0),
         )
         tw_pnl = (
             (tw_price - pos["tw_entry"])
@@ -1520,6 +1606,14 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         cancelled_size,
         cancelled_exits,
     )
+    if frame_book:
+        record = frame_book_record(frame)
+        summary["book"] = record
+        summary["displacement_provenance"] = (
+            "measured: the spread file's disp_sell / disp_buy, bar by bar and side by "
+            f"side (median {record['median_disp_sell']:.5f} / {record['median_disp_buy']:.5f} "
+            f"spread units, fingerprint {record['fingerprint']}); the registry's width is not read"
+        )
     if accounts:
         fx_end = float(arrays["fx_close"][n - 1])
         revaluation = fxa["twd_out"] - fxa["valued_in"]
@@ -1729,6 +1823,7 @@ def audit_trades(
     trades: pd.DataFrame,
     *,
     displacement_scale: float = 1.0,
+    book_cost: str = "regime",
 ) -> None:
     """Re-derive each trade's fills, costs and PnL from the input frame at the
     trade's own fill timestamps -- independently of the fields the run recorded.
@@ -1743,6 +1838,15 @@ def audit_trades(
     disp_base, disp_ref, tick_size = resolve_displacement(spec, frame)
     disp_base = disp_base * displacement_scale
     audit_quote = overnight_quote(spec, frame)
+    frame_book = book_cost == "frame"
+    if frame_book:
+        audit_sell, audit_buy = frame_book_cost(frame, displacement_scale)
+
+    def audit_width(i: int, overseas_is_sell: bool) -> float | None:
+        if not frame_book:
+            return None
+        return float(audit_sell[i]) if overseas_is_sell else float(audit_buy[i])
+
     # Whether funding was charged is read off the run's own settlement counts
     # rather than passed in, so the audit cannot be pointed at the wrong mode
     # by a caller. The rates themselves are re-read from the funding file --
@@ -1826,6 +1930,7 @@ def audit_trades(
             disp_base=entry_base,
             disp_ref=entry_ref,
             overseas_is_sell=os_dir < 0,
+            displacement=audit_width(entry_i, os_dir < 0),
         )
         exit_costs = leg_costs(
             spec,
@@ -1837,6 +1942,7 @@ def audit_trades(
             disp_base=exit_base,
             disp_ref=exit_ref,
             overseas_is_sell=os_dir > 0,
+            displacement=audit_width(exit_i, os_dir > 0),
         )
         gross = (
             (tw_exit - tw_entry) * spec.multiplier * contracts * tw_dir
@@ -2626,6 +2732,124 @@ def self_test() -> None:
             frame, spec, Params(10, 2.0, 0.0, displacement_scale=1e6)
         )["trades"]
         assert wide.empty, "a book this wide must gate every entry"
+    def _book_tape(kind: str = "short") -> pd.DataFrame:
+        s = _base_spread(60)
+        if kind == "short":
+            s[30:36], s[36:] = 3.0, -3.0
+        else:
+            s[30:36], s[36:] = -3.0, 3.0
+        return _synthetic_frame(s, _minutes("2026-01-05 22:30", 60))
+
+    def test_book_frame_regime_values_identical():
+        # The measured-book path fed the regime's own per-bar width must be the
+        # default path bit for bit: same gate, same charge, same trades.
+        spec = _synthetic_spec()
+        frame = _book_tape()
+        regime = compute_signals(frame, spec, Params(10, 2.0, 0.0))
+        fed = frame.copy()
+        fed["disp_sell"] = regime["displacement"]
+        fed["disp_buy"] = regime["displacement"]
+        measured = compute_signals(fed, spec, Params(10, 2.0, 0.0, book_cost="frame"))
+        for key in ("z_short", "z_long", "valid"):
+            assert np.array_equal(regime[key], measured[key], equal_nan=key != "valid"), key
+        one = run_backtest(frame, spec, Params(10, 2.0, 0.0))
+        two = run_backtest(fed, spec, Params(10, 2.0, 0.0, book_cost="frame"))
+        assert not one["trades"].empty, "this tape must trade"
+        assert one["trades"].equals(two["trades"]), "the regime's width read from the frame is the default path"
+        assert (one["equity"]["equity"].to_numpy() == two["equity"]["equity"].to_numpy()).all()
+        audit_trades(fed, spec, two["trades"], book_cost="frame")
+        # and the default run says nothing about a book it did not measure
+        assert "book" not in one["summary"] and "book_cost" not in one["summary"]["params"]
+        assert one["summary"]["displacement_provenance"] == spec.displacement_provenance
+
+    def test_book_frame_sides_gate_and_charge():
+        # Each side trades against its own width: a short spread opens by
+        # SELLING the overseas leg (disp_sell) and closes by buying it back
+        # (disp_buy); the long spread is the mirror. The gate and the charge
+        # must both follow the side, at the fill's own bar.
+        spec = _synthetic_spec()
+        frame = _book_tape("short")
+        sell, buy = 0.003, 0.011
+        fed = frame.assign(disp_sell=sell, disp_buy=buy)
+        t = run_backtest(fed, spec, Params(10, 2.0, 0.0, book_cost="frame"))["trades"]
+        assert len(t) == 1 and t.iloc[0]["side"] == "short", "this tape opens one short"
+        row = t.iloc[0]
+        assert abs(row["entry_cost_crossing"] - row["entry_notional"] * sell / 100) < 1e-9
+        exit_notional = row["contracts"] * spec.multiplier * row["tw_exit"]
+        assert abs(row["exit_cost_crossing"] - exit_notional * buy / 100) < 1e-9
+        audit_trades(fed, spec, t, book_cost="frame")
+        # the audit re-reads the widths from the frame: against a frame whose
+        # sell side is wider than the one the run was charged, it must object
+        try:
+            audit_trades(fed.assign(disp_sell=2 * sell), spec, t, book_cost="frame")
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("the audit must re-read the side widths from the frame")
+        # A wide SELL side blocks the short (the tape's later low may still open
+        # a long, which buys); a wide BUY side does not block it.
+        blocked = run_backtest(fed.assign(disp_sell=1e3), spec, Params(10, 2.0, 0.0, book_cost="frame"))["trades"]
+        assert not (blocked["side"] == "short").any(), "a wide sell side must gate every short entry"
+        opened = run_backtest(fed.assign(disp_buy=1e3), spec, Params(10, 2.0, 0.0, book_cost="frame"))["trades"]
+        assert len(opened) == 1 and opened.iloc[0]["side"] == "short", "the buy side must not gate a short entry"
+        # And the mirror: the long spread opens on the BUY side.
+        long_tape = _book_tape("long")
+        no_long = run_backtest(long_tape.assign(disp_sell=sell, disp_buy=1e3), spec, Params(10, 2.0, 0.0, book_cost="frame"))["trades"]
+        assert not (no_long["side"] == "long").any(), "a wide buy side must gate every long entry"
+        lt = run_backtest(long_tape.assign(disp_sell=sell, disp_buy=buy), spec, Params(10, 2.0, 0.0, book_cost="frame"))["trades"]
+        assert len(lt) == 1 and lt.iloc[0]["side"] == "long"
+        assert abs(lt.iloc[0]["entry_cost_crossing"] - lt.iloc[0]["entry_notional"] * buy / 100) < 1e-9
+
+    def test_book_frame_refuses_missing_or_empty():
+        spec = _synthetic_spec()
+        frame = _book_tape()
+        for bad in (frame, frame.assign(disp_sell=0.01), frame.assign(disp_sell=0.01, disp_buy=0.0),
+                    frame.assign(disp_sell=np.nan, disp_buy=0.01)):
+            try:
+                compute_signals(bad, spec, Params(10, 2.0, 0.0, book_cost="frame"))
+            except RuntimeError:
+                continue
+            raise AssertionError("a missing, zero or NaN width must be refused")
+        try:
+            compute_signals(frame, spec, Params(10, 2.0, 0.0, book_cost="guess"))
+        except ValueError:
+            return
+        raise AssertionError("an unknown book_cost must be refused")
+
+    def test_book_frame_names_the_book_it_used():
+        # The registry's provenance describes a width a measured run never
+        # read; the summary must describe the frame's instead, and two
+        # measurements must be two records.
+        spec = _synthetic_spec()
+        frame = _book_tape()
+        a = run_backtest(frame.assign(disp_sell=0.003, disp_buy=0.011), spec, Params(10, 2.0, 0.0, book_cost="frame"))["summary"]
+        b = run_backtest(frame.assign(disp_sell=0.004, disp_buy=0.011), spec, Params(10, 2.0, 0.0, book_cost="frame"))["summary"]
+        assert a["params"]["book_cost"] == "frame"
+        assert a["displacement_provenance"] != spec.displacement_provenance
+        assert a["book"]["median_disp_sell"] == 0.003 and a["book"]["median_disp_buy"] == 0.011
+        assert a["book"]["fingerprint"] != b["book"]["fingerprint"]
+
+    def test_book_frame_replaces_the_overnight_book():
+        # On an overnight bar of a tiered pair the default width is half the
+        # fill's tick plus the quote. A measured frame replaces all of it for
+        # the charge; the tick a trade is counted in is still the fill's own.
+        tiers = (PriceTier(0.0, 0.1, 0.10, 60.0), PriceTier(100.0, 0.5, 0.20, 120.0))
+        spec = _synthetic_spec(session_model="us_ovn", price_tiers=tiers)
+        stamps = _minutes("2026-01-06 09:00", 60)
+        s = _base_spread(60)
+        s[30:36], s[36:] = 3.0, -3.0
+        frame = _synthetic_frame(s, stamps)
+        frame["overseas_half_spread"] = 0.02
+        fed = frame.assign(disp_sell=0.004, disp_buy=0.006)
+        t = run_backtest(fed, spec, Params(10, 2.0, 0.0, book_cost="frame"))["trades"]
+        assert len(t) >= 1
+        row = t.iloc[0]
+        assert abs(row["entry_cost_crossing"] - row["entry_notional"] * 0.004 / 100) < 1e-9
+        assert abs(row["tick_value_twd"] - 0.5 * 1000) < 1e-9
+        audit_trades(fed, spec, t, book_cost="frame")
+        default = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"]
+        assert abs(default.iloc[0]["entry_cost_crossing"] - 10 * 1000 * (0.25 + 0.02)) < 1e-6
+
     def _funding_case(rates_at: dict[int, float], *, side_up: bool, extra_stamps=None):
         """One trade on a 60-bar tape, with funding at the given bar offsets.
 
@@ -3453,6 +3677,11 @@ def self_test() -> None:
     check("estimator footprint spanning a hole takes no entries", test_estimator_footprint_spans_hole)
     check("displacement scale 1.0 is the default path", test_displacement_scale_default_identical)
     check("displacement scale moves gate and charge together", test_displacement_scale_prices_and_gates)
+    check("measured book fed the regime's width is the default path", test_book_frame_regime_values_identical)
+    check("measured book: each side gates and is charged its own width", test_book_frame_sides_gate_and_charge)
+    check("measured book: missing, zero, NaN or unknown is refused", test_book_frame_refuses_missing_or_empty)
+    check("measured book: the summary names the book it used", test_book_frame_names_the_book_it_used)
+    check("measured book replaces the overnight book, not the fill's tick", test_book_frame_replaces_the_overnight_book)
     check("funding off is bit-identical to declaring none", test_funding_off_is_identical)
     check("funding sign: long perp pays, short perp receives", test_funding_sign_long_pays_short_receives)
     check("funding counts only settlements inside the hold", test_funding_boundaries)
@@ -3631,6 +3860,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=0.0,
         help="Cost of each conversion, bps of its TWD amount (accounts mode; default 0).",
     )
+    parser.add_argument(
+        "--book-cost",
+        choices=list(BOOK_COSTS),
+        default="regime",
+        help="'regime' (default): the pair's one width for both sides. 'frame': the "
+        "spread file's measured disp_sell / disp_buy columns, bar by bar.",
+    )
     parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
 
@@ -3677,12 +3913,17 @@ def main(argv: list[str]) -> int:
         fx_cost_bps=args.fx_cost_bps,
         ovn_exit_z=args.ovn_exit_z,
         session_flat=args.session_flat,
+        book_cost=args.book_cost,
     )
     spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
     frame = load_spread_frame(spread_path, spec)
     result = run_backtest(frame, spec, params)
     audit_trades(
-        frame, spec, result["trades"], displacement_scale=params.displacement_scale
+        frame,
+        spec,
+        result["trades"],
+        displacement_scale=params.displacement_scale,
+        book_cost=params.book_cost,
     )
     print("independent trade audit passed")
     if params.fx_accounts:
@@ -3712,6 +3953,9 @@ def main(argv: list[str]) -> int:
             else ""
         )
         + params.fx_label()
+        # a measured book is named by its fingerprint: two measurements of
+        # one pair must not write to the same directory
+        + (f"_book{summary['book']['fingerprint']}" if "book" in summary else "")
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)

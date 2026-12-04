@@ -188,6 +188,12 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         )
     if params.session_flat:
         raise ValueError("scaled.py has no session_flat; it lives in engine.py")
+    if params.book_cost != "regime":
+        # Its fills charge the regime's width; a measured book here would gate
+        # on one width and charge another.
+        raise ValueError(
+            "scaled.py charges the regime's book width; book_cost='frame' lives in engine.py"
+        )
     if params.ovn_exit_z is not None:
         # Refused, not ignored: a run that records a threshold it never
         # applied reports numbers for a rule nobody ran.
@@ -778,6 +784,12 @@ def self_test() -> None:
             pass
         else:
             raise AssertionError("ovn_exit_z must be refused, not silently ignored")
+        for refused in (replace(params, session_flat=True), replace(params, book_cost="frame")):
+            try:
+                run_scaled(frame, spec, refused, Ladder())
+            except ValueError:
+                continue
+            raise AssertionError("session_flat and a measured book must be refused, not ignored")
 
     def test_allocation():
         assert largest_remainder(5, np.array([1 / 3, 1 / 3, 1 / 3])) == [2, 2, 1]
