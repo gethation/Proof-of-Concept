@@ -309,8 +309,8 @@ series is neither.
   at position close.
 - **Costs**: crossing, TAIFEX fee 88 TWD/contract/side, TAIFEX tax
   `round(price × mult × 2e-5)`, IBKR per-share schedule (ccf_umc) or 5 bps
-  (qff_tsm). Crossing must dominate (observed here, bars to 2026-11-27: ~68%
-  ccf_umc, ~57% qff_tsm); if it does not, suspect the displacement is not
+  (qff_tsm). Crossing must dominate (observed here, bars to 2026-12-08: ~68%
+  ccf_umc, ~56% qff_tsm); if it does not, suspect the displacement is not
   reaching the fills.
 - **FX is booked on the notional by default, and that makes every trade
   FX-neutral.** The overseas leg is marked as price × FX on its whole entry
