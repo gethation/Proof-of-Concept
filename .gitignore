@@ -25,3 +25,6 @@ __pycache__/
 # tracked (scripts/report/live_parity.py).
 reports/live_parity_*.md
 data/runs/live_parity_*/
+
+# tests/parity.py: the pinned engine and its digests, rebuilt on demand
+tests/.cache/
