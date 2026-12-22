@@ -63,7 +63,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -514,11 +515,27 @@ def asi8_ns(index: pd.DatetimeIndex) -> np.ndarray:
     return index.as_unit("ns").asi8
 
 
+TAIPEI_OFFSET_MINUTES = 8 * 60  # the year round: Taiwan has kept no summer time since 1979
+
+
+def minute_of_day(index: pd.DatetimeIndex) -> np.ndarray:
+    """Minutes past local midnight, per bar.
+
+    Every session rule asks this of every bar, and on a Taipei index the
+    fixed offset answers it with integer arithmetic, some twenty times faster
+    than index.hour, which consults the timezone's rules a bar at a time.
+    """
+    if str(index.tz) == TAIPEI_TZ and (len(index) == 0 or index[0].year >= 1980):
+        a_minute = 60 * {"s": 1, "ms": 10**3, "us": 10**6, "ns": 10**9}[index.unit]
+        return (index.asi8 // a_minute + TAIPEI_OFFSET_MINUTES) % 1440
+    return np.asarray(index.hour) * 60 + np.asarray(index.minute)
+
+
 def taifex_session_keys(
     index: pd.DatetimeIndex, night_start: int = NIGHT_START_MINUTE
 ) -> np.ndarray:
     """Session key per bar: the session's start date + day/night half."""
-    minute = index.hour * 60 + index.minute
+    minute = minute_of_day(index)
     day = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
     night_late = minute >= night_start
     night_early = minute <= NIGHT_END_MINUTE
@@ -540,7 +557,7 @@ def taifex_night_bars(
 ) -> np.ndarray:
     """True on TAIFEX night-session bars (night_start through 05:00 Taipei;
     17:25 for stock futures, the pair's own ``night_start_minute`` otherwise)."""
-    minute = np.asarray(index.hour) * 60 + np.asarray(index.minute)
+    minute = minute_of_day(index)
     return (minute >= night_start) | (minute <= NIGHT_END_MINUTE)
 
 
@@ -597,7 +614,7 @@ def ovn_bars(index: pd.DatetimeIndex) -> np.ndarray:
     NYSE RTH is 21:30-05:00 Taipei at its widest, so it never touches
     08:45-13:45 and the clock alone tells the two windows apart.
     """
-    minute = np.asarray(index.hour) * 60 + np.asarray(index.minute)
+    minute = minute_of_day(index)
     return (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
 
 
@@ -682,9 +699,7 @@ def build_masks(
         # day session stops trading at 13:45:00. Nothing fills on that row: a
         # 13:44 signal would otherwise "fill" there at a forward-filled
         # futures price after the close.
-        after_close = ovn & (
-            (np.asarray(index.hour) * 60 + np.asarray(index.minute)) >= DAY_END_MINUTE
-        )
+        after_close = ovn & (minute_of_day(index) >= DAY_END_MINUTE)
         entry_allowed &= ~after_close
         close_allowed &= ~after_close
     if spec.session_model == "us_ovn":
@@ -712,7 +727,7 @@ def build_masks(
                 "session policies refer to the TAIFEX clock, which has no "
                 f"overlap with the {spec.session_model} trading window"
             )
-        minute = index.hour * 60 + index.minute
+        minute = minute_of_day(index)
         day_bar = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
         night_bar = (minute >= spec.night_start_minute) | (minute <= NIGHT_END_MINUTE)
         if spec.entry_sessions == "day":
@@ -1030,10 +1045,132 @@ def signal_stats(
     return mean, np.sqrt(var), first_used
 
 
-def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
-    index = pd.DatetimeIndex(frame["timestamp"])
-    spread = frame["spread"].to_numpy(dtype=float)
-    tw_close_filled = frame["tw_close_filled"].to_numpy(dtype=float)
+# Params fields compute_signals does not read. Prepared.signals is keyed on every
+# other field, so a new knob is part of the key until it is listed here:
+# forgetting to list one costs time, never a stale signal.
+NOT_IN_SIGNALS = frozenset(
+    {
+        "entry_z", "exit_z", "night_entry_z", "night_exit_z", "ovn_exit_z",
+        "open_minutes", "open_entry_z", "close_minutes", "close_entry_z",
+        "session_flat", "funding",
+        "fx_accounting", "usd_capital_twd", "fx_sweep", "fx_cost_bps",
+    }
+)
+SIGNAL_FIELDS = tuple(f.name for f in fields(Params) if f.name not in NOT_IN_SIGNALS)
+
+
+class Prepared:
+    """What a run needs that depends on the frame and the pair alone.
+
+    One run builds its own and never shows it. A sweep builds one and hands
+    it to every run, so the session masks, the clock and the book are read
+    once, and the rolling statistics once per estimator setting:
+
+        prepared = Prepared(frame, spec)
+        for params in cells:
+            run_backtest(frame, spec, params, prepared)
+
+    Each part is computed when first asked for. The frame must not change
+    under it. What it hands out is shared, so the arrays are read-only: a
+    run that writes into one fails there and then.
+    """
+
+    SIGNALS_KEPT = 4  # a sweep walks one estimator setting at a time
+
+    def __init__(self, frame: pd.DataFrame, spec: PairSpec) -> None:
+        self.frame = frame
+        self.spec = spec
+        self._signals: dict[tuple, dict] = {}
+
+    @staticmethod
+    def _shared(arrays):
+        for array in arrays:
+            if isinstance(array, np.ndarray):
+                array.flags.writeable = False
+        return arrays
+
+    def column(self, name: str) -> np.ndarray:
+        return self.frame[name].to_numpy(dtype=float)
+
+    @cached_property
+    def index(self) -> pd.DatetimeIndex:
+        return pd.DatetimeIndex(self.frame["timestamp"])
+
+    @cached_property
+    def ts_ns(self) -> np.ndarray:
+        return asi8_ns(self.index)
+
+    @cached_property
+    def arrays(self) -> dict[str, np.ndarray]:
+        names = ("tw_open", "tw_close_filled", "overseas_open", "overseas_close", "fx_open", "fx_close")
+        return {name: self.column(name) for name in names}
+
+    @cached_property
+    def masks(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        return self._shared(build_masks(self.spec, self.index))
+
+    @cached_property
+    def roll(self) -> tuple[np.ndarray, np.ndarray]:
+        native = ~self.frame["tw_was_filled"].to_numpy(dtype=bool)
+        return self._shared(roll_bars(self.spec, self.index, native))
+
+    @cached_property
+    def is_night(self) -> np.ndarray:
+        if self.spec.session_model != "taifex_grid":
+            return np.zeros(len(self.frame), dtype=bool)
+        return taifex_night_bars(self.index, self.spec.night_start_minute)
+
+    @cached_property
+    def is_ovn(self) -> np.ndarray:
+        if self.spec.session_model not in OVN_MODELS:
+            return np.zeros(len(self.frame), dtype=bool)
+        return ovn_bars(self.index)
+
+    @cached_property
+    def month_end(self) -> np.ndarray:
+        month = np.asarray(self.index.year) * 12 + np.asarray(self.index.month)
+        last = np.zeros(len(month), dtype=bool)
+        last[:-1] = month[1:] != month[:-1]
+        return last
+
+    @cached_property
+    def book(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return resolve_displacement(self.spec, self.frame)
+
+    @cached_property
+    def ovn_quote(self) -> np.ndarray | None:
+        return overnight_quote(self.spec, self.frame)
+
+    @cached_property
+    def holes_before(self) -> np.ndarray:
+        """Per bar, the number of data holes up to it: gaps wider than the
+        widest legitimate weekend."""
+        hole = np.zeros(len(self.frame), dtype=bool)
+        hole[1:] = np.diff(self.ts_ns) > int(self.spec.max_window_gap_days * 24 * 3600 * 1e9)
+        return np.cumsum(hole)
+
+    @cached_property
+    def funding(self) -> dict:
+        return load_funding(self.spec, self.index)
+
+    def signals(self, params: Params) -> dict:
+        key = tuple(getattr(params, name) for name in SIGNAL_FIELDS)
+        if key not in self._signals:
+            if len(self._signals) >= self.SIGNALS_KEPT:
+                self._signals.pop(next(iter(self._signals)))
+            signals = compute_signals(self.frame, self.spec, params, self)
+            self._shared(signals.values())
+            self._signals[key] = signals
+        return self._signals[key]
+
+
+def compute_signals(
+    frame: pd.DataFrame, spec: PairSpec, params: Params, prepared: Prepared | None = None
+) -> dict:
+    prepared = Prepared(frame, spec) if prepared is None else prepared
+    index = prepared.index
+    spread = prepared.column("spread")
+    tw_close_filled = prepared.arrays["tw_close_filled"]
     n = len(frame)
     if params.window < 2:
         raise ValueError("window must be at least 2 bars")
@@ -1059,22 +1196,17 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
     # wider than the widest legitimate weekend averages across a market that
     # did not exist, so it is invalid for entries. The reach is the window
     # itself on the default path and the estimators' combined reach otherwise.
-    ts_ns = asi8_ns(index)
-    hole = np.zeros(n, dtype=bool)
-    max_gap_ns = int(spec.max_window_gap_days * 24 * 3600 * 1e9)
-    hole[1:] = np.diff(ts_ns) > max_gap_ns
-    hole_cum = np.cumsum(hole)
+    # The statistics at bar i cover rows [first_used[i], i]; the holes inside
+    # are the ones counted at i and not yet at first_used.
     spans_hole = np.zeros(n, dtype=bool)
-    # the statistics at bar i cover rows [first_used[i], i]; the gaps inside
-    # are hole[first_used+1 .. i], i.e. hole_cum[i] - hole_cum[first_used]
-    spans_hole[defined] = (hole_cum[defined] - hole_cum[first_used[defined]]) > 0
-    if not params.hole_guard:
-        spans_hole[:] = False  # the live system's window counts bars, not time
+    if params.hole_guard:  # the live system's window counts bars, not time
+        holes = prepared.holes_before
+        spans_hole[defined] = (holes[defined] - holes[first_used[defined]]) > 0
 
     with np.errstate(invalid="ignore", divide="ignore"):
         z = (spread - mean) / std
 
-    disp_base, disp_ref, tick_size = resolve_displacement(spec, frame)
+    disp_base, disp_ref, tick_size = prepared.book
     if not np.isfinite(params.displacement_scale) or params.displacement_scale <= 0:
         raise ValueError("displacement_scale must be finite and > 0")
     # Scale the BASE, not the resolved value: disp_base is what the fill sites
@@ -1124,7 +1256,7 @@ def compute_signals(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict
         "disp_base": disp_base,
         "disp_ref": disp_ref,
         "tick_size": tick_size,
-        "ovn_quote": overnight_quote(spec, frame),
+        "ovn_quote": prepared.ovn_quote,
     }
 
 
@@ -1301,13 +1433,45 @@ def leg_costs(
 # --------------------------------------------------------------------------
 
 
-def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
-    sig = compute_signals(frame, spec, params)
-    index = sig["index"]
+NO_BAR = -1  # an exit no signal asked for
+
+
+def trades_table(trades: list[dict], index: pd.DatetimeIndex) -> pd.DataFrame:
+    """The trade records as a frame, their bar numbers turned into timestamps."""
+    table = pd.DataFrame(trades)
+    if trades:
+        for name in ("entry_signal_ts", "entry_ts", "exit_signal_ts", "exit_ts"):
+            bars = table[name].to_numpy()
+            if (bars == NO_BAR).all():
+                table[name] = pd.Series([pd.NaT] * len(bars))  # pandas' own dtype for no timestamps at all
+            else:
+                table[name] = index.take(bars, allow_fill=True, fill_value=pd.NaT)
+    return table
+
+
+def run_backtest(
+    frame: pd.DataFrame,
+    spec: PairSpec,
+    params: Params,
+    prepared: Prepared | None = None,
+    *,
+    every_bar: bool = False,
+) -> dict:
+    """One run: ``trades``, ``equity`` per bar, and ``summary``.
+
+    ``prepared`` is a Prepared for this same frame and spec, shared between
+    the runs of a sweep. ``every_bar`` steps through each bar instead of only
+    the ones that can matter (see "the bars that can matter" below): the same
+    answer, slowly, which is how the tests hold the skipping to account.
+    """
+    if prepared is None:
+        prepared = Prepared(frame, spec)
+    elif prepared.frame is not frame or prepared.spec != spec:
+        raise ValueError("prepared belongs to another frame or another pair spec")
+    sig = prepared.signals(params)
+    index = prepared.index
     n = len(frame)
-    session_id, entry_allowed, close_allowed, force_close, force_is_halt = build_masks(
-        spec, index
-    )
+    session_id, entry_allowed, close_allowed, force_close, force_is_halt = prepared.masks
     # Flat by every session's end. Off by default, which leaves the masks
     # exactly as build_masks made them. The closing bar takes no entry: one
     # filled at its open would be closed at its close, a one-minute round
@@ -1321,19 +1485,12 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     # from there to the break (a pending entry is cancelled on a blocked bar
     # and no signal is taken on one, below). No roll_breaks leaves every
     # mask as it was.
-    roll_close, roll_block = roll_bars(spec, index, ~frame["tw_was_filled"].to_numpy(dtype=bool))
+    roll_close, roll_block = prepared.roll
     if spec.roll_breaks:
         force_close = force_close | roll_close
 
-    arrays = {
-        "tw_open": frame["tw_open"].to_numpy(dtype=float),
-        "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
-        "overseas_open": frame["overseas_open"].to_numpy(dtype=float),
-        "overseas_close": frame["overseas_close"].to_numpy(dtype=float),
-        "fx_open": frame["fx_open"].to_numpy(dtype=float),
-        "fx_close": frame["fx_close"].to_numpy(dtype=float),
-    }
-    ts_ns = asi8_ns(index)
+    arrays = prepared.arrays
+    ts_ns = prepared.ts_ns
     max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
     if spec.roll_breaks:
@@ -1353,14 +1510,7 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     # the exit threshold is resolved once, at open, from the SIGNAL bar's
     # session. The night mask is always real on the TAIFEX clock (it labels
     # every trade's entry_session); only the thresholds depend on the params.
-    is_night = (
-        taifex_night_bars(index, spec.night_start_minute)
-        if spec.session_model == "taifex_grid"
-        else np.zeros(n, dtype=bool)
-    )
-    is_ovn = (
-        ovn_bars(index) if spec.session_model in OVN_MODELS else np.zeros(n, dtype=bool)
-    )
+    is_night, is_ovn = prepared.is_night, prepared.is_ovn
     entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
     if params.ovn_exit_z is not None and spec.session_model not in OVN_MODELS:
         raise RuntimeError("ovn_exit_z refers to an overnight window")
@@ -1376,9 +1526,9 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             f"--funding was asked for but {spec.name} declares no funding series. "
             "Its overseas leg is not a perpetual, or the registry is incomplete."
         )
-    funding = load_funding(spec, index) if params.funding else None
+    funding = prepared.funding if params.funding else None
 
-    trades: list[dict] = []
+    trades: list[dict] = []  # bars by number until trades_table
     equity = np.empty(n, dtype=float)
     realized = 0.0
     position: dict | None = None
@@ -1399,9 +1549,6 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
     accounts = usd_capital_twd is not None
     fxa: dict = {}
     if accounts:
-        month = np.asarray(index.year) * 12 + np.asarray(index.month)
-        month_end = np.zeros(n, dtype=bool)
-        month_end[:-1] = month[1:] != month[:-1]
         fx_start = float(arrays["fx_open"][0])
         principal_usd = usd_capital_twd / fx_start
         fxa = {
@@ -1537,12 +1684,10 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
         trades.append(
             {
                 "side": "short" if pos["side"] < 0 else "long",
-                "entry_signal_ts": index[pos["signal_i"]],
-                "entry_ts": index[pos["entry_i"]],
-                "exit_signal_ts": (
-                    index[exit_signal_i] if exit_signal_i is not None else pd.NaT
-                ),
-                "exit_ts": index[i],
+                "entry_signal_ts": pos["signal_i"],
+                "entry_ts": pos["entry_i"],
+                "exit_signal_ts": NO_BAR if exit_signal_i is None else exit_signal_i,
+                "exit_ts": i,
                 "exit_reason": reason,
                 "entry_session": (
                     ("night" if pos["entry_night"] else "day")
@@ -1595,7 +1740,105 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
                 pos["os_dir"] * pos["qty"] * pos["os_entry"] * (fx_rate - pos["fx_entry"])
             )
 
-    for i in range(n):
+    # ---- the bars that can matter ----
+    # The loop below is a small state machine -- flat, entry pending, holding,
+    # exit pending -- and each state waits for certain bars. On every other
+    # bar nothing changes but the marks, so the loop steps from one that can
+    # matter to the next and fills the equity between them in one go. A run
+    # visits a few hundred bars of a hundred thousand.
+    #
+    # The lists say where a step MIGHT act; the loop's own conditions still
+    # decide. A bar too many costs a little time, a bar too few is a wrong
+    # answer: a rule added to the loop needs its bars in here.
+    # tests/test_events.py compares this with every_bar=True.
+    flat_mask = np.zeros(n, dtype=bool)  # act on a flat book
+    held_mask = force_close.copy()  # act on a position
+    if funding is not None:
+        held_mask |= funding["count"] > 0
+    if accounts:
+        flat_mask[n - 1] = True  # the last bar's conversion
+        if params.fx_sweep == "monthly":
+            flat_mask |= prepared.month_end
+            held_mask |= prepared.month_end
+    flat_bars, held_bars = np.flatnonzero(flat_mask), np.flatnonzero(held_mask)
+    entry_signal_bars = np.flatnonzero(valid & ((z_short > entry_thr) | (z_long < -entry_thr)))
+    entry_fill_bars = np.flatnonzero(entry_allowed | roll_block)
+    exit_fill_bars = np.flatnonzero(close_allowed)
+    exit_signal_bars: dict[tuple[int, float], np.ndarray] = {}
+
+    def exit_signals(side: int, exit_z: float) -> np.ndarray:
+        """The bars whose close would signal this position's exit."""
+        if (side, exit_z) not in exit_signal_bars:
+            thr = exit_z if params.ovn_exit_z is None else np.where(is_ovn, float(params.ovn_exit_z), exit_z)
+            crossed = z_long < -thr if side < 0 else z_short > thr
+            exit_signal_bars[side, exit_z] = np.flatnonzero(crossed & close_allowed & ~force_close)
+        return exit_signal_bars[side, exit_z]
+
+    def after(bars: np.ndarray, i: int) -> int:
+        k = bars.searchsorted(i, side="right")
+        return int(bars[k]) if k < len(bars) else n
+
+    def expiry(signal_i: int) -> int:
+        """The first bar past the delay budget of an order signalled at signal_i."""
+        return int(ts_ns.searchsorted(ts_ns[signal_i] + max_delay_ns, side="right"))
+
+    def next_event(i: int) -> int:
+        """The next bar after i that can change anything in the present state; n when none can."""
+        if every_bar:
+            return i + 1
+        if position is None:
+            always = flat_bars
+            if pending_entry is None:
+                own = after(entry_signal_bars, i)
+            else:
+                own = min(after(entry_fill_bars, i), expiry(pending_entry["signal_i"]))
+        else:
+            always = held_bars
+            if pending_exit is None:
+                own = after(exit_signals(position["side"], position["exit_z"]), i)
+            else:
+                own = min(after(exit_fill_bars, i), expiry(pending_exit["signal_i"]))
+        # at least one bar on: an order the loop kept past its expiry is
+        # followed bar by bar rather than waited for at a bar already gone
+        return max(i + 1, min(own, after(always, i)))
+
+    def mark(a: int, b: int) -> None:
+        """Equity on bars [a, b), over which cash and position stand still
+        (entry costs are already in `realized`)."""
+        tw_close, overseas_close, fx_close = (
+            arrays[name][a:b] for name in ("tw_close_filled", "overseas_close", "fx_close")
+        )
+        eq = spec.capital_twd + realized
+        if accounts:
+            usd = fxa["usd"]
+            if position is not None:
+                eq = eq + (
+                    (tw_close - position["tw_entry"])
+                    * spec.multiplier
+                    * position["contracts"]
+                    * position["tw_dir"]
+                )
+                usd = usd + position["os_dir"] * position["qty"] * (
+                    overseas_close - position["os_entry"]
+                )
+            eq = eq + usd * fx_close
+        elif position is not None:
+            eq = eq + (
+                (
+                    (tw_close - position["tw_entry"])
+                    * spec.multiplier
+                    * position["contracts"]
+                    * position["tw_dir"]
+                )
+                + position["os_dir"] * position["qty"] * (
+                    overseas_close * fx_close - position["os_entry"] * position["fx_entry"]
+                )
+            )
+        equity[a:b] = eq
+
+    i = next_event(-1)
+    mark(0, i)
+    while i < n:
         # 0. funding settled since the previous bar, on a position that was
         # already open across it. Strictly after the entry FILL bar (a
         # settlement at or before the fill belongs to whoever held the perp
@@ -1625,10 +1868,11 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             position["funding_twd"] += paid
             position["funding_settlements"] += int(funding["count"][i])
 
-        # 1. fill a pending exit at this bar's open, where exits are allowed.
-        # A pending exit that cannot fill within the delay budget is dropped
-        # rather than filled stale hours later: exit signals are re-evaluated
-        # on every actionable bar, so a still-true condition re-fires.
+        # 1. fill a pending exit at this bar's open, where exits are allowed --
+        # however late this bar is: the first bar that may close a position
+        # does. The delay budget counts only on a bar that may not. One that
+        # finds the signal older than that drops it, and a condition still
+        # true at the next bar that can act fires again.
         if position is not None and pending_exit is not None:
             if close_allowed[i]:
                 close_position(
@@ -1720,37 +1964,18 @@ def run_backtest(frame: pd.DataFrame, spec: PairSpec, params: Params) -> dict:
             usd_high = max(usd_high, fxa["usd"])
             if i == n - 1:
                 convert_home(i, fxa["usd"])
-            elif params.fx_sweep == "monthly" and month_end[i]:
+            elif params.fx_sweep == "monthly" and prepared.month_end[i]:
                 convert_home(i, fxa["usd"] - principal_usd)
 
-        # 5. mark to market (entry costs are already in `realized`)
-        eq = spec.capital_twd + realized
-        if accounts:
-            usd = fxa["usd"]
-            if position is not None:
-                eq += (
-                    (arrays["tw_close_filled"][i] - position["tw_entry"])
-                    * spec.multiplier
-                    * position["contracts"]
-                    * position["tw_dir"]
-                )
-                usd += position["os_dir"] * position["qty"] * (
-                    arrays["overseas_close"][i] - position["os_entry"]
-                )
-            eq += usd * arrays["fx_close"][i]
-        elif position is not None:
-            eq += (
-                (arrays["tw_close_filled"][i] - position["tw_entry"])
-                * spec.multiplier
-                * position["contracts"]
-                * position["tw_dir"]
-            ) + position["os_dir"] * position["qty"] * (
-                arrays["overseas_close"][i] * arrays["fx_close"][i]
-                - position["os_entry"] * position["fx_entry"]
-            )
-        equity[i] = eq
+        # 5. mark to market from here to the next bar that can matter
+        next_i = next_event(i)
+        mark(i, next_i)
+        if accounts and next_i > i + 1:  # the bars skipped hold the cash step 4b left
+            usd_low = min(usd_low, fxa["usd"])
+            usd_high = max(usd_high, fxa["usd"])
+        i = next_i
 
-    trades_df = pd.DataFrame(trades)
+    trades_df = trades_table(trades, index)
     equity_df = pd.DataFrame({"timestamp": index, "equity": equity})
     summary = summarise(
         trades_df,
@@ -1967,6 +2192,176 @@ def summarise(
 # --------------------------------------------------------------------------
 
 
+class Auditor:
+    """Re-derives each trade's fills, costs and PnL from the input frame at the
+    trade's own fill timestamps -- independently of the fields the run recorded
+    and of the functions the run used.
+
+    The previous system's validator re-derived fees from values the engine had
+    recorded on the trade, so a run charging the wrong bar's displacement
+    reproduced its own error and passed. This one looks the bars up fresh and
+    writes every formula out again, a column at a time where the engine goes a
+    fill at a time: nothing here calls fill_prices, fill_book or leg_costs, or
+    reads a run's Prepared, so a mistake in one of them cannot be repeated by
+    the check on it. Only the IBKR fee table (lib.ibkr_fees) is read by both.
+
+    ``audit_trades`` checks one run. A sweep builds one Auditor and checks
+    every run of it, so the frame's lookups are made once.
+    """
+
+    def __init__(
+        self,
+        frame: pd.DataFrame,
+        spec: PairSpec,
+        *,
+        displacement_scale: float = 1.0,
+        book_cost: str = "regime",
+    ) -> None:
+        self.spec = spec
+        self.scale = displacement_scale
+        self.index = pd.DatetimeIndex(frame["timestamp"])
+        names = ("tw_open", "tw_close_filled", "overseas_open", "overseas_close", "fx_open", "fx_close")
+        self.columns = {name: frame[name].to_numpy(dtype=float) for name in names}
+        self.disp_base, self.disp_ref, self.tick_size = resolve_displacement(spec, frame)
+        self.quote = overnight_quote(spec, frame)
+        self.measured = frame_book_cost(frame, displacement_scale) if book_cost == "frame" else None
+
+    def crossing_and_tick(
+        self, i: np.ndarray, price: np.ndarray, selling: np.ndarray, contracts: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The book each fill met: by date the fill bar's; by price the tier
+        that holds the fill's own price (never the bar's close, which a fill
+        at the open has not seen); as measured, the bar's width on the side
+        it traded."""
+        tiers = self.spec.price_tiers
+        if tiers:
+            tier = np.searchsorted([t.price_floor for t in tiers], price, side="right") - 1
+            tick = np.array([t.tick_size_twd for t in tiers])[tier]
+            percent = np.array([t.displacement * t.displacement_ref_price for t in tiers])[tier] / price
+            if self.quote is not None:
+                # an overnight bar: half the fill's own tick plus the bar's quote
+                overnight = (50.0 * tick + self.quote[i]) / price
+                percent = np.where(np.isfinite(self.quote[i]), overnight, percent)
+        else:
+            tick = self.tick_size[i]
+            percent = self.disp_base[i] * self.disp_ref[i] / price
+        percent = percent * self.scale
+        if self.measured is not None:
+            sell, buy = self.measured
+            percent = np.where(selling, sell[i], buy[i])
+        return contracts * self.spec.multiplier * price * percent / 100, tick
+
+    def overseas_fee(
+        self, notional: np.ndarray, qty: np.ndarray, price: np.ndarray, fx: np.ndarray, selling: np.ndarray
+    ) -> np.ndarray:
+        if self.spec.overseas_fee_model == "bps":
+            return notional * self.spec.overseas_fee_bps / 10_000
+        usd = [ibkr_adr_fee_usd(q, p, is_sell=bool(s)) for q, p, s in zip(qty, price, selling)]
+        return np.array(usd) * fx
+
+    def check(self, trades: pd.DataFrame) -> None:
+        """Raise on the first field of the first trade that does not re-derive."""
+        if trades.empty:
+            return
+        spec, col = self.spec, self.columns
+
+        def same(name: str, expected: np.ndarray, tolerance: float) -> None:
+            recorded = trades[name].to_numpy(dtype=float)
+            # written so that a NaN on either side fails
+            bad = np.flatnonzero(~(np.abs(expected - recorded) <= tolerance))
+            if len(bad):
+                t = bad[0]
+                raise RuntimeError(
+                    f"AUDIT: trade {t} {name} mismatch: recomputed {expected[t]}, "
+                    f"run recorded {recorded[t]}"
+                )
+
+        entry_i = self.index.get_indexer(pd.DatetimeIndex(trades["entry_ts"]))
+        exit_i = self.index.get_indexer(pd.DatetimeIndex(trades["exit_ts"]))
+        if (entry_i < 0).any() or (exit_i < 0).any():
+            raise RuntimeError("AUDIT: a trade is stamped at a minute the frame does not have")
+
+        # Fill prices: the bar's open, except that a forced close takes the
+        # close and a futures leg with no print of its own takes the last
+        # known close.
+        tw_open, tw_close = col["tw_open"], col["tw_close_filled"]
+        at_open = (trades["exit_reason"] == "signal").to_numpy()
+        entry_native = np.isfinite(tw_open[entry_i])
+        exit_native = at_open & np.isfinite(tw_open[exit_i])
+        tw_entry = np.where(entry_native, tw_open[entry_i], tw_close[entry_i])
+        tw_exit = np.where(exit_native, tw_open[exit_i], tw_close[exit_i])
+        os_entry, fx_entry = col["overseas_open"][entry_i], col["fx_open"][entry_i]
+        os_exit = np.where(at_open, col["overseas_open"][exit_i], col["overseas_close"][exit_i])
+        fx_exit = np.where(at_open, col["fx_open"][exit_i], col["fx_close"][exit_i])
+        for name, expected in (
+            ("tw_entry", tw_entry), ("tw_exit", tw_exit), ("os_entry", os_entry),
+            ("os_exit", os_exit), ("fx_entry", fx_entry), ("fx_exit", fx_exit),
+        ):
+            same(name, expected, 1e-9)
+        for name, native in (("tw_entry_basis", entry_native), ("tw_exit_basis", exit_native)):
+            if (np.where(native, "open", "close") != trades[name].to_numpy()).any():
+                raise RuntimeError(f"AUDIT: {name} mislabels a fill")
+
+        # Size, from the registry's own terms.
+        if spec.tw_lots is not None:
+            contracts = np.full(len(trades), float(spec.tw_lots))
+        else:
+            contracts = np.round(spec.leg_notional_twd / (spec.multiplier * tw_entry))
+        notional = contracts * spec.multiplier * tw_entry
+        qty = notional / (os_entry * fx_entry)
+        same("contracts", contracts, 0.0)
+        same("entry_notional", notional, 1e-6)
+        same("qty", qty, 1e-6)
+        os_dir = np.where(trades["side"] == "short", -1, 1)  # short the spread = short overseas
+
+        costs = np.zeros(len(trades))
+        for leg, i, tw_price, os_price, fx, selling in (
+            ("exit", exit_i, tw_exit, os_exit, fx_exit, os_dir > 0),
+            ("entry", entry_i, tw_entry, os_entry, fx_entry, os_dir < 0),
+        ):
+            crossing, tick = self.crossing_and_tick(i, tw_price, selling, contracts)
+            value = contracts * spec.multiplier * tw_price
+            tax = np.round(tw_price * spec.multiplier * spec.taifex_tax_rate) * contracts
+            for item, expected in (
+                ("crossing", crossing),
+                ("taifex_fee", spec.taifex_fee_twd * contracts),
+                ("taifex_tax", tax),
+                ("overseas", self.overseas_fee(value, qty, os_price, fx, selling)),
+            ):
+                same(f"{leg}_cost_{item}", expected, 1e-6)
+                costs += expected
+        tick_value = tick * spec.multiplier  # the tick in force at the entry FILL
+
+        gross = -os_dir * (tw_exit - tw_entry) * spec.multiplier * contracts
+        gross = gross + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
+        if "fx_term_twd" in trades.columns:
+            # Account-level FX, read off the run's own columns: those trades
+            # value the USD leg's PnL at exit FX and leave the notional's FX out.
+            fx_term = os_dir * qty * os_entry * (fx_exit - fx_entry)
+            same("os_pnl_usd", os_dir * qty * (os_exit - os_entry), 1e-6)
+            same("fx_term_twd", fx_term, 1e-6)
+            gross = gross - fx_term
+        same("gross_pnl", gross, 1e-6)
+
+        # Funding. Whether it was charged is read off the run's own settlement
+        # counts rather than passed in, so the audit cannot be pointed at the
+        # wrong mode by a caller; the rates are re-read from the funding file.
+        funding_paid = np.zeros(len(trades))
+        if "funding_twd" in trades.columns:
+            if trades["funding_settlements"].sum() > 0:
+                table = load_funding(spec, self.index)
+                per_unit = np.cumsum(table["rate"] * col["overseas_close"] * col["fx_close"])
+                funding_paid = os_dir * qty * (per_unit[exit_i] - per_unit[entry_i])
+                settled = np.cumsum(table["count"])
+                same("funding_settlements", settled[exit_i] - settled[entry_i], 0.0)
+            same("funding_twd", funding_paid, 1e-6)
+
+        net = gross - costs - funding_paid
+        same("net_pnl", net, 1e-6)
+        same("tick_value_twd", tick_value, 1e-9)
+        same("ticks", net / contracts / tick_value, 1e-9)
+
+
 def audit_trades(
     frame: pd.DataFrame,
     spec: PairSpec,
@@ -1975,152 +2370,9 @@ def audit_trades(
     displacement_scale: float = 1.0,
     book_cost: str = "regime",
 ) -> None:
-    """Re-derive each trade's fills, costs and PnL from the input frame at the
-    trade's own fill timestamps -- independently of the fields the run recorded
-    and of the functions the run used.
-
-    The previous system's validator re-derived fees from values the engine had
-    recorded on the trade, so a run charging the wrong bar's displacement
-    reproduced its own error and passed. This one looks the bars up fresh and
-    writes every formula out again, a column at a time where the engine goes a
-    fill at a time: nothing here calls fill_prices, fill_book or leg_costs, so
-    a mistake in one of them cannot be repeated by the check on it. Only the
-    IBKR fee table (lib.ibkr_fees) is read by both.
-    """
-    if trades.empty:
-        return
-
-    def col(name: str) -> np.ndarray:
-        return frame[name].to_numpy(dtype=float)
-
-    def check(name: str, expected: np.ndarray, recorded, tolerance: float) -> None:
-        # written so that a NaN on either side fails
-        bad = np.flatnonzero(~(np.abs(expected - np.asarray(recorded, dtype=float)) <= tolerance))
-        if len(bad):
-            t = bad[0]
-            raise RuntimeError(
-                f"AUDIT: trade {t} {name} mismatch: recomputed {expected[t]}, "
-                f"run recorded {np.asarray(recorded)[t]}"
-            )
-
-    index = pd.DatetimeIndex(frame["timestamp"])
-    entry_i = index.get_indexer(pd.DatetimeIndex(trades["entry_ts"]))
-    exit_i = index.get_indexer(pd.DatetimeIndex(trades["exit_ts"]))
-    if (entry_i < 0).any() or (exit_i < 0).any():
-        raise RuntimeError("AUDIT: a trade is stamped at a minute the frame does not have")
-
-    # Fill prices: the bar's open, except that a forced close takes the close
-    # and a futures leg with no print of its own takes the last known close.
-    tw_open, tw_close = col("tw_open"), col("tw_close_filled")
-    at_open = (trades["exit_reason"] == "signal").to_numpy()
-    entry_native = np.isfinite(tw_open[entry_i])
-    exit_native = at_open & np.isfinite(tw_open[exit_i])
-    tw_entry = np.where(entry_native, tw_open[entry_i], tw_close[entry_i])
-    tw_exit = np.where(exit_native, tw_open[exit_i], tw_close[exit_i])
-    os_entry, fx_entry = col("overseas_open")[entry_i], col("fx_open")[entry_i]
-    os_exit = np.where(at_open, col("overseas_open")[exit_i], col("overseas_close")[exit_i])
-    fx_exit = np.where(at_open, col("fx_open")[exit_i], col("fx_close")[exit_i])
-    for name, expected in (
-        ("tw_entry", tw_entry), ("tw_exit", tw_exit), ("os_entry", os_entry),
-        ("os_exit", os_exit), ("fx_entry", fx_entry), ("fx_exit", fx_exit),
-    ):
-        check(name, expected, trades[name], 1e-9)
-    for name, native in (("tw_entry_basis", entry_native), ("tw_exit_basis", exit_native)):
-        if (np.where(native, "open", "close") != trades[name].to_numpy()).any():
-            raise RuntimeError(f"AUDIT: {name} mislabels a fill")
-
-    # Size, from the registry's own terms.
-    if spec.tw_lots is not None:
-        contracts = np.full(len(trades), float(spec.tw_lots))
-    else:
-        contracts = np.round(spec.leg_notional_twd / (spec.multiplier * tw_entry))
-    check("contracts", contracts, trades["contracts"], 0.0)
-    notional = contracts * spec.multiplier * tw_entry
-    qty = notional / (os_entry * fx_entry)
-    check("entry_notional", notional, trades["entry_notional"], 1e-6)
-    check("qty", qty, trades["qty"], 1e-6)
-    os_dir = np.where(trades["side"] == "short", -1, 1)  # short the spread = short overseas
-
-    # The book each fill met: by date the fill bar's; by price the tier that
-    # holds the fill's own price (never the bar's close, which a fill at the
-    # open has not seen); as measured, the bar's width on the side it traded.
-    disp_base, disp_ref, tick_size = resolve_displacement(spec, frame)
-    quote = overnight_quote(spec, frame)
-    if book_cost == "frame":
-        sell, buy = frame_book_cost(frame, displacement_scale)
-
-    def crossing_and_tick(i: np.ndarray, price: np.ndarray, selling: np.ndarray):
-        if spec.price_tiers:
-            floors = np.array([t.price_floor for t in spec.price_tiers])
-            tier = np.searchsorted(floors, price, side="right") - 1
-            tick = np.array([t.tick_size_twd for t in spec.price_tiers])[tier]
-            percent = (
-                np.array([t.displacement * t.displacement_ref_price for t in spec.price_tiers])[tier]
-                / price
-            )
-            if quote is not None:
-                # an overnight bar: half the fill's own tick plus the bar's quote
-                percent = np.where(np.isfinite(quote[i]), (50.0 * tick + quote[i]) / price, percent)
-        else:
-            tick = tick_size[i]
-            percent = disp_base[i] * disp_ref[i] / price
-        percent = percent * displacement_scale
-        if book_cost == "frame":
-            percent = np.where(selling, sell[i], buy[i])
-        return contracts * spec.multiplier * price * percent / 100, tick
-
-    def overseas_fee(price: np.ndarray, fx: np.ndarray, tw_price: np.ndarray, selling: np.ndarray):
-        if spec.overseas_fee_model == "bps":
-            return contracts * spec.multiplier * tw_price * spec.overseas_fee_bps / 10_000
-        usd = [ibkr_adr_fee_usd(q, p, is_sell=bool(s)) for q, p, s in zip(qty, price, selling)]
-        return np.array(usd) * fx
-
-    total = np.zeros(len(trades))
-    for leg, i, tw_price, os_price, fx, selling in (
-        ("entry", entry_i, tw_entry, os_entry, fx_entry, os_dir < 0),
-        ("exit", exit_i, tw_exit, os_exit, fx_exit, os_dir > 0),
-    ):
-        crossing, tick = crossing_and_tick(i, tw_price, selling)
-        if leg == "entry":
-            # ticks are reported in the tick in force at the entry FILL
-            tick_value = tick * spec.multiplier
-        for item, expected in (
-            ("crossing", crossing),
-            ("taifex_fee", spec.taifex_fee_twd * contracts),
-            ("taifex_tax", np.round(tw_price * spec.multiplier * spec.taifex_tax_rate) * contracts),
-            ("overseas", overseas_fee(os_price, fx, tw_price, selling)),
-        ):
-            check(f"{leg}_cost_{item}", expected, trades[f"{leg}_cost_{item}"], 1e-6)
-            total += expected
-
-    gross = -os_dir * (tw_exit - tw_entry) * spec.multiplier * contracts
-    gross = gross + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
-    if "fx_term_twd" in trades.columns:
-        # Account-level FX, read off the run's own columns: those trades value
-        # the USD leg's PnL at exit FX and leave the notional's FX out.
-        fx_term = os_dir * qty * os_entry * (fx_exit - fx_entry)
-        check("os_pnl_usd", os_dir * qty * (os_exit - os_entry), trades["os_pnl_usd"], 1e-6)
-        check("fx_term_twd", fx_term, trades["fx_term_twd"], 1e-6)
-        gross = gross - fx_term
-    check("gross_pnl", gross, trades["gross_pnl"], 1e-6)
-
-    # Funding. Whether it was charged is read off the run's own settlement
-    # counts rather than passed in, so the audit cannot be pointed at the wrong
-    # mode by a caller; the rates are re-read from the funding file.
-    funding_paid = np.zeros(len(trades))
-    if "funding_twd" in trades.columns:
-        if trades["funding_settlements"].sum() > 0:
-            table = load_funding(spec, index)
-            per_unit = np.cumsum(table["rate"] * col("overseas_close") * col("fx_close"))
-            funding_paid = os_dir * qty * (per_unit[exit_i] - per_unit[entry_i])
-            settled = np.cumsum(table["count"])
-            check("funding_settlements", settled[exit_i] - settled[entry_i], trades["funding_settlements"], 0.0)
-        check("funding_twd", funding_paid, trades["funding_twd"], 1e-6)
-
-    net = gross - total - funding_paid
-    check("net_pnl", net, trades["net_pnl"], 1e-6)
-    check("tick_value_twd", tick_value, trades["tick_value_twd"], 1e-9)
-    check("ticks", net / contracts / tick_value, trades["ticks"], 1e-9)
+    """Check one run's trades; see Auditor."""
+    if not trades.empty:
+        Auditor(frame, spec, displacement_scale=displacement_scale, book_cost=book_cost).check(trades)
 
 
 # --------------------------------------------------------------------------

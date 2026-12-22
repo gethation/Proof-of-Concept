@@ -8,16 +8,18 @@ import numpy as np
 import pandas as pd
 
 from backtest.engine import (
-    audit_fx_ledger,
-    audit_trades,
-    build_masks,
-    compute_signals,
     DAY_END_MINUTE,
     DAY_START_MINUTE,
     NIGHT_END_MINUTE,
     NIGHT_START_MINUTE,
-    ovn_bars,
+    TRADING_DAYS_PER_YEAR,
     Params,
+    audit_fx_ledger,
+    audit_trades,
+    build_masks,
+    compute_signals,
+    minute_of_day,
+    ovn_bars,
     params_from_args,
     parse_args,
     recorded_params,
@@ -31,7 +33,6 @@ from backtest.engine import (
     stamp_overrides,
     taifex_night_bars,
     taifex_session_keys,
-    TRADING_DAYS_PER_YEAR,
 )
 from lib.pairs import PriceTier, Regime, get_pair
 from synthetic import base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
@@ -2003,3 +2004,15 @@ def test_flat_and_halt_close_before_the_1345_row():
     rth_gap = minutes("2026-01-05 22:30", 40).append(minutes("2026-01-12 22:30", 40))
     _, _, _, force, is_halt = build_masks(plain, rth_gap)
     assert force[39] and is_halt[39] and not force[38]
+
+
+def test_minute_of_day():
+    """the clock's integer arithmetic equals pandas' own hour and minute, in every unit"""
+    stamps = pd.date_range("2026-01-05 23:58:30", periods=3000, freq="97s", tz="Asia/Taipei")
+    expected = stamps.hour * 60 + stamps.minute
+    for index in (stamps.as_unit("s"), stamps.as_unit("us"), stamps.as_unit("ns")):
+        assert (minute_of_day(index) == expected).all()
+    elsewhere = stamps.tz_convert("America/New_York")
+    assert (minute_of_day(elsewhere) == elsewhere.hour * 60 + elsewhere.minute).all()
+    old = pd.date_range("1975-06-01", periods=10, freq="h", tz="Asia/Taipei")  # summer time
+    assert (minute_of_day(old) == old.hour * 60).all()

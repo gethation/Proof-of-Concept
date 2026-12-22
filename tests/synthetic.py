@@ -100,3 +100,11 @@ def base_spread(n: int) -> np.ndarray:
     s = np.full(n, 0.1)
     s[1::2] = -0.1
     return s
+
+
+def assert_same_run(a: dict, b: dict, what: str) -> None:
+    """Two results equal to the last bit: trades with their dtypes, equity, summary."""
+    assert a["trades"].equals(b["trades"]), f"{what}: trades differ"
+    assert list(a["trades"].dtypes) == list(b["trades"].dtypes), f"{what}: trade dtypes differ"
+    assert a["equity"]["equity"].to_numpy().tobytes() == b["equity"]["equity"].to_numpy().tobytes(), f"{what}: equity differs"
+    assert repr(a["summary"]) == repr(b["summary"]), f"{what}: summaries differ"

@@ -24,7 +24,7 @@ for folder in (TESTS, SCRIPTS):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
-MODULES = ["test_engine", "test_loop", "test_scaled"]
+MODULES = ["test_engine", "test_loop", "test_events", "test_scaled"]
 # Checks that live beside the code they check, because they share its private
 # helpers or its record format.
 IN_FILE = ["report.reproduce", "report.live_parity", "ingest.ibkr_overnight"]

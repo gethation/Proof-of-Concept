@@ -13,7 +13,7 @@ import pandas as pd
 import backtest.engine as engine
 from backtest.engine import Params, audit_fx_ledger, audit_trades, ovn_bars, run_backtest
 from lib.pairs import PriceTier
-from synthetic import base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
+from synthetic import assert_same_run, base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
 
 
 def tape(z, stamps) -> pd.DataFrame:
@@ -45,9 +45,10 @@ def params(entry_z=2.0, exit_z=0.0, **kw) -> Params:
 
 
 def run(z, stamps, p=None, **spec) -> tuple[list, dict, pd.DataFrame]:
-    """(trades as records, the result, the frame), audited."""
+    """(trades as records, the result, the frame): audited, and the same stepped bar by bar."""
     spec, p, frame = synthetic_spec(**spec), p or params(), tape(z, stamps)
     result = run_backtest(frame, spec, p)
+    assert_same_run(result, run_backtest(frame, spec, p, every_bar=True), "bar by bar")
     audit_trades(frame, spec, result["trades"], displacement_scale=p.displacement_scale, book_cost=p.book_cost)
     audit_fx_ledger(result, spec)
     return list(result["trades"].itertuples()), result, frame
@@ -85,13 +86,15 @@ def test_entry_cancelled_for_size():
 
 
 def test_ties_take_no_signal():
-    """a z exactly on its threshold is no signal, entry or exit, either side"""
+    """a z exactly on its threshold is no signal, entry or exit, either side; a hair past it is"""
     stamps = minutes("2026-01-05 22:30", 20)
     for side in (1, -1):
         # a half-width of 0.5 on both sides: |z| = 2.5 nets to exactly 2, -1.0 to -0.5
-        z = side * zs(20, b3=2.5, b5=2.75, b6_9=2.5, b10=-1.0, b12=-1.25)
-        frame = tape(z, stamps).assign(disp_sell=0.5, disp_buy=0.5)
-        out = run_backtest(frame, synthetic_spec(), params(2.0, 0.5, book_cost="frame"))["trades"]
+        z = side * zs(20, b3=2.5, b5=2.501, b6_9=2.5, b10=-1.0, b12=-1.001)
+        frame, p = tape(z, stamps).assign(disp_sell=0.5, disp_buy=0.5), params(2.0, 0.5, book_cost="frame")
+        result = run_backtest(frame, synthetic_spec(), p)
+        assert_same_run(result, run_backtest(frame, synthetic_spec(), p, every_bar=True), "bar by bar")
+        out = result["trades"]
         assert len(out) == 1
         assert out.entry_signal_ts[0] == stamps[5] and out.exit_signal_ts[0] == stamps[12]
 
@@ -138,6 +141,14 @@ def test_entry_signal_on_the_exit_bar():
 
 
 NIGHTS = {"session_model": "taifex_grid", "entry_sessions": "night", "exit_sessions": "night"}
+
+
+def test_two_exit_thresholds_in_one_run():
+    """day and night positions on the same side each exit on their own threshold"""
+    stamps = minutes("2026-01-06 08:45", 15).append(minutes("2026-01-06 17:25", 15))
+    z = zs(30, b2=3, b6=-0.4, b8=-0.6, b17=3, b20=-0.6, b22=-1.1)
+    trades, _, _ = run(z, stamps, params(2.0, 0.5, night_entry_z=2.0, night_exit_z=1.0), session_model="taifex_grid")
+    assert [t.exit_signal_ts for t in trades] == [stamps[8], stamps[22]]
 
 
 def test_late_exit_is_dropped_and_fires_again():
@@ -209,6 +220,18 @@ def test_forced_close_labels():
     assert t.tw_exit == frame.tw_close[9] and t.os_exit == frame.overseas_close[9], "a forced close fills at the close"
     (t,), _, _ = run(zs(20, b3=3), stamps, params(session_flat=True), session_model="taifex_grid")
     assert (t.exit_ts, t.exit_reason) == (fri[-1], "session_end")
+    assert t.exit_signal_ts is pd.NaT, "no signal asked for it"
+    # one signalled exit beside it: the column holds a stamp and a gap
+    a, b = run(zs(20, b3=3, b5=-1, b7=3), stamps, params(session_flat=True), session_model="taifex_grid")[0]
+    assert a.exit_signal_ts == stamps[5] and b.exit_signal_ts is pd.NaT
+
+
+def test_forced_close_keeps_the_positions_threshold():
+    """a bar that force-closes is not judged for an exit, so its threshold labels nothing"""
+    window, later = minutes("2026-01-06 13:36", 10), minutes("2026-01-06 22:30", 5)
+    p = params(2.0, 1.0, ovn_exit_z=-0.5, session_flat=True)
+    (t,), _, _ = run(zs(15, b2=3, b8=-0.4), window.append(later), p, session_model="us_rth_ovn")
+    assert (t.exit_ts, t.exit_reason, t.exit_z_used) == (window[8], "session_end", 1.0)
 
 
 def test_pending_exit_dies_with_its_position():
@@ -227,6 +250,9 @@ def test_signal_on_a_closing_bar():
     stamps = minutes("2026-01-06 08:45", 10).append(minutes("2026-01-06 17:25", 10))
     _, result, _ = run(zs(20, b9=3), stamps, params(session_flat=True), session_model="taifex_grid")
     assert result["summary"]["n_trades"] == 0 and result["summary"]["cancelled_entries_delay"] == 1
+    # a book that was not flat when the bar opened takes no signal on it
+    trades, result, _ = run(zs(20, b5=3, b9=3), stamps, params(session_flat=True), session_model="taifex_grid")
+    assert len(trades) == 1 and result["summary"]["cancelled_entries_delay"] == 0
 
 
 # ---- funding ----
