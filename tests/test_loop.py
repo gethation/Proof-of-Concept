@@ -11,8 +11,9 @@ import numpy as np
 import pandas as pd
 
 import backtest.engine as engine
-from backtest.engine import Params, audit_fx_ledger, audit_trades, ovn_bars, run_backtest
+from backtest.engine import Params, audit_fx_ledger, audit_trades, run_backtest
 from lib.pairs import PriceTier
+from lib.sessions import ovn_bars
 from synthetic import assert_same_run, base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
 
 

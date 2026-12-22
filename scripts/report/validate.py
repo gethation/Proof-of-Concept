@@ -37,18 +37,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from backtest.engine import (  # noqa: E402
-    DAY_END_MINUTE,
-    DAY_START_MINUTE,
-    NIGHT_END_MINUTE,
-    Params,
-    asi8_ns,
-    load_spread_frame,
-    ovn_bars,
-    run_backtest,
-)
+from backtest.engine import load_spread_frame, run_backtest  # noqa: E402
+from backtest.params import Params  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
+from lib.sessions import DAY_END_MINUTE, DAY_START_MINUTE, NIGHT_END_MINUTE, asi8_ns, ovn_bars  # noqa: E402
 from lib.timeutil import parse_taipei, read_taipei  # noqa: E402
 
 FX_SAMPLE_ROWS = 800

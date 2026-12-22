@@ -56,8 +56,15 @@ def cases(only: str | None):
 
     from backtest import engine as E
     from lib import paths
+    from lib.pairs import get_pair
     from lib.profiles import PROFILES
-    from report.reproduce import session_args, threshold_args
+    try:
+        from backtest.cli import argv_from_record
+    except ImportError:  # the pinned tree is from before backtest/cli.py
+        from report.reproduce import session_args, threshold_args
+
+        def argv_from_record(record):
+            return ["--pair", record["pair"], *threshold_args(record["params"]), *session_args(record)]
     from tapes import random_case
 
     def here(path):  # a data path of the imported tree, in this repo: the pinned tree has no data
@@ -80,7 +87,7 @@ def cases(only: str | None):
     out = {}
     for tag in TRACKED:
         record = json.loads((REPO / "data" / "runs" / tag / "summary.json").read_text(encoding="utf-8"))
-        out[f"run-{tag}"] = real(["--pair", record["pair"], *threshold_args(record["params"]), *session_args(record)])
+        out[f"run-{tag}"] = real(argv_from_record(record))
     for name, by_pair in PROFILES.items():
         for pair, profile in by_pair.items():
             out[f"profile-{name}-{pair}"] = real(profile.argv)
@@ -95,7 +102,7 @@ def cases(only: str | None):
     ovn = ["--pair", "ccf_umc_ovn", "--window", "1560", "--entry-z", "1.25", "--exit-z", "0.5"]
     out["real-ccf_umc_ovn-rth"] = real([*ovn, "--entry-sessions", "rth", "--exit-sessions", "rth"])
     for pair in ("qff_tsm", "ccf_umc", "ccf_umc_ovn"):
-        spec = E.get_pair(pair)
+        spec = get_pair(pair)
         out[f"frame-{pair}"] = lambda spec=spec: frame_of(spec)
     for seed in range(RANDOM_CASES):
         out[f"random-{seed}"] = lambda seed=seed: E.run_backtest(*random_case(seed))

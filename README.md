@@ -20,9 +20,10 @@ believe any edge smaller than the cost of crossing two order books.
 `main` carries the core and nothing beyond it: the pair registry, the ingest
 and feature pipeline, the engine, the reports,
 and `walk_forward.py` -- no strategy claim in this repo should be made
-without it. Every knob added here defaults to the previous behaviour and is
-pinned by a self-test that proves the default path is bit-identical, so
-`main` can absorb capability without changing any result.
+without it. Every knob here defaults to the behaviour without it and is
+pinned by a self-test that proves the default path is bit-identical. A knob
+whose study says no leaves `main` when the study's tag is cut: the tag keeps
+it working, and `main` keeps only what something runs on.
 
 The only runs tracked here are the three that are configuration:
 
@@ -41,8 +42,8 @@ clocks are different and a shared x-axis would be a lie.
 
 A strategy variant gets its own branch off `main`. What makes it an
 experiment is the parameters it runs and the conclusion it reaches, not new
-core code; if it needs an engine capability, that capability belongs on
-`main` behind a default-off switch and the branch merely turns it on.
+core code; if it needs an engine capability, the branch adds it as a default-off
+switch, and the switch comes to `main` only with a conclusion that uses it.
 
 When the experiment reaches its answer, the answer comes back here -- as
 configuration, or as a row in `docs/index.md` -- and the branch is frozen as
@@ -80,7 +81,7 @@ rebuilding anything.
 conda run -n ConceptProof python tests/run.py                      # after every edit: ~3 s, needs no data
 conda run -n ConceptProof python tests/run.py --full               # before a commit: ~8 s, everything below included
 conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
-conda run -n ConceptProof python scripts/report/reproduce.py --check   # do the three tracked runs still reproduce?
+conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
 conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
 conda run -n ConceptProof python scripts/report/grid.py --profile live --pair ccf_umc       # the grid around it
@@ -92,11 +93,14 @@ conda run -n ConceptProof python scripts/update_data.py            # refresh bar
 Single runs and grids write to `data/runs/<tag>/` (trades.csv, equity.csv,
 summary.json / grid.csv, survivors.csv). `reproduce.py --list` prints the
 exact command behind each tracked run, read back out of the run's own output
-rather than from a hand-written table. A summary's `params` block holds every
-knob the run's results depend on, and the script passes every one of them
-back or refuses the run by name: `reproduce.py --self-test` sets each field
-of `Params` in turn and requires the recorded run to parse back to it, so a
-new knob cannot be added without being recorded and forwarded.
+rather than from a hand-written table.
+
+A setting is declared once, as a field of `Params` in `backtest/params.py`:
+its default, its flag, its help and its suffix in a run's name. The command
+line, the record in `summary.json` and the way back from a record to a
+command line are read off that declaration (`backtest/cli.py`), and
+`tests/test_cli.py` requires every field to survive the round trip and no two
+settings to share a default directory.
 
 ### Changing the engine
 
@@ -132,14 +136,19 @@ scripts/
                            fixed-lot sizing (tw_lots)
               profiles.py  named command lines: `live` = what Project Lux
                            trades, per pair (engine.py / grid.py --profile)
+              sessions.py  the TAIFEX and NYSE clocks and the masks a run
+                           trades under
   ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
               ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
               ibkr_overnight (a US stock's quotes and prints on IBKR's
               OVERNIGHT venue -- Taipei 08:00-15:50; needs IB Gateway)
   features/   spread.py -> data/features/<pair>/spread_1m.csv
-  backtest/   engine.py (signals, fills, costs, audit). Switches that are off
-              by default, each leaving the default path bit for bit: a second
+  backtest/   engine.py (signals, the event loop, summary), book.py (book
+              width, fees, fills, funding), audit.py (every trade again, by
+              its own formulas), params.py + cli.py (the settings, and a
+              run's command line both ways). Switches that are off by
+              default, each leaving the default path bit for bit: a second
               sigma estimator (sigma_kind, sigma_window), night thresholds,
               FX per cash account (fx_accounting, usd_capital_twd), a book
               width or statistics read from the spread file (book_cost,
@@ -161,7 +170,7 @@ scripts/
               sit beside it went with their studies; see docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
 tests/        run.py (all of them; --full adds the real data)
-              test_engine / test_loop / test_events / test_timeutil
+              test_engine / test_loop / test_events / test_cli / test_timeutil
               parity.py (this engine against a pinned commit's, bit for bit)
               synthetic.py, tapes.py (hand-made and random frames)
 data/

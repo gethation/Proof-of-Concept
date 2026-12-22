@@ -7,34 +7,28 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
+from backtest.book import resolve_displacement, resolve_regimes
+from backtest.cli import params_from_args, parse_args, spec_from_args, stamp_overrides
 from backtest.engine import (
-    DAY_END_MINUTE,
-    DAY_START_MINUTE,
-    NIGHT_END_MINUTE,
-    NIGHT_START_MINUTE,
     TRADING_DAYS_PER_YEAR,
     Params,
     audit_fx_ledger,
     audit_trades,
-    build_masks,
     compute_signals,
+    recorded_params,
+    run_backtest,
+    signal_stats,
+)
+from lib.pairs import PriceTier, Regime, get_pair
+from lib.sessions import (
+    build_masks,
     minute_of_day,
     ovn_bars,
-    params_from_args,
-    parse_args,
-    recorded_params,
-    resolve_displacement,
-    resolve_regimes,
     roll_bars,
-    run_backtest,
     sharpe_sample_bars,
-    signal_stats,
-    spec_from_args,
-    stamp_overrides,
     taifex_night_bars,
     taifex_session_keys,
 )
-from lib.pairs import PriceTier, Regime, get_pair
 from synthetic import base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
 
 
@@ -786,10 +780,6 @@ def test_estimator_defaults_identical():
     assert np.array_equal(
         base["equity"]["equity"].to_numpy(), explicit["equity"]["equity"].to_numpy()
     ), "explicit defaults changed the equity curve"
-    assert Params(10, 2.0, 0.0).estimator_default
-    assert Params(10, 2.0, 0.0).estimator_label() == ""
-    assert not Params(10, 2.0, 0.0, sigma_window=5).estimator_default
-    assert Params(10, 2.0, 0.0, sigma_kind="dev_ewm", sigma_window=5).estimator_label() == "_sdev_ewm5"
     try:
         run_backtest(frame, spec, Params(10, 2.0, 0.0, sigma_kind="atr"))
     except ValueError:
@@ -1184,7 +1174,6 @@ def test_fx_notional_default_identical():
     assert json.dumps(base["summary"], default=str) == json.dumps(explicit["summary"], default=str)
     assert "fx_accounts" not in base["summary"] and "fx" not in base["summary"]["params"]
     assert "fx_term_twd" not in base["trades"].columns
-    assert Params(10, 2.0, 0.0).fx_label() == ""
     # Under parity, notional accounting cannot see FX at all: the same
     # trade on a flat FX path nets the same.
     flat = run_backtest(one_trade_tape(False, np.full(60, 30.0)), spec, Params(10, 2.0, 0.0))

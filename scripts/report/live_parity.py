@@ -49,9 +49,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from backtest import engine  # noqa: E402
+from backtest import book, engine  # noqa: E402
 from backtest.engine import Params, audit_trades, run_backtest  # noqa: E402
-from lib import paths  # noqa: E402
+from lib import paths, sessions  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
 from lib.profiles import PROFILES  # noqa: E402
 
@@ -106,7 +106,7 @@ def to_taipei(series: pd.Series) -> pd.Series:
 def ns(stamps) -> np.ndarray:
     """Timestamps as int64 nanoseconds: the one form numpy can search in
     whatever unit and timezone pandas happens to be holding them."""
-    return engine.asi8_ns(pd.DatetimeIndex(stamps))
+    return sessions.asi8_ns(pd.DatetimeIndex(stamps))
 
 
 def read_store(path: Path, us_source: str, fx_source: str) -> dict:
@@ -225,7 +225,7 @@ def find_regimes(bars: pd.DataFrame, spec: PairSpec) -> list[dict]:
     exit_ = bars["decision_exit_z"].to_numpy(dtype=float)
     index = pd.DatetimeIndex(bars["ts"])
     if spec.session_model == "taifex_grid":
-        night = engine.taifex_night_bars(index, spec.night_start_minute)
+        night = sessions.taifex_night_bars(index, spec.night_start_minute)
 
         def mode(values: np.ndarray) -> float:
             uniq, counts = np.unique(values[np.isfinite(values)], return_counts=True)
@@ -680,8 +680,8 @@ def fill_parity(store: dict, spec: PairSpec) -> pd.DataFrame:
             contracts = float(tw["quantity"].sum())
             notional = contracts * spec.multiplier * tw_price
             stamp = pd.DatetimeIndex([bar["ts"]])
-            base, ref, _tick = engine.resolve_regimes(spec, stamp, np.array([tw_price]))
-            costs = engine.leg_costs(
+            base, ref, _tick = book.resolve_regimes(spec, stamp, np.array([tw_price]))
+            costs = book.leg_costs(
                 spec, tw_price=tw_price, overseas_price=us_price, fx=fx, contracts=int(round(contracts)),
                 qty=float(us["quantity"].sum()), disp_base=0.0, disp_ref=1.0,
                 overseas_is_sell=sells, displacement=0.0,

@@ -31,15 +31,15 @@ for folder in (TESTS, SCRIPTS):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
-MODULES = ["test_engine", "test_loop", "test_events", "test_timeutil"]
+MODULES = ["test_engine", "test_loop", "test_events", "test_cli", "test_timeutil"]
 # Checks that live beside the code they check, because they share its private
 # helpers or its record format.
-IN_FILE = ["report.reproduce", "report.live_parity", "ingest.ibkr_overnight"]
+IN_FILE = ["report.live_parity", "ingest.ibkr_overnight"]
 
 # What the full tier runs beside the quick one.
 FULL = [
     ["tests/parity.py"],
-    ["scripts/report/reproduce.py", "--check"],
+    ["scripts/report/reproduce.py"],
     ["scripts/report/validate.py", "--pair", "qff_tsm"],
     ["scripts/report/validate.py", "--pair", "ccf_umc"],
     ["scripts/report/validate.py", "--pair", "ccf_umc_ovn"],
