@@ -170,6 +170,8 @@ def main(argv: list[str]) -> int:
         "screen": {**SCREEN, "min_neighbour_mean_sharpe": grid_median},
         "cells": len(table), "passed": len(survivors),
     }
+    if "funding_file" in summary:  # settlements outside it were charged as zero
+        record["funding_file"] = {key: summary["funding_file"][key] for key in ("first", "last")}
     stamp_overrides(record, args)
 
     # other axes are another grid: a small one must not replace the full one

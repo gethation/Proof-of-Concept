@@ -250,6 +250,8 @@ def main(argv: list[str]) -> int:
         "cells": len(runs), "min_train_trades": MIN_TRAIN_TRADES, "min_train_blocks": MIN_TRAIN_BLOCKS,
         "full_best": label(full_best.params), "sharpe": dict(zip(record["arm"], record["sharpe"])),
     }
+    if "funding_file" in summary:  # settlements outside it were charged as zero
+        out["funding_file"] = {key: summary["funding_file"][key] for key in ("first", "last")}
     stamp_overrides(out, args)
     out_dir = paths.run_dir(
         args.tag or f"walk_forward_{spec.name}_{fixed_cell.cell_tag()}{settings_tag(args, fixed_cell, summary)}"
