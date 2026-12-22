@@ -140,7 +140,8 @@ scripts/
                            trades under
               calendars.py the days and half days NYSE is open
   ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
-              ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
+              ccxt_ohlcv (OKX and Binance perps, BitoPro FX), funding
+              tv_bars (UMC 1m, FX_IDC; warns of the sessions it lacks)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
               ibkr_overnight (a US stock's quotes and prints on IBKR's
               OVERNIGHT venue -- Taipei 08:00-15:50; needs IB Gateway)
@@ -273,7 +274,8 @@ series is neither.
   printed in it, New York was open too on the NYSE clock, and the frame has no
   row of it. A long weekend or Lunar New Year is a gap with nothing missing, and
   so is a night TAIFEX shut one product for news on its stock
-  (`PairSpec.halted_nights`; UMC's on 2026-12-16).
+  (`PairSpec.halted_nights`; UMC's on 2026-12-16). `taifex_1m.py` warns when a
+  product lacks a night the others have, and names the page that settles it.
 - **Nothing fills after the close.** The clock runs to 13:45 and 05:00
   inclusive, so those minutes feed the statistics and mark the book, but
   TAIFEX stops at the first second of either. An order signalled a minute
@@ -490,8 +492,12 @@ new months can still move it. Neither study is superseded by the other.
 - tvdatafeed's anonymous endpoint serves ~19 days of UMC 1m; TAIFEX publishes
   30 trading days of time & sales. **History exists only because the
   updaters run on a schedule and append-merge.** `data/raw/` holds every
-  TAIFEX zip ever captured; bars can be rebuilt from it with
-  `taifex_1m.py --from-cache`.
+  TAIFEX zip still in hand, and `taifex_1m.py --from-cache --max-gap-days 12`
+  folds them back into the bar files. The default limit of 5 days refuses,
+  because the cache has two wider gaps: Lunar New Year (Feb 11 to 23) and a
+  hole in the captures (Jun 30 to Jul 8). Run it onto the tracked files, never
+  from nothing: 3,577 CCF minutes from 2026-06-30 17:25 to 2026-07-07 13:44 are
+  in no zip and exist only in `ccf1_1m.csv`.
 - **ADR borrow is not charged.** A short UMC ADR pays a lending fee that
   ccf_umc's costs leave out. The study that priced it put it at 1.54% of net,
   with days in two years when the fee ran far higher (`docs/index.md`).

@@ -26,8 +26,8 @@ different series. Every stored UMC bar, the spread built on it, and the z-score
 fitted to that spread are all traded prices; merging MIDPOINT bars into the same
 file would redefine the history underneath a strategy fitted on trades, and the
 run would look healthy while doing it. MIDPOINT is offered because the mid basis
-is worth having -- see scripts/ingest/lux_quotes.py -- but it has no default
-output path and will not write to the canonical file.
+is worth having, but it has no default output path and will not write to the
+canonical file.
 
     python scripts/ingest/ibkr_umc.py --duration-weeks 52
     python scripts/ingest/ibkr_umc.py --what-to-show MIDPOINT --out data/bars/nyse/umc_1m_mid.csv
@@ -45,9 +45,10 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
+from lib.barsio import merge_with_existing, write_csv  # noqa: E402
 from lib.timeutil import TAIPEI_TZ  # noqa: E402
 
-COLUMNS = ["timestamp", "open", "high", "low", "close", "volume"]
+COLUMNS = ["timestamp", "symbol", "open", "high", "low", "close", "volume"]
 
 # Project Lux holds 17002. Anything else avoids evicting its connection.
 DEFAULT_CLIENT_ID = 17311
@@ -149,6 +150,7 @@ def fetch(args: argparse.Namespace) -> pd.DataFrame:
             frame = pd.DataFrame(
                 {
                     "timestamp": [b.date for b in bars],
+                    "symbol": "NYSE:UMC",
                     "open": [float(b.open) for b in bars],
                     "high": [float(b.high) for b in bars],
                     "low": [float(b.low) for b in bars],
@@ -224,6 +226,13 @@ def main(argv: list[str]) -> int:
         )
         return 2
     out_path = args.out or paths.UMC_1M
+    existing = pd.DataFrame(columns=COLUMNS)
+    if out_path.exists():
+        existing = pd.read_csv(out_path)
+        if list(existing.columns) != COLUMNS:
+            raise RuntimeError(
+                f"{out_path} has columns {list(existing.columns)}, expected {COLUMNS}"
+            )
 
     active = live_run_active(args.lux_store)
     if active and not args.force:
@@ -245,13 +254,7 @@ def main(argv: list[str]) -> int:
         f"{fresh['timestamp'].max()}"
     )
 
-    existing = pd.DataFrame(columns=COLUMNS)
-    if out_path.exists():
-        existing = pd.read_csv(out_path)
-        if list(existing.columns) != COLUMNS:
-            raise RuntimeError(
-                f"{out_path} has columns {list(existing.columns)}, expected {COLUMNS}"
-            )
+    if not existing.empty:
         report_overlap(existing.assign(
             timestamp=pd.to_datetime(existing["timestamp"], utc=True, format="mixed")
             .dt.tz_convert(TAIPEI_TZ)
@@ -261,20 +264,9 @@ def main(argv: list[str]) -> int:
         print("--dry-run: nothing written")
         return 0
 
-    fresh_out = fresh.copy()
-    fresh_out["timestamp"] = format_timestamps(fresh_out["timestamp"])
-    output = fresh_out
-    if not existing.empty:
-        combined = pd.concat([existing, fresh_out], ignore_index=True)
-        combined = combined.drop_duplicates(subset=["timestamp"], keep="last")
-        order = pd.to_datetime(combined["timestamp"], utc=True, format="mixed")
-        output = combined.iloc[order.argsort().to_numpy()].reset_index(drop=True)
-        print(
-            f"  merged with {len(existing):,} existing rows: {len(output):,} total, "
-            f"{len(output) - len(fresh_out):,} kept from disk"
-        )
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    output.to_csv(out_path, index=False)
+    fresh["timestamp"] = format_timestamps(fresh["timestamp"])
+    output = merge_with_existing(fresh, out_path)
+    write_csv(output, out_path)
     print(f"Wrote {len(output):,} rows to {out_path}")
     print(f"Range: {output['timestamp'].iloc[0]} to {output['timestamp'].iloc[-1]}")
     return 0

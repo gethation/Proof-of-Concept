@@ -1,8 +1,8 @@
 # Derived data, separated by what it costs to keep.
 #
-# Tracked: data/raw (archives written once, never rewritten), data/bars (LFS
-# -- source, since OKX and tvdatafeed only serve recent history), and the
-# findings under data/runs: trades, positions, fills, summary.json, grid.csv
+# Tracked: data/raw (the exchange's archives as downloaded), data/bars (source,
+# since OKX and tvdatafeed only serve recent history; plain Git, not LFS), and
+# the findings under data/runs: trades, positions, fills, summary.json, grid.csv
 # and the rendered reports. That record is about 4 MB and it is the reason
 # any number in the README can be checked.
 #

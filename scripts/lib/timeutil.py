@@ -40,8 +40,3 @@ def read_taipei(strings: pd.Series, *, format: str | None = None) -> pd.Series:
     if len(strings) and strings.str.fullmatch(_ON_DISK).all() and strings.min() >= str(_FIXED_SINCE):
         return pd.to_datetime(strings.str.slice(0, 19), format="%Y-%m-%d %H:%M:%S").dt.tz_localize(TAIPEI_TZ)
     return pd.to_datetime(strings, utc=True, format=format).dt.tz_convert(TAIPEI_TZ)
-
-
-def to_taipei_index(values) -> pd.DatetimeIndex:
-    """Read arbitrary timestamp values into a Taipei-localized DatetimeIndex."""
-    return pd.DatetimeIndex(pd.to_datetime(values, utc=True)).tz_convert(TAIPEI_TZ)

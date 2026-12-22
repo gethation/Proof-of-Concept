@@ -55,6 +55,7 @@ from ingest.ibkr_umc import (  # noqa: E402
     live_run_active,
 )
 from lib import paths  # noqa: E402
+from lib.barsio import merge_with_existing, write_csv  # noqa: E402
 from lib.timeutil import TAIPEI_TZ  # noqa: E402
 
 TRADES_COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "trade_count"]
@@ -202,15 +203,8 @@ def page_back(
 def merge_write(fresh: pd.DataFrame, path: Path, columns: list[str]) -> None:
     fresh = fresh[columns].copy()
     fresh["timestamp"] = format_timestamps(fresh["timestamp"])
-    out = fresh
-    if path.exists():
-        existing = pd.read_csv(path)
-        out = pd.concat([existing, fresh], ignore_index=True)
-        out = out.drop_duplicates(subset=["timestamp"], keep="last")
-        order = pd.to_datetime(out["timestamp"], utc=True, format="mixed")
-        out = out.iloc[order.argsort().to_numpy()].reset_index(drop=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(path, index=False)
+    out = merge_with_existing(fresh, path)
+    write_csv(out, path)
     print(f"Wrote {len(out):,} rows to {path} ({out['timestamp'].iloc[0]} -> {out['timestamp'].iloc[-1]})")
 
 

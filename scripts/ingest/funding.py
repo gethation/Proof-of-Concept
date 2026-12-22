@@ -43,7 +43,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
-from lib.barsio import merge_with_existing  # noqa: E402
+from lib.barsio import merge_with_existing, write_csv  # noqa: E402
 from lib.timeutil import TAIPEI_TZ, format_taipei  # noqa: E402
 
 COLUMNS = ["timestamp", "symbol", "funding_rate"]
@@ -285,10 +285,9 @@ def main(argv: list[str]) -> int:
     output.insert(1, "symbol", symbol)
     output = output[COLUMNS]
     output["timestamp"] = format_taipei(output["timestamp"])
-    out.parent.mkdir(parents=True, exist_ok=True)
     if not args.no_merge:
         output = merge_with_existing(output, out)
-    output.to_csv(out, index=False)
+    write_csv(output, out)
 
     on_disk = output.copy()
     on_disk["timestamp"] = pd.to_datetime(on_disk["timestamp"], utc=True, format="mixed").dt.tz_convert(

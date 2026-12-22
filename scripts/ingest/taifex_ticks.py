@@ -9,18 +9,25 @@ import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
-import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
+from lib.barsio import write_frame_csv  # noqa: E402
+from lib.pairs import PAIRS  # noqa: E402
+
+if TYPE_CHECKING:
+    import requests
 
 PREVIOUS_30_URL = (
     "https://www.taifex.com.tw/enl/eng3/"
     "futPrevious30DaysSalesData?menuid1=03"
 )
+# The nights TAIFEX shut one stock's futures for news on the stock.
+HALTS_URL = "https://www.taifex.com.tw/cht/3/tradeHaltAH"
 DAILY_REPORT_URL = "https://www.taifex.com.tw/enl/eng3/futDataDown"
 DAILY_ZIP_RE = re.compile(
     r"https://www\.taifex\.com\.tw/file/taifex/Dailydownload/"
@@ -64,6 +71,8 @@ class DailyZipLink:
 
 
 def build_http_session() -> requests.Session:
+    import requests  # 0.3 s that a test of the rest should not pay
+
     session = requests.Session()
     session.headers.update(
         {
@@ -113,7 +122,12 @@ def download_zip(
     raw_dir.mkdir(parents=True, exist_ok=True)
     path = raw_dir / link.filename
     if path.exists() and not refresh:
-        return path
+        # A zip is first published with only the night before its trade date,
+        # and one cached then would hide the day session for good once the
+        # exchange drops the source.
+        if has_session(path, "Regular"):
+            return path
+        print(f"{path.name} was cached before its day session; fetching it again")
 
     response = session.get(link.url, timeout=timeout)
     response.raise_for_status()
@@ -186,6 +200,25 @@ def classify_session(time_text: pd.Series) -> pd.Series:
         ["Regular" if is_regular else "After-Hours" for is_regular in regular],
         index=time_text.index,
     )
+
+
+def has_session(path: Path, session: str) -> bool:
+    """Whether any product in a daily zip has rows in the session.
+
+    The day session is everything from 08:45 on the zip's own date: currency
+    and commodity futures trade it until 16:15, past classify_session's 13:45.
+    Rows are grouped by product, so a session that is there shows in the first
+    few hundred: only a zip that lacks it is read to the end.
+    """
+    trade_date = int(f"{DailyZipLink.from_path(path).trade_date:%Y%m%d}")
+    with zipfile.ZipFile(path) as archive, archive.open(archive.namelist()[0]) as rows:
+        next(rows)  # the header
+        for row in rows:
+            day, _, _, time = row.split(b",")[:4]
+            regular = int(day) == trade_date and int(time) >= 84500
+            if regular == (session == "Regular"):
+                return True
+    return False
 
 
 def parse_timestamps(date_text: pd.Series, time_text: pd.Series) -> pd.Series:
@@ -499,16 +532,6 @@ def validate_against_daily_reports(
         )
 
 
-def write_bars(bars: pd.DataFrame, output_path: Path) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    data = bars.copy()
-    data["timestamp"] = data["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S%z")
-    data["timestamp"] = data["timestamp"].str.replace(
-        r"(\+|-)(\d{2})(\d{2})$", r"\1\2:\3", regex=True
-    )
-    data.to_csv(output_path, index=False)
-
-
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -531,26 +554,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--raw-dir",
         type=Path,
-        default=Path("data/raw/taifex_time_sales"),
+        default=paths.TAIFEX_RAW,
     )
     parser.add_argument(
         "--out",
         type=Path,
-        default=paths.QFF1_1M,
+        default=None,
+        help="Default: data/bars/taifex/<product>1_1m.csv, if there is none yet.",
     )
     parser.add_argument(
         "--refresh",
         action="store_true",
         help="Re-download zip files even when cached files exist.",
-    )
-    parser.add_argument(
-        "--contract-month",
-        default=None,
-        help=(
-            "Pin one contract month (YYYYMM) instead of rolling the front "
-            "month. Useful when the paired US leg only has history for one "
-            "expiry, since matched maturities are what makes the basis clean."
-        ),
     )
     parser.add_argument(
         "--from-cache",
@@ -586,15 +601,13 @@ def main(argv: list[str]) -> int:
     if args.days <= 0:
         raise ValueError("--days must be positive")
 
-    # --expiry-rule only feeds the front-month roll, which pinning bypasses.
-    # Accepting both silently would look composable and do nothing.
-    if args.contract_month and args.expiry_rule != DEFAULT_EXPIRY_RULE:
-        raise RuntimeError(
-            "--expiry-rule has no effect with --contract-month: pinning a month "
-            "skips the front-month roll that the rule drives"
-        )
-
     product = args.product.strip().upper()
+    out = args.out or paths.taifex_1m(product)
+    if args.out is None and out.exists():
+        raise RuntimeError(
+            f"{out} holds history this window does not reach, and this script "
+            "writes without merging: extend it with taifex_1m.py, or pass --out"
+        )
     session = build_http_session()
 
     if args.from_cache:
@@ -636,11 +649,24 @@ def main(argv: list[str]) -> int:
         print(f"Cached {len(zip_paths)} zip files under {args.raw_dir}")
 
     normalized_parts: list[pd.DataFrame] = []
+    traded: set[str] = set()
+    halted = {night for spec in PAIRS.values() if spec.tw_bars == paths.taifex_1m(product) for night in spec.halted_nights}
+    before = None  # the trade date a night in this zip started on
     for link, path in zip(links, zip_paths):
         frame = read_csv_from_zip(path)
-        normalized_parts.append(
-            normalize_time_sales(frame, path, link.source_trade_date, product)
-        )
+        part = normalize_time_sales(frame, path, link.source_trade_date, product)
+        normalized_parts.append(part)
+        # A session the product traded in an earlier zip and not in this one.
+        for lacking in sorted(traded - set(part["session"])):
+            night = lacking == "After-Hours"
+            if night and str(before) in halted:
+                continue
+            others = "other" if has_session(path, lacking) else "no"
+            print(f"WARNING: {path.name} has no {lacking} rows for {product} ({others} products have them)")
+            if night and others == "other":
+                print(f"  if {HALTS_URL} lists it, add {before} to the pair's halted_nights in lib/pairs.py")
+        traded |= set(part["session"])
+        before = link.trade_date
 
     # A product listed partway through the window has empty frames for the
     # days before it; concatenated with the rest, their object columns turn
@@ -654,42 +680,11 @@ def main(argv: list[str]) -> int:
         validate_against_daily_reports(session, ticks, links, product, args.timeout)
         print("Daily report volume validation passed")
 
-    if args.contract_month:
-        front_ticks = ticks[ticks["contract_month"].eq(args.contract_month)].copy()
-        if front_ticks.empty:
-            available = sorted(ticks["contract_month"].unique())
-            raise RuntimeError(
-                f"No {product} rows for contract month {args.contract_month}; "
-                f"available: {available}"
-            )
-        # Pinning skips the front-month roll, so it also skips its liquidity
-        # guarantee: on days when the pinned month is still a distant back
-        # month it barely trades, and the sparse bars forward-fill downstream
-        # into quotes that were never executable. The empty check above only
-        # catches a month missing outright, so report per-day coverage.
-        covered = front_ticks["source_trade_date"].nunique()
-        all_days = ticks["source_trade_date"].nunique()
-        print(
-            f"Contract month {args.contract_month} present on {covered}/{all_days} "
-            "trade dates"
-        )
-        thin = (
-            front_ticks.groupby("source_trade_date").size().pipe(lambda s: s[s < 100])
-        )
-        if covered < all_days or not thin.empty:
-            print(
-                "WARNING: pinned month has "
-                f"{all_days - covered} day(s) with no prints and "
-                f"{len(thin)} day(s) under 100 prints; the front-month roll "
-                "exists to avoid exactly this"
-            )
-    else:
-        front_ticks = select_front_month_ticks(ticks, args.expiry_rule)
+    front_ticks = select_front_month_ticks(ticks, args.expiry_rule)
     bars = aggregate_1m(front_ticks)
-    write_bars(bars, args.out)
-    label = args.contract_month or "front-month"
-    print(f"Selected {len(front_ticks):,} {label} rows")
-    print(f"Wrote {len(bars):,} 1m bars to {args.out}")
+    write_frame_csv(bars, out)
+    print(f"Selected {len(front_ticks):,} front-month rows")
+    print(f"Wrote {len(bars):,} 1m bars to {out}")
     return 0
 
 

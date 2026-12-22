@@ -34,7 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import paths  # noqa: E402
 from lib.barsio import normalize_ohlcv_frame, write_bars_csv  # noqa: E402
-from lib.timeutil import TAIPEI_TZ  # noqa: E402
+from lib.calendars import nyse_holes  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, read_taipei  # noqa: E402
 
 INTERVALS = {
     "1m": Interval.in_1_minute,
@@ -42,7 +43,6 @@ INTERVALS = {
     "15m": Interval.in_15_minute,
     "1h": Interval.in_1_hour,
 }
-INTERVAL_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 
 UMC_SESSION_HOURS = set(range(21, 24)) | set(range(0, 6))
 FX_SESSION_HOURS = set(range(0, 24))
@@ -141,6 +141,13 @@ def main(argv: list[str]) -> int:
                 f"range {written['timestamp'].iloc[0]} -> "
                 f"{written['timestamp'].iloc[-1]}"
             )
+            if exchange == "NYSE":
+                # From the last bar before the fetch, so that days the feed
+                # dropped between two runs show as well.
+                stamps = pd.DatetimeIndex(read_taipei(written["timestamp"]))
+                first = max(stamps.searchsorted(frame["timestamp"].iloc[0]) - 1, 0)
+                for hole in nyse_holes(stamps[first:], pd.Timestamp.now(tz=TAIPEI_TZ)):
+                    print(f"WARNING: {label} {hole}")
     return 0
 
 

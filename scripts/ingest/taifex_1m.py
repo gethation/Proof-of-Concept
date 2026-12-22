@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ingest import taifex_ticks as build_qff1_1m  # noqa: E402
 from lib import paths  # noqa: E402
+from lib.barsio import write_frame_csv  # noqa: E402
 
 
 TAIPEI_TZ = "Asia/Taipei"
@@ -54,7 +55,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--raw-dir",
         type=Path,
-        default=Path("data/raw/taifex_time_sales"),
+        default=paths.TAIFEX_RAW,
     )
     parser.add_argument("--timeout", type=int, default=60)
     parser.add_argument(
@@ -101,11 +102,6 @@ def read_bars(path: Path, label: str) -> pd.DataFrame:
         TAIPEI_TZ
     )
     return frame[BAR_COLUMNS].sort_values("timestamp").reset_index(drop=True)
-
-
-def format_timestamps(values: pd.Series) -> pd.Series:
-    formatted = values.dt.strftime("%Y-%m-%d %H:%M:%S%z")
-    return formatted.str.replace(r"(\+|-)(\d{2})(\d{2})$", r"\1\2:\3", regex=True)
 
 
 def report_conflicts(existing: pd.DataFrame, fresh: pd.DataFrame) -> int:
@@ -165,51 +161,22 @@ def session_days(frame: pd.DataFrame) -> pd.Series:
     return pd.Series(shifted.date, index=frame.index)
 
 
-def boundary_session_days(frame: pd.DataFrame) -> set:
-    """Session days a fetch can only half-cover, so must not wholesale replace.
-
-    TAIFEX files a night session under the FOLLOWING trade date, so session day
-    D needs the zip named D (its day half) and the zip named D+1 (its night
-    half). A fetch is therefore half-blind at every edge of its own coverage,
-    not just at the start: the oldest day arrives without its day session, the
-    newest without its night session, and the same happens on both sides of any
-    hole in the middle -- which is exactly what a purchased archive ending where
-    the free 30-day window has not yet begun produces.
-
-    Only the leading edge used to be protected. Merging an archive that stopped
-    on 2026-06-30 into a file already holding 07-01..07-07 replaced three
-    session days with the half the fetch happened to have and dropped 715
-    minutes that no source will ever serve again.
-
-    Returning a day here does not keep it stale: bars the fetch does supply
-    still win minute by minute. It only stops a half-covered day from deleting
-    the half it cannot replace.
-    """
-    days = sorted(set(session_days(frame)))
-    if not days:
-        return set()
-    boundary = {days[0], days[-1]}
-    # A weekend is three calendar days between session days; anything wider is
-    # a hole in the fetch, and the days on either side of it are half-covered.
-    for earlier, later in zip(days, days[1:]):
-        if (later - earlier).days > 3:
-            boundary.update({earlier, later})
-    return boundary
-
-
 def fresh_day_bounds(frame: pd.DataFrame) -> dict:
     """First and last minute the fetch actually holds for each session day.
 
-    Replacement is bounded by these, per day, instead of by one global start.
-    A single global `fresh_start` only ever protected the day containing it:
-    on the trailing day, and on both sides of any interior hole, every existing
-    bar trivially sits after it, so the guard evaporated exactly where a fetch
-    is half-blind and the missing half was deleted for good.
+    TAIFEX files a night session under the FOLLOWING trade date, so session day
+    D needs the zip named D (its day half) and the zip named D+1 (its night
+    half), and a fetch holds half a day at every edge of its coverage: the
+    oldest day, the newest, and both sides of any hole in the middle.
+    Replacing such a day whole deletes the half no source will serve again:
+    merging an archive that stopped on 2026-06-30 into a file already holding
+    07-01..07-07 once dropped 715 minutes that way.
 
-    Bounding per day needs no guess about which days are half-covered. A day
-    the fetch holds in full spans that day completely, so it still replaces
-    everything -- including a wrong-contract bar the fresh capture does not
-    reproduce, which is the case whole-day replacement exists for.
+    Bounding the replacement per day needs no guess about which days are
+    half-covered. A day the fetch holds in full spans that day completely, so
+    it still replaces everything -- including a wrong-contract bar the fresh
+    capture does not reproduce, which is the case whole-day replacement exists
+    for.
     """
     days = session_days(frame)
     timestamps = pd.Series(pd.DatetimeIndex(frame["timestamp"]), index=frame.index)
@@ -231,7 +198,7 @@ def summarize(frame: pd.DataFrame, label: str) -> None:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     product = args.product.strip().upper()
-    out_path = args.out or paths.TAIFEX / f"{product.lower()}1_1m.csv"
+    out_path = args.out or paths.taifex_1m(product)
 
     existing = read_bars(out_path, "cumulative file")
     summarize(existing, "Existing")
@@ -271,14 +238,7 @@ def main(argv: list[str]) -> int:
     # at different minutes, which is exactly what a wrong --expiry-rule
     # produces -- survives untouched and unreported. Since TAIFEX publishes only
     # 30 trading days, a day that ages out that way can never be repaired.
-    #
-    # Only days the fresh capture covers IN FULL are replaced. The oldest zip in
-    # the window opens mid-session -- TAIFEX files a night session under the
-    # following trade date, so the earliest session day arrives with its night
-    # half only -- and replacing that day would delete the day session the fetch
-    # was never going to supply.
     refetched_days = set(session_days(fresh))
-    partial_days = boundary_session_days(fresh)
     day_bounds = fresh_day_bounds(fresh)
     superseded = 0
     orphaned = 0
@@ -336,7 +296,7 @@ def main(argv: list[str]) -> int:
             f"WARNING: {orphaned:,} of the replaced bars had no counterpart in "
             "the fresh capture. A clean re-aggregation reproduces the same "
             "minutes, so this usually means the earlier run used a different "
-            "--expiry-rule or --contract-month and stored another contract."
+            "--expiry-rule and stored another contract."
         )
     print()
     summarize(combined, "Merged")
@@ -349,10 +309,7 @@ def main(argv: list[str]) -> int:
         print(f"\n--dry-run: {out_path} not written")
         return 0
 
-    output = combined.copy()
-    output["timestamp"] = format_timestamps(output["timestamp"])
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    output.to_csv(out_path, index=False)
+    write_frame_csv(combined, out_path)
     print(f"\nWrote {out_path}")
 
     if added == 0 and not conflicts:
