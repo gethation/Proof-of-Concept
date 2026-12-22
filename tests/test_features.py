@@ -41,11 +41,14 @@ def test_missing_sessions():
         rows = [minutes(held[k], 10) for k in (0, 1, 3, 4)]
         # 09-24's night was held and is lacking; 09-25 (a Friday) and 09-28 nobody traded
         assert missed(grid, rows[0].append(rows[1:])) == {"2026-09-29 09:00": 1}
+        shut = replace(grid, halted_nights=("2026-09-24",))  # by the exchange, this product alone
+        assert missed(shut, rows[0].append(rows[1:])) == {}
         whole = [minutes(start, 10) for start in held]
         assert missed(grid, whole[0].append(whole[1:])) == {}
         # on the NYSE clock: two of the witness' nights lacking, one row in each is enough
         nyse = replace(grid, session_model="us_rth")
         assert missed(nyse, whole[0].append(whole[5])) == {"2026-09-30 22:00": 2}
+        assert missed(replace(nyse, halted_nights=("2026-09-29",)), whole[0].append(whole[5])) == {"2026-09-30 22:00": 1}
         assert missed(nyse, whole[0].append([whole[2][:1], whole[4], whole[5]])) == {}
         # an overnight row is no NYSE session, so it does not stand in for the night after it
         ovn = replace(grid, session_model="us_rth_ovn")

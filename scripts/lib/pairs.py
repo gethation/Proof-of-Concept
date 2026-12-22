@@ -126,6 +126,10 @@ class PairSpec:
     # contracts) at 15:00. The day session (08:45-13:45) and the 05:00 close
     # are shared.
     night_start_minute: int = 17 * 60 + 25
+    # Nights TAIFEX shut this product alone, for news on its stock, by the date
+    # they start: https://www.taifex.com.tw/cht/3/tradeHaltAH lists them. The
+    # other products trade on, so without this such a night reads as lost bars.
+    halted_nights: tuple[str, ...] = ()
 
     # The overnight window (us_rth_ovn only). UMC's overnight session -- IBKR
     # exchange OVERNIGHT, 20:00-03:50 New York -- is the only ADR price while
@@ -227,6 +231,7 @@ PAIRS: dict[str, PairSpec] = {
     "ccf_umc": PairSpec(
         name="ccf_umc",
         session_model="us_rth",
+        halted_nights=("2026-12-16",),  # from 17:15; UMC met the press at 18:00
         share_ratio=ADR_SHARE_RATIO,
         multiplier=2000,
         regimes=(

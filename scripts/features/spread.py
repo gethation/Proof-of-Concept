@@ -359,8 +359,7 @@ def build_us_rth(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
         else:
             print(
                 f"Excluding session {day.date()}: {len(group)} US bars but only "
-                f"{len(native)} native TAIFEX bars (a TAIFEX holiday, a thin product, or bars we lack: "
-                "see sessions_missed)"
+                f"{len(native)} native TAIFEX bars"
             )
     us_kept = us_in[us_in["session_day"].isin(kept_days)].copy()
     if us_kept.empty:
@@ -641,8 +640,9 @@ def sessions_missed(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
 
     There is no TAIFEX calendar here, but every product we hold bars of is a
     witness: a session none of them printed in was a holiday, and one that any
-    of them did was held. On the NYSE clock both exchanges have to have been
-    open. A session with a single row counts as had.
+    of them did was held, unless the registry says TAIFEX shut this product.
+    On the NYSE clock both exchanges have to have been open. A session with a
+    single row counts as had.
     """
     held: set[int] = set()
     for path in sorted(spec.tw_bars.parent.glob("*_1m.csv")):
@@ -658,6 +658,8 @@ def sessions_missed(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
         have = set(rows[~ovn_bars(index)].tolist())
         days = nyse_sessions(index[0].date(), index[-1].date())
         held &= set((date_number(days) * 2 + 1).tolist())
+    if spec.halted_nights:
+        held -= set((date_number(pd.DatetimeIndex(spec.halted_nights)) * 2 + 1).tolist())
     lacking = np.array(sorted(s for s in held - have if rows[0] < s < rows[-1]), dtype=np.int64)
     out = np.zeros(len(index), dtype=np.int64)
     np.add.at(out, np.searchsorted(rows, lacking, side="right"), 1)

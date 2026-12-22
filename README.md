@@ -256,7 +256,7 @@ series is neither.
   leg's move against a price that had stopped. **Still open:** the rolling
   mean and sigma mix the two contracts for a whole window after each roll. On
   bars to 2026-12-19 that is 21% of ccf_umc's bars and 13% of qff_tsm's, and
-  19 of ccf_umc_best's 110 trades (174k of its 758k net) were opened there.
+  19 of ccf_umc_best's 111 trades (174k of its 758k net) were opened there.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never
@@ -271,7 +271,9 @@ series is neither.
   session the data lacks takes no entries. The spread file counts them
   (`sessions_missed`): a session is missing if any TAIFEX product we hold
   printed in it, New York was open too on the NYSE clock, and the frame has no
-  row of it. A long weekend or Lunar New Year is a gap with nothing missing.
+  row of it. A long weekend or Lunar New Year is a gap with nothing missing, and
+  so is a night TAIFEX shut one product for news on its stock
+  (`PairSpec.halted_nights`; UMC's on 2026-12-16).
 - **Nothing fills after the close.** The clock runs to 13:45 and 05:00
   inclusive, so those minutes feed the statistics and mark the book, but
   TAIFEX stops at the first second of either. An order signalled a minute

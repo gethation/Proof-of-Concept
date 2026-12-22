@@ -18,7 +18,7 @@
   "period_start": "2026-01-06 22:30:00+08:00",
   "period_end": "2026-12-19 04:59:00+08:00",
   "period_days": 346.2701388888889,
-  "n_trades": 110,
+  "n_trades": 111,
   "cancelled_entries_delay": 1,
   "cancelled_entries_size": 0,
   "cancelled_exits_window": 0,
@@ -55,31 +55,32 @@
       "displacement_ref_price": 1200.0
     }
   ],
-  "net_pnl_twd": 758042.1096388035,
-  "gross_pnl_twd": 1305769.4555341075,
-  "total_costs_twd": 547727.3458953038,
-  "fill_costs_twd": 547727.3458953038,
+  "net_pnl_twd": 757866.3943756396,
+  "gross_pnl_twd": 1309490.6153926684,
+  "total_costs_twd": 551624.2210170287,
+  "fill_costs_twd": 551624.2210170287,
   "funding_twd": 0.0,
   "funding_settlements": 0,
   "funding_trades": 0,
   "funding_paid_twd": 0.0,
   "funding_received_twd": -0.0,
-  "crossing_cost_share": 0.6709523830680642,
-  "period_return": 0.37902105481940174,
-  "win_rate": 0.8363636363636363,
-  "median_ticks": 2.604643548539891,
-  "mean_ticks": 2.9869876163857922,
-  "pct_trades_under_1_tick": 0.24545454545454545,
-  "sharpe_daily": 4.631331107455465,
+  "crossing_cost_share": 0.6697590967250054,
+  "period_return": 0.3789331971878198,
+  "win_rate": 0.8288288288288288,
+  "median_ticks": 2.461628969175804,
+  "mean_ticks": 2.9587586343825873,
+  "pct_trades_under_1_tick": 0.25225225225225223,
+  "sharpe_daily": 4.629961857235602,
   "max_drawdown": -0.03127497236476849,
-  "tw_entry_fill_close_basis": 0.16363636363636364,
-  "tw_exit_fill_close_basis": 0.2545454545454545,
+  "tw_entry_fill_close_basis": 0.16216216216216217,
+  "tw_exit_fill_close_basis": 0.26126126126126126,
   "exit_reasons": {
     "signal": 101,
-    "roll": 9
+    "roll": 9,
+    "end_of_data": 1
   },
   "entries_by_session": {
-    "rth": 110
+    "rth": 111
   },
   "median_entry_delay_minutes": 1.0
 }
