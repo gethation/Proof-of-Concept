@@ -62,13 +62,16 @@ import pandas as pd  # noqa: E402
 
 from lib import paths  # noqa: E402
 from lib.barsio import read_ohlcv, write_frame_csv  # noqa: E402
+from lib.calendars import nyse_sessions  # noqa: E402
 from lib.fx import asof_fx, build_fx_series  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
 from lib.sessions import (  # noqa: E402
     DAY_END_MINUTE,
+    DAY_NS,
     DAY_START_MINUTE,
     NIGHT_END_MINUTE,
     NIGHT_START_MINUTE,
+    asi8_ns,
     minute_of_day,
     ovn_bars,
 )
@@ -593,6 +596,77 @@ def build_us_rth_ovn(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------
+# what a row cannot say about itself: its contract, and what is missing before it
+# --------------------------------------------------------------------------
+
+
+def contract_at(tw_bars: Path, index: pd.DatetimeIndex) -> pd.Series | None:
+    """The contract month behind the futures price at each row, as YYYYMM.
+
+    As of the last bar that names one, like the price itself: where the series
+    has moved to the next month but has not printed yet, the price still
+    standing is the old month's. None if the bars name no month at all.
+    """
+    bars = pd.read_csv(tw_bars)
+    if "contract_month" not in bars or bars["contract_month"].isna().all():
+        return None
+    month = bars["contract_month"]
+    # Bars from a source without months (CCF, 2026-06-30 to 07-07) sit between
+    # two that have one; the same month on both sides is that stretch's month.
+    before, after = month.ffill(), month.bfill()
+    unsure = month.isna() & before.notna() & (before != after)
+    if unsure.any():
+        first = bars["timestamp"][unsure].iloc[0]
+        raise RuntimeError(f"{tw_bars}: the contract changes inside bars that name no month, from {first}")
+    months = pd.Series(before.fillna(after).to_numpy(), index=pd.DatetimeIndex(read_taipei(bars["timestamp"])))
+    months = months.sort_index()
+    return months.reindex(months.index.union(index)).ffill().reindex(index).astype("Int64")
+
+
+def date_number(stamps: pd.DatetimeIndex) -> np.ndarray:
+    """Days since 1970-01-01 of each stamp's own date, whatever its timezone."""
+    return asi8_ns(stamps.tz_localize(None)) // DAY_NS
+
+
+def taifex_sessions(stamps: pd.DatetimeIndex) -> np.ndarray:
+    """Session per bar as 2 x the date it starts on, plus one for a night."""
+    minute = minute_of_day(stamps)
+    return (date_number(stamps) - (minute <= NIGHT_END_MINUTE)) * 2 + ~ovn_bars(stamps)
+
+
+def sessions_missed(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
+    """Per row, how many sessions were held since the row before without this
+    frame having them: a feed that was down, not a market that was shut.
+
+    There is no TAIFEX calendar here, but every product we hold bars of is a
+    witness: a session none of them printed in was a holiday, and one that any
+    of them did was held. On the NYSE clock both exchanges have to have been
+    open. A session with a single row counts as had.
+    """
+    held: set[int] = set()
+    for path in sorted(spec.tw_bars.parent.glob("*_1m.csv")):
+        stamps = pd.DatetimeIndex(read_taipei(pd.read_csv(path, usecols=["timestamp"])["timestamp"]))
+        held.update(np.unique(taifex_sessions(stamps)).tolist())
+    if spec.session_model == "taifex_grid":
+        rows = taifex_sessions(index)
+        have = set(rows.tolist())
+    else:
+        # A NYSE session runs inside the TAIFEX night of the same date. An
+        # overnight row belongs to the date before, so the order holds.
+        rows = date_number(index - pd.Timedelta(hours=12)) * 2 + 1
+        have = set(rows[~ovn_bars(index)].tolist())
+        days = nyse_sessions(index[0].date(), index[-1].date())
+        held &= set((date_number(days) * 2 + 1).tolist())
+    lacking = np.array(sorted(s for s in held - have if rows[0] < s < rows[-1]), dtype=np.int64)
+    out = np.zeros(len(index), dtype=np.int64)
+    np.add.at(out, np.searchsorted(rows, lacking, side="right"), 1)
+    if len(lacking):
+        names = [f"{pd.Timestamp(0) + pd.Timedelta(days=int(s // 2)):%Y-%m-%d}{' night' if s % 2 else ''}" for s in lacking]
+        print(f"MISSING: {len(names)} sessions were held and are not in this frame: {', '.join(names)}")
+    return out
+
+
+# --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
@@ -637,6 +711,14 @@ def main(argv: list[str]) -> int:
         frame = build_us_rth_ovn(spec, args)
     else:
         raise RuntimeError(f"Unknown session model: {spec.session_model}")
+
+    index = pd.DatetimeIndex(frame["timestamp"])
+    frame["sessions_missed"] = sessions_missed(spec, index)
+    month = contract_at(spec.tw_bars, index)
+    if month is None:
+        print("NOTE: the futures bars name no contract month, so the engine cannot see the rolls")
+    else:
+        frame["tw_contract"] = month.to_numpy()
 
     check_output(frame, spec.share_ratio)
     write_frame_csv(frame, out_path)
