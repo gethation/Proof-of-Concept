@@ -460,15 +460,19 @@ def test_window_hole_invalidates():
     spec = synthetic_spec()
     params = Params(window=10, entry_z=2.0, exit_z=0.0)
     early = minutes("2026-01-05 09:00", 15)
-    late = minutes("2026-01-12 09:00", 20)  # 7-day hole
+    late = minutes("2026-01-12 09:00", 20)
     stamps = early.append(late)
     s = base_spread(len(stamps))
-    s[20:26] = 3.0  # spike 5 bars after the hole: window spans it
-    frame = synthetic_frame(s, stamps)
-    result = run_backtest(frame, spec, params)
+    s[20:26] = 3.0  # spike 5 bars after the gap: window spans it
+    result = run_backtest(synthetic_frame(s, stamps, missed=(15,)), spec, params)
     assert len(result["trades"]) == 0, (
         "a window spanning a data hole must not produce entries"
     )
+    # the same week with nothing missing is a holiday, and no reason to stop
+    assert len(run_backtest(synthetic_frame(s, stamps), spec, params)["trades"]) == 1
+    # and a session missing overnight is one, however short the gap
+    stamps = minutes("2026-01-05 22:30", 15).append(minutes("2026-01-07 22:30", 20))
+    assert run_backtest(synthetic_frame(s, stamps, missed=(15,)), spec, params)["trades"].empty
 
 
 def test_hole_guard_off_trades_through_the_hole():
@@ -480,7 +484,7 @@ def test_hole_guard_off_trades_through_the_hole():
     stamps = minutes("2026-01-05 22:30", 15).append(minutes("2026-01-12 22:30", 20))
     s = base_spread(len(stamps))
     s[20:26] = 3.0
-    frame = synthetic_frame(s, stamps)
+    frame = synthetic_frame(s, stamps, missed=(15,))
     assert run_backtest(frame, spec, params)["trades"].empty
     off = run_backtest(frame, spec, replace(params, hole_guard=False))
     assert len(off["trades"]) >= 1, "with the guard off the window ignores the calendar"
@@ -821,11 +825,11 @@ def test_estimator_footprint_spans_hole():
     """estimator footprint spanning a hole takes no entries"""
     spec = synthetic_spec()
     early = minutes("2026-01-05 09:00", 20)
-    late = minutes("2026-01-12 09:00", 40)  # 7-day hole before position 20
+    late = minutes("2026-01-12 09:00", 40)
     stamps = early.append(late)
     s = base_spread(len(stamps))
     s[31:35] = 3.0  # 11 bars after the hole: a 10-bar window has cleared it
-    frame = synthetic_frame(s, stamps)
+    frame = synthetic_frame(s, stamps, missed=(20,))
     base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
     assert len(base["trades"]) == 1, "the plain window has cleared the hole"
     # dev_ewm over 8 bars reaches 10 + 8 - 1 = 17 bars back: still across it

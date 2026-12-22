@@ -186,7 +186,7 @@ def test_exit_across_a_data_hole():
     s = base_spread(80)
     s[30], s[41], s[60] = 3.0, -3.0, 3.0  # entry; exit just after the hole; an ordinary entry later
     s[43] = 3.0  # would be an entry, on a window that still reaches across the hole
-    frame, spec = synthetic_frame(s, stamps), synthetic_spec(session_model="taifex_grid")
+    frame, spec = synthetic_frame(s, stamps, missed=(40,)), synthetic_spec(session_model="taifex_grid")
     out = run_backtest(frame, spec, Params(10, 2.0, 0.5))["trades"]
     assert list(out.entry_signal_ts) == [stamps[30], stamps[60]]
     assert out.exit_signal_ts[0] == stamps[41]
@@ -199,7 +199,7 @@ def test_forced_close_labels():
     """one bar, two reasons to close: halt before roll, roll before the end of the data"""
     fri, mon = minutes("2026-01-09 17:25", 10), minutes("2026-01-12 08:45", 10)
     stamps = fri.append(mon)
-    grid = {"session_model": "taifex_grid", "roll_breaks": (str(mon[0]),), "max_window_gap_days": 9.0}
+    grid = {"session_model": "taifex_grid", "roll_breaks": (str(mon[0]),)}
     # a halt session takes no entry, so the position comes from the session before it
     day = minutes("2026-01-09 08:45", 10)
     (t,), _, _ = run(zs(30, b3=3), day.append(stamps), weekend_force_close=True, **grid)
@@ -230,7 +230,7 @@ def test_nothing_fills_after_the_taifex_close():
     day, night, fri = minutes("2026-01-09 13:41", 5), minutes("2026-01-09 17:25", 10), minutes("2026-01-10 04:56", 5)
     mon = minutes("2026-01-12 08:45", 5)
     assert day[-1].strftime("%H:%M") == "13:45" and fri[-1].strftime("%H:%M") == "05:00"
-    grid = {"session_model": "taifex_grid", "max_window_gap_days": 9.0}
+    grid = {"session_model": "taifex_grid"}
     # entry signalled at 13:44: cancelled, not filled on the row after the close
     trades, result, _ = run(zs(15, b3=3), day.append(night), **grid)
     assert not trades and result["summary"]["cancelled_entries_delay"] == 1

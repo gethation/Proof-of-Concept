@@ -30,8 +30,9 @@ Other rules carried from the measured system (see docs and lib.pairs):
   no native open at the fill bar, the fill is taken at the forward-filled
   close and **labelled** ``close`` -- never silently substituted.
 * An entry that cannot fill within ``max_entry_delay_minutes`` is cancelled.
-* Rolling windows count bars, not time: a window spanning a data hole wider
-  than the widest legitimate weekend is invalid and takes no entries.
+* Rolling windows count bars, not time: a window reaching across a session
+  that was held and is missing from the data is invalid and takes no entries.
+  A market that was shut leaves nothing missing.
 * The z-score's sigma is one of two estimators (``Params.sigma_kind``,
   ``sigma_window``); its mean is always the rolling mean over ``window``.
 * Session masks are derived from lib.pairs, not read from data files.
@@ -117,6 +118,7 @@ REQUIRED_COLUMNS = [
     "fx_close",
     "fair",
     "spread",
+    "sessions_missed",
 ]
 NON_NULL_COLUMNS = [
     "tw_close_filled",
@@ -125,6 +127,7 @@ NON_NULL_COLUMNS = [
     "fx_open",
     "fx_close",
     "spread",
+    "sessions_missed",
 ]
 
 
@@ -196,7 +199,10 @@ def load_spread_frame(path: Path, spec: PairSpec) -> pd.DataFrame:
     frame = pd.read_csv(path)
     missing = set(REQUIRED_COLUMNS).difference(frame.columns)
     if missing:
-        raise RuntimeError(f"{path} is missing columns: {sorted(missing)}")
+        raise RuntimeError(
+            f"{path} is missing columns: {sorted(missing)}. "
+            f"Rebuild it with scripts/features/spread.py --pair {spec.name}"
+        )
     frame = frame.copy()
     frame["timestamp"] = read_taipei(frame["timestamp"])
     frame["tw_was_filled"] = frame["tw_was_filled"].astype(bool)
@@ -368,11 +374,11 @@ class Prepared:
 
     @cached_property
     def holes_before(self) -> np.ndarray:
-        """Per bar, the number of data holes up to it: gaps wider than the
-        widest legitimate weekend."""
-        hole = np.zeros(len(self.frame), dtype=bool)
-        hole[1:] = np.diff(self.ts_ns) > int(self.spec.max_window_gap_days * 24 * 3600 * 1e9)
-        return np.cumsum(hole)
+        """Per bar, the sessions the markets held and the frame lacks up to
+        it, as features/spread.py counted them. Not a gap's length: a long
+        weekend and a holiday are gaps with nothing missing, and one lost
+        Wednesday is missing with no gap longer than any weekend."""
+        return np.cumsum(self.column("sessions_missed"))
 
     @cached_property
     def funding(self) -> dict:
@@ -404,29 +410,25 @@ def compute_signals(
 
     if params.stats_source not in STATS_SOURCES:
         raise ValueError(f"Unknown stats_source {params.stats_source!r}; expected {STATS_SOURCES}")
-    frame_statistics = params.stats_source == "frame"
-    if frame_statistics:
-        # Statistics somebody else kept. Their reach is not known here, so
-        # the hole rule has nothing to test (each bar reaches only itself); a
-        # bar with no statistic has no finite z and is invalid below.
+    spans_hole = np.zeros(n, dtype=bool)
+    if params.stats_source == "frame":
+        # Statistics somebody else kept. Their reach is not known here, so the
+        # hole rule has nothing to test; a bar with no statistic has no finite
+        # z and is invalid below.
         mean, std = frame_stats(frame)
-        first_used = np.arange(n)
     else:
         mean, std, first_used = signal_stats(spread, params)
-    defined = first_used >= 0
-    if not defined.any():
-        raise ValueError(f"the estimators' footprint exceeds the {n} available bars")
-
-    # A rolling window counts bars, not time. Any window that straddles a hole
-    # wider than the widest legitimate weekend averages across a market that
-    # did not exist, so it is invalid for entries. The reach is the window
-    # itself on the default path and the estimators' combined reach otherwise.
-    # The statistics at bar i cover rows [first_used[i], i]; the holes inside
-    # are the ones counted at i and not yet at first_used.
-    spans_hole = np.zeros(n, dtype=bool)
-    if params.hole_guard:  # the live system's window counts bars, not time
-        holes = prepared.holes_before
-        spans_hole[defined] = (holes[defined] - holes[first_used[defined]]) > 0
+        defined = first_used >= 0
+        if not defined.any():
+            raise ValueError(f"the estimators' footprint exceeds the {n} available bars")
+        if params.hole_guard:
+            # A rolling window counts bars, not time. One that straddles a
+            # session the data lacks leaves out prices that were there to be
+            # seen, so it is invalid for entries (the live system trades on).
+            # The statistics at bar i cover rows [first_used[i], i]; the holes
+            # inside are the ones counted at i and not yet at first_used.
+            holes = prepared.holes_before
+            spans_hole[defined] = (holes[defined] - holes[first_used[defined]]) > 0
 
     with np.errstate(invalid="ignore", divide="ignore"):
         z = (spread - mean) / std

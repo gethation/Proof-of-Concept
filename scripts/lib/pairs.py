@@ -160,10 +160,6 @@ class PairSpec:
         if self.tw_lots is not None:
             return int(self.tw_lots)
         return int(round(self.leg_notional_twd / (self.multiplier * tw_price)))
-    # A rolling window counts bars, not time; one spanning a hole wider than
-    # the widest legitimate weekend (~3.2 days) averages across a market that
-    # did not exist and must be invalidated, not traded.
-    max_window_gap_days: float = 3.3
 
     def regime_at(self, ts: pd.Timestamp) -> Regime:
         """The regime in force at ``ts``. Schedules are short; linear scan."""

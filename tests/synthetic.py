@@ -50,6 +50,7 @@ def synthetic_frame(
     fx: float = 1.0,
     ratio: float = 1.0,
     tw_open_missing: frozenset = frozenset(),
+    missed: tuple[int, ...] = (),
 ) -> pd.DataFrame:
     s = np.asarray(spread_values, dtype=float)
     if len(s) != len(timestamps):
@@ -60,6 +61,8 @@ def synthetic_frame(
     tw_open = tw.copy()
     for i in tw_open_missing:
         tw_open[i] = np.nan
+    sessions_missed = np.zeros(len(s), dtype=np.int64)
+    sessions_missed[list(missed)] = 1  # rows the data lacks a session before
     return pd.DataFrame(
         {
             "timestamp": timestamps,
@@ -73,6 +76,7 @@ def synthetic_frame(
             "fx_close": fx,
             "fair": fair,
             "spread": (fair - tw) / (fair + tw) * 200,
+            "sessions_missed": sessions_missed,
         }
     )
 

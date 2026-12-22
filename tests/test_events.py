@@ -53,7 +53,7 @@ def _frame():
     stamps = minutes("2026-01-05 22:30", 60).append(minutes("2026-01-12 22:30", 60))
     s = base_spread(120) * np.linspace(1, 2, 120)
     s[[30, 45, 62, 80, 95]] = [2.5, -2.5, 2.5, -2.5, 2.5]
-    return synthetic_frame(s, stamps).assign(stat_mean=0.05, stat_std=0.7, disp_sell=0.2, disp_buy=0.3)
+    return synthetic_frame(s, stamps, missed=(60,)).assign(stat_mean=0.05, stat_std=0.7, disp_sell=0.2, disp_buy=0.3)
 
 
 def test_shared_prepared_changes_nothing():

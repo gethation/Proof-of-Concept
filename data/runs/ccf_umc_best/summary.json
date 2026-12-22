@@ -18,8 +18,8 @@
   "period_start": "2026-01-06 22:30:00+08:00",
   "period_end": "2026-12-19 04:59:00+08:00",
   "period_days": 346.2701388888889,
-  "n_trades": 88,
-  "cancelled_entries_delay": 2,
+  "n_trades": 106,
+  "cancelled_entries_delay": 1,
   "cancelled_entries_size": 0,
   "cancelled_exits_window": 0,
   "displacement_provenance": "the >= 100 TWD tier is the measured book (2,618 live CCF quote bars at 121.50; validated three independent ways against live fills to ~1%); every other tier is that book's rule at its own tick -- half-tick plus the ADR's half-cent -- derived, not measured",
@@ -55,31 +55,30 @@
       "displacement_ref_price": 1200.0
     }
   ],
-  "net_pnl_twd": 688659.3872135144,
-  "gross_pnl_twd": 1132507.6364035301,
-  "total_costs_twd": 443848.24919001583,
-  "fill_costs_twd": 443848.24919001583,
+  "net_pnl_twd": 831122.2979596287,
+  "gross_pnl_twd": 1360879.5347441162,
+  "total_costs_twd": 529757.2367844873,
+  "fill_costs_twd": 529757.2367844873,
   "funding_twd": 0.0,
   "funding_settlements": 0,
   "funding_trades": 0,
   "funding_paid_twd": 0.0,
   "funding_received_twd": -0.0,
-  "crossing_cost_share": 0.6662023980935228,
-  "period_return": 0.3443296936067572,
-  "win_rate": 0.8295454545454546,
+  "crossing_cost_share": 0.6764782189200931,
+  "period_return": 0.4155611489798144,
+  "win_rate": 0.8679245283018868,
   "median_ticks": 2.792878141040751,
-  "mean_ticks": 3.3734326278135867,
-  "pct_trades_under_1_tick": 0.23863636363636365,
-  "sharpe_daily": 4.441354776503419,
+  "mean_ticks": 3.400568269273263,
+  "pct_trades_under_1_tick": 0.22641509433962265,
+  "sharpe_daily": 5.039699797246612,
   "max_drawdown": -0.030256968958967033,
-  "tw_entry_fill_close_basis": 0.17045454545454544,
-  "tw_exit_fill_close_basis": 0.20454545454545456,
+  "tw_entry_fill_close_basis": 0.16981132075471697,
+  "tw_exit_fill_close_basis": 0.18867924528301888,
   "exit_reasons": {
-    "signal": 87,
-    "end_of_data": 1
+    "signal": 106
   },
   "entries_by_session": {
-    "rth": 88
+    "rth": 106
   },
   "median_entry_delay_minutes": 1.0
 }

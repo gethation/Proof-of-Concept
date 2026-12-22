@@ -94,6 +94,7 @@ def random_case(seed: int):
             "fair": fair,
             "spread": s,
             "overseas_half_spread": np.where(ovn_bars(index), 0.002, np.nan),
+            "sessions_missed": np.append(0, np.diff(asi8_ns(index)) > 3.3 * 86400e9).astype(np.int64),
         }
     )
 
