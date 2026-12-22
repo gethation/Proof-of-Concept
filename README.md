@@ -18,7 +18,7 @@ believe any edge smaller than the cost of crossing two order books.
 ## Branches and tags
 
 `main` carries the core and nothing beyond it: the pair registry, the ingest
-and feature pipeline, the engine and its scaled-entry sibling, the reports,
+and feature pipeline, the engine, the reports,
 and `walk_forward.py` -- no strategy claim in this repo should be made
 without it. Every knob added here defaults to the previous behaviour and is
 pinned by a self-test that proves the default path is bit-identical, so
@@ -158,11 +158,6 @@ scripts/
               spread file, bar by bar and side by side (disp_sell /
               disp_buy), instead of from the registry; every default is the
               original engine bit for bit)
-              scaled.py (1-3 tranches on the frozen entry frame; day/night
-              rung lists; split vs add-on sizing; a close rung that adds the
-              next tranche in the last minutes of a session while the signal
-              is still on; no-rung run is bit-identical to engine.py -- gated
-              on real data before every study)
   report/     grid.py (parameter sweep + tick-based screen)
               equity_chart.py / equity_compare.py (one run, or several runs
               overlaid on one interactive chart)
@@ -175,7 +170,7 @@ scripts/
               sit beside it went with their studies; see docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
 tests/        run.py (all of them; --full adds the real data)
-              test_engine / test_loop / test_events / test_scaled / test_timeutil
+              test_engine / test_loop / test_events / test_timeutil
               parity.py (this engine against a pinned commit's, bit for bit)
               synthetic.py, tapes.py (hand-made and random frames)
 data/
@@ -396,7 +391,7 @@ cell at every span -- that pair's reversion happens across the overnight
 gap, outside the frame's bars). It loses at entry 3.0: the deviation sigma
 runs ~1.2x the level std, so deep nominal thresholds under-trade. It adds
 nothing without the night rule. The night-only two-tranche split
-(`backtest/scaled.py`) must NOT be stacked on it (-0.13, 3 of 8 blocks); it
+(`archive/main-2026-12-22:scripts/backtest/scaled.py`) must NOT be stacked on it (-0.13, 3 of 8 blocks); it
 stays a rejected candidate. And it is 49 trades on the same six months the
 thresholds were chosen on, with the net gain concentrated in one April
 episode (the Sharpe gain is not). Expect about 2.5 to 3 forward, judge it

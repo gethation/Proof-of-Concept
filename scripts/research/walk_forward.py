@@ -5,10 +5,9 @@
 
 The study so far selected everything on one sample: a threshold grid (8
 windows x 12 cells single-threshold, plus 2 windows x 144 day/night cells),
-then a ladder on top. This script replays THAT pipeline with one block of
+then what survived it. This script replays THAT pipeline with one block of
 time held out: select the thresholds on the training blocks by Sharpe, then
-select the ladder given those thresholds, then score the result on the
-held-out block only. Stitching the held-out blocks gives an out-of-sample
+score the result on the held-out block only. Stitching the held-out blocks gives an out-of-sample
 record for the pipeline as a whole, next to a fixed naive baseline, the
 full-sample in-sample best (the optimistic number), and the hindsight best
 per block (the ceiling).
@@ -16,12 +15,10 @@ per block (the ceiling).
 Mechanisms are then tested one at a time on the held-out block. For each
 fold, the selected configuration is knocked along one axis (day entry, day
 exit, night entry, night exit, window) and scored on the test block against
-the alternatives; the ladder is scored against the plain run on the same
-thresholds. A mechanism whose selected side loses on held-out blocks as
+the alternatives. A mechanism whose selected side loses on held-out blocks as
 often as it wins was fitted, not found. Finally each structural claim
 (day exit 0 beats 0.25/0.5; night entry 1.5 is worst; night exit 0.25 beats
-0/0.5; night-only ladder beats plain; time fallback and deep night rungs
-lose) is checked block by block, independently -- direction, not size.
+0/0.5) is checked block by block, independently -- direction, not size.
 
 Every configuration is run ONCE on the full frame; blocks are read off the
 equity curve at session ends. The validated walk-forward invariance makes
@@ -44,7 +41,6 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from backtest.engine import TRADING_DAYS_PER_YEAR, Params, Prepared, build_masks, load_spread_frame, run_backtest  # noqa: E402
-from backtest.scaled import Ladder, run_scaled  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
 
@@ -54,22 +50,6 @@ ENTRY_Z = [1.5, 2.0, 2.5, 3.0]
 EXIT_Z = [0.0, 0.25, 0.5]
 MIN_TRAIN_TRADES = 10
 B0 = Params(2340, 1.5, 0.25)
-
-LADDERS: dict[str, Ladder] = {
-    "plain": Ladder(),
-    "night50_r25": Ladder((0.5, 0.5), (), (0.25,)),
-    "night34_66_r25": Ladder((0.34, 0.66), (), (0.25,)),
-    "night50_r50": Ladder((0.5, 0.5), (), (0.5,)),
-    "night34_66_r50": Ladder((0.34, 0.66), (), (0.5,)),
-    "night3t_r25_75": Ladder((0.34, 0.33, 0.33), (), (0.25, 0.75)),
-    "night50_r25_deep15": Ladder((0.34, 0.33, 0.33), (), (0.25, 1.5)),
-    "split50_r25": Ladder((0.5, 0.5), (0.25,), (0.25,)),
-    "split50_r50": Ladder((0.5, 0.5), (0.5,), (0.5,)),
-    "split75_r50": Ladder((0.75, 0.25), (0.5,), (0.5,)),
-    "day50_r50": Ladder((0.5, 0.5), (0.5,), ()),
-    "split50_r50_t60": Ladder((0.5, 0.5), (0.5,), (0.5,), time_fallback_minutes=60),
-}
-
 
 @dataclass
 class Run:
@@ -201,19 +181,10 @@ def main(argv: list[str]) -> int:
     full_best = select(runs, all_sessions)
     b0 = by_label[label_of(B0)]
 
-    def ladder_runs(params: Params) -> dict[str, Run]:
-        out = {}
-        for name, ladder in LADDERS.items():
-            res = run_scaled(frame, spec, replace(params, funding=args.funding), ladder)
-            eq = res["equity"]["equity"].to_numpy() - (res["equity"]["equity"].iloc[0] - capital)
-            out[name] = to_run(params, name, eq, res["positions"]["exit_ts"] if len(res["positions"]) else [], index, session_id, end_pos, capital)
-        return out
-
     # ---- folds ----
     fold_rows, knock_rows = [], []
-    stitched: dict[str, list[float]] = {k: [] for k in ("pipeline_plain", "pipeline_ladder", "single_only", "B0", "full_best", "hindsight")}
+    stitched: dict[str, list[float]] = {k: [] for k in ("pipeline", "single_only", "B0", "full_best", "hindsight")}
     stitched_sessions: list[np.ndarray] = []
-    ladder_cache: dict[str, dict[str, Run]] = {}
 
     for b, name in enumerate(block_names):
         test = np.flatnonzero(block_id == b)
@@ -222,14 +193,6 @@ def main(argv: list[str]) -> int:
         sel_single = select(runs, train, kinds=("single",))
         hind = select(runs, test)
         lab = label_of(sel.params)
-        if lab not in ladder_cache:
-            ladder_cache[lab] = ladder_runs(sel.params)
-        lads = ladder_cache[lab]
-        sel_ladder_name = max(
-            (k for k in lads if trades_on(lads[k], train) >= MIN_TRAIN_TRADES),
-            key=lambda k: sharpe_on(lads[k], train),
-        )
-        sel_ladder = lads[sel_ladder_name]
 
         row = {
             "test_block": name,
@@ -239,10 +202,6 @@ def main(argv: list[str]) -> int:
             "sel_test_sharpe": sharpe_on(sel, test),
             "sel_test_net": net_on(sel, test),
             "sel_test_trades": trades_on(sel, test),
-            "sel_ladder": sel_ladder_name,
-            "ladder_train_sharpe": sharpe_on(sel_ladder, train),
-            "ladder_test_sharpe": sharpe_on(sel_ladder, test),
-            "ladder_test_net": net_on(sel_ladder, test),
             "single_selected": label_of(sel_single.params),
             "single_test_sharpe": sharpe_on(sel_single, test),
             "single_test_net": net_on(sel_single, test),
@@ -256,7 +215,7 @@ def main(argv: list[str]) -> int:
         }
         fold_rows.append(row)
         stitched_sessions.append(test)
-        for key, r in (("pipeline_plain", sel), ("pipeline_ladder", sel_ladder), ("single_only", sel_single), ("B0", b0), ("full_best", full_best), ("hindsight", hind)):
+        for key, r in (("pipeline", sel), ("single_only", sel_single), ("B0", b0), ("full_best", full_best), ("hindsight", hind)):
             se = r.session_equity
             stitched[key].append((np.diff(se) / se[:-1])[test])
 
@@ -295,22 +254,13 @@ def main(argv: list[str]) -> int:
                 "test_gap_vs_best_alt": float(sharpe_on(sel, test) - np.nanmax(alt_s)),
                 "wins_on_test": bool(sharpe_on(sel, test) > np.nanmean(alt_s)),
             })
-        knock_rows.append({
-            "test_block": name,
-            "mechanism": "ladder_vs_plain",
-            "selected_value": sel_ladder_name,
-            "train_gap_vs_alts": float(sharpe_on(sel_ladder, train) - sharpe_on(lads["plain"], train)),
-            "test_gap_vs_alts": float(sharpe_on(sel_ladder, test) - sharpe_on(lads["plain"], test)),
-            "test_gap_vs_best_alt": float(sharpe_on(sel_ladder, test) - sharpe_on(lads["plain"], test)),
-            "wins_on_test": bool(sharpe_on(sel_ladder, test) > sharpe_on(lads["plain"], test)),
-        })
 
     pd.set_option("display.width", 260)
     folds = pd.DataFrame(fold_rows)
     print("== Folds: select on the other blocks, score on the held-out block ==")
     print(folds[["test_block", "test_sessions", "selected", "sel_train_sharpe", "sel_test_sharpe", "sel_test_net", "sel_test_trades", "sel_rank_pct_on_test"]].round(3).to_string(index=False))
     print()
-    print(folds[["test_block", "sel_ladder", "ladder_train_sharpe", "ladder_test_sharpe", "ladder_test_net", "single_selected", "single_test_sharpe", "B0_test_sharpe", "B0_test_net", "fullbest_test_sharpe", "hindsight", "hindsight_test_sharpe"]].round(3).to_string(index=False))
+    print(folds[["test_block", "single_selected", "single_test_sharpe", "B0_test_sharpe", "B0_test_net", "fullbest_test_sharpe", "hindsight", "hindsight_test_sharpe"]].round(3).to_string(index=False))
 
     print("\n== Stitched out-of-sample record (held-out blocks only) ==")
     stitched_table = []
@@ -320,7 +270,7 @@ def main(argv: list[str]) -> int:
         stitched_table.append({"arm": key, "sessions": len(r), "oos_sharpe": s, "oos_return": float(np.prod(1 + r) - 1)})
     st = pd.DataFrame(stitched_table)
     print(st.round(3).to_string(index=False))
-    print("  full_best/hindsight are in-sample by construction (they saw the test block); pipeline_* and single_only did not.")
+    print("  full_best/hindsight are in-sample by construction (they saw the test block); pipeline and single_only did not.")
 
     knocks = pd.DataFrame(knock_rows)
     print("\n== Knock-one-out on the held-out block: selected setting vs the alternatives on the same axis ==")
@@ -365,29 +315,6 @@ def main(argv: list[str]) -> int:
             "off_diag_best_minus_diag_best": float(off_best - diag_best),
         })
     print(pd.DataFrame(rows).to_string(index=False))
-
-    print("\n== Ladder claims per block on fixed thresholds (biased by threshold selection; tests the ladder mechanism only) ==")
-    for lab in sorted({label_of(full_best.params), label_of(Params(2340, 1.5, 0.0, 3.0, 0.0))}):
-        params = by_label[lab].params if lab in by_label else Params(2340, 1.5, 0.0, 3.0, 0.0)
-        if lab not in ladder_cache:
-            ladder_cache[lab] = ladder_runs(params)
-        lads = ladder_cache[lab]
-        tab = []
-        for b, name in enumerate(block_names):
-            test = np.flatnonzero(block_id == b)
-            plain = sharpe_on(lads["plain"], test)
-            tab.append({
-                "block": name,
-                "plain": plain,
-                "night34_66_r25 - plain": sharpe_on(lads["night34_66_r25"], test) - plain,
-                "night50_r25 - plain": sharpe_on(lads["night50_r25"], test) - plain,
-                "split50_r50 - plain": sharpe_on(lads["split50_r50"], test) - plain,
-                "day50_r50 - plain": sharpe_on(lads["day50_r50"], test) - plain,
-                "t60 - split50_r50": sharpe_on(lads["split50_r50_t60"], test) - sharpe_on(lads["split50_r50"], test),
-                "deep1.5 - night3t": sharpe_on(lads["night50_r25_deep15"], test) - sharpe_on(lads["night3t_r25_75"], test),
-            })
-        print(f"-- thresholds {lab} --")
-        print(pd.DataFrame(tab).round(3).to_string(index=False))
 
     out_dir = paths.run_dir(
         f"study_walk_forward_{args.scheme}" + ("_funding" if args.funding else "")
