@@ -271,6 +271,17 @@ def test_funding_bars():
     assert abs(t.funding_twd - -(0.003 * perp[9] + 0.004 * perp[12])) < 1e-9
 
 
+def test_infinite_z_is_no_signal():
+    """a bar with an infinite z opens nothing and closes nothing, either side"""
+    stamps = minutes("2026-01-06 09:00", 20)
+    for side in (1, -1):
+        flat, holding = side * zs(20), side * zs(20, b3=3)
+        flat[5], holding[9] = side * np.inf, -side * np.inf
+        assert run(flat, stamps, params())[0] == []
+        (t,), _, _ = run(holding, stamps, params())
+        assert t.exit_reason == "end_of_data"
+
+
 # ---- the marks and the two cash accounts, by hand ----
 
 
