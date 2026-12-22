@@ -1031,9 +1031,8 @@ def run_backtest(
 # --------------------------------------------------------------------------
 
 
-def sharpe_ratio(daily_equity: np.ndarray) -> float:
-    """Annualised Sharpe of an equity curve sampled once a trading day."""
-    returns = np.diff(daily_equity) / daily_equity[:-1]
+def sharpe_ratio(returns: np.ndarray) -> float:
+    """Annualised Sharpe of one return per trading day."""
     if len(returns) < 2 or not returns.std(ddof=1) > 0:
         return float("nan")
     return float(returns.mean() / returns.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR))
@@ -1051,7 +1050,8 @@ def summarise(
     cancelled_exits: int = 0,
 ) -> dict:
     n_trades = len(trades)
-    sharpe = sharpe_ratio(equity[sharpe_sample_bars(spec, index, session_id)])
+    daily = equity[sharpe_sample_bars(spec, index, session_id)]
+    sharpe = sharpe_ratio(np.diff(daily) / daily[:-1])
 
     running_max = np.maximum.accumulate(equity)
     max_drawdown = float(((equity - running_max) / running_max).min())

@@ -83,6 +83,7 @@ conda run -n ConceptProof python tests/run.py --full               # before a co
 conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
 conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
+conda run -n ConceptProof python scripts/research/walk_forward.py --pair ccf_umc   # does picking on the past pay on the month after?
 conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
 conda run -n ConceptProof python scripts/report/grid.py --profile live --pair ccf_umc       # the grid around it
 conda run -n ConceptProof python scripts/report/live_parity.py --pair ccf_umc               # this engine against the live record
@@ -163,10 +164,11 @@ scripts/
               live_parity.py (this engine against Project Lux's live record,
               opened read-only: statistics, decisions, fills, history ->
               reports/live_parity_<pair>.md, not tracked)
-  research/   walk_forward.py (block walk-forward over a whole selection
-              pipeline -- choose on one block, score on the next -- so a rule
-              that only fits its sample says so. The study tools that used to
-              sit beside it went with their studies; see docs/index.md)
+  research/   walk_forward.py (pick the thresholds on everything before a
+              month, score the pick on that month, for every month of either
+              pair -- so a cell that only fits its sample says so. The study
+              tools that used to sit beside it went with their studies; see
+              docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
 tests/        run.py (all of them; --full adds the real data)
               test_engine / test_loop / test_events / test_cli / test_timeutil
