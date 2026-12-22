@@ -1104,6 +1104,10 @@ def test_funding_booked_at_next_bar():
     off, on, _, _ = _funding_case({}, side_up=False, extra_stamps=[between])
     trade = on["trades"].iloc[0]
     assert trade["funding_settlements"] == 1, "a settlement between bars must still be booked"
+    # the record says the file starts after this trade was opened (31), not before
+    assert on["summary"]["funding_file"]["trades_opened_before_first"] == 1
+    late = _funding_case({5: 0.0}, side_up=False, extra_stamps=[between])[1]["summary"]["funding_file"]
+    assert (late["first"], late["trades_opened_before_first"]) == (str(stamps[5]), 0)
     assert abs(trade["funding_twd"]) > 0
 
 

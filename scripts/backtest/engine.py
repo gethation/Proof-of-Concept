@@ -989,6 +989,12 @@ def run_backtest(
     )
     if spec.tw_lots is not None:
         summary["tw_lots"] = int(spec.tw_lots)
+    if funding is not None:
+        # a settlement the file does not hold was charged as zero
+        early = int((trades_df["entry_ts"] < funding["first"]).sum()) if len(trades_df) else 0
+        summary["funding_file"] = {
+            "first": str(funding["first"]), "last": str(funding["last"]), "trades_opened_before_first": early,
+        }
     if params.stats_source == "frame":
         summary["statistics"] = frame_stats_record(frame)
     if frame_book:

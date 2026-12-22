@@ -359,7 +359,8 @@ def build_us_rth(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
         else:
             print(
                 f"Excluding session {day.date()}: {len(group)} US bars but only "
-                f"{len(native)} native TAIFEX bars (TAIFEX likely closed)"
+                f"{len(native)} native TAIFEX bars (a TAIFEX holiday, a thin product, or bars we lack: "
+                "see sessions_missed)"
             )
     us_kept = us_in[us_in["session_day"].isin(kept_days)].copy()
     if us_kept.empty:
