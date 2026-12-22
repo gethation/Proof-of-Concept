@@ -45,7 +45,6 @@ from backtest.engine import Prepared, load_spread_frame, run_backtest, settings_
 from backtest.params import Params, recorded_params  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.profiles import expand_profile  # noqa: E402
-from lib.sessions import sharpe_sample_bars  # noqa: E402
 
 WINDOWS = [390, 780, 1170, 1560, 1950, 2340, 3120, 3900]
 NIGHT_WINDOWS = [2340, 3120]  # where day and night get thresholds of their own
@@ -144,7 +143,7 @@ def main(argv: list[str]) -> int:
     frame = load_spread_frame(args.spread_file or paths.feature(spec.name, "spread_1m"), spec)
     prepared = Prepared(frame, spec)
     index = prepared.index
-    sample = np.flatnonzero(sharpe_sample_bars(spec, index, prepared.masks[0]))
+    sample = prepared.sharpe_sample
     # a day is named by its last bar less the hours a night runs past midnight
     days = (index[sample] - pd.Timedelta(hours=6)).normalize()
     summary: dict = {}

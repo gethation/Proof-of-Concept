@@ -355,6 +355,11 @@ class Prepared:
         return self._shared(roll_bars(can_close, self.frame["tw_contract"]))
 
     @cached_property
+    def sharpe_sample(self) -> np.ndarray:
+        """The bars ``sharpe_daily`` samples equity on: one a trading day."""
+        return np.flatnonzero(sharpe_sample_bars(self.spec, self.index, self.masks[0]))
+
+    @cached_property
     def is_night(self) -> np.ndarray:
         if self.spec.session_model != "taifex_grid":
             return np.zeros(len(self.frame), dtype=bool)
@@ -983,6 +988,7 @@ def run_backtest(
         equity,
         index,
         session_id,
+        prepared.sharpe_sample,
         spec,
         params,
         cancelled_delay,
@@ -1051,6 +1057,7 @@ def summarise(
     equity: np.ndarray,
     index: pd.DatetimeIndex,
     session_id: np.ndarray,
+    sample: np.ndarray,
     spec: PairSpec,
     params: Params,
     cancelled_delay: int,
@@ -1058,7 +1065,7 @@ def summarise(
     cancelled_exits: int = 0,
 ) -> dict:
     n_trades = len(trades)
-    daily = equity[sharpe_sample_bars(spec, index, session_id)]
+    daily = equity[sample]
     sharpe = sharpe_ratio(np.diff(daily) / daily[:-1])
 
     running_max = np.maximum.accumulate(equity)
