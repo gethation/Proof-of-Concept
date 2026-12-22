@@ -155,14 +155,17 @@ class Params:
     def sigma_bars(self) -> int:
         return self.window if self.sigma_window is None else int(self.sigma_window)
 
-    def tag(self) -> str:
-        """The settings as a name: the cell, then every knob away from its default."""
-        parts = [f"w{self.window}", f"e{self.entry_z:g}", f"x{self.exit_z:g}"]
+    def cell_tag(self) -> str:
+        return f"w{self.window}_e{self.entry_z:g}_x{self.exit_z:g}"
+
+    def knobs_tag(self) -> str:
+        """Every knob away from its default as a name suffix; '' when none is."""
+        out = ""
         for f in KNOBS:
             value = getattr(self, f.name)
             if value != f.default and f.metadata["tag"]:
-                parts.append(f.metadata["tag"].format(value))
-        return "_".join(parts)
+                out += "_" + f.metadata["tag"].format(value)
+        return out
 
 
 KNOBS = tuple(f for f in fields(Params) if f.metadata)

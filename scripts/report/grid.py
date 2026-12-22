@@ -2,12 +2,12 @@
 
     python scripts/report/grid.py --pair ccf_umc
     python scripts/report/grid.py --pair qff_tsm --windows 390,1950,3900
+    python scripts/report/grid.py --pair qff_tsm --sigma-kind dev_ewm --sigma-window 995 --night-entry-z 2.5
     python scripts/report/grid.py --pair ccf_umc --profile live
 
-``--profile`` sweeps the three axes over a settings profile (lib/profiles.py)
-instead of over the registry entry: every cell keeps the profile's other
-knobs -- its pair, estimator, sizing, FX book -- and only window, entry_z and
-exit_z move.
+Every flag of engine.py works here and holds for the whole grid; only the
+three axes move. ``--profile`` starts from a settings profile
+(lib/profiles.py), whose own cell is dropped for the axes.
 
 The screen encodes one idea: a configuration that earns sub-tick amounts has
 not been shown to work, however good its Sharpe looks. A bid-ask spread can
@@ -26,6 +26,8 @@ back to the unscreened best and labelled it "screened"; this one refuses to.
 from __future__ import annotations
 
 import argparse
+import itertools
+import json
 import sys
 from pathlib import Path
 
@@ -36,58 +38,48 @@ import pandas as pd  # noqa: E402
 
 from dataclasses import replace  # noqa: E402
 
-from backtest import engine  # noqa: E402
-from backtest.engine import Auditor, Params, Prepared, load_spread_frame, run_backtest  # noqa: E402
+from backtest.audit import Auditor  # noqa: E402
+from backtest.cli import add_settings, params_from_args, spec_from_args, stamp_overrides  # noqa: E402
+from backtest.engine import Prepared, load_spread_frame, run_backtest, settings_tag  # noqa: E402
+from backtest.params import recorded_params  # noqa: E402
 from lib import paths  # noqa: E402
-from lib.pairs import get_pair  # noqa: E402
-from lib.profiles import get_profile  # noqa: E402
+from lib.profiles import expand_profile  # noqa: E402
 
 DEFAULT_WINDOWS = "390,780,1170,1560,1950,2340,3120,3900"
 DEFAULT_ENTRY_Z = "1.5,2.0,2.5,3.0"
 DEFAULT_EXIT_Z = "0.0,0.25,0.5"
 
-MIN_TRADES = 15
-MIN_MEDIAN_TICKS = 2.0
-MAX_SUB_TICK_SHARE = 0.15
+SCREEN = {"min_trades": 15, "min_median_ticks": 2.0, "max_sub_tick_share": 0.15}
+MEASURED = {  # column: the summary's name for it, where it differs
+    "n_trades": None, "net_pnl_twd": None, "period_return": None, "median_ticks": None,
+    "pct_under_1_tick": "pct_trades_under_1_tick", "sharpe_session": None, "max_drawdown": None,
+    "crossing_cost_share": None, "win_rate": None,
+}
 
 
-def parse_floats(text: str) -> list[float]:
+def numbers(text: str) -> list[float]:
     return [float(part) for part in text.split(",") if part.strip()]
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("--pair", required=True)
-    parser.add_argument(
-        "--profile",
-        default=None,
-        help="Sweep over a settings profile (lib/profiles.py), e.g. 'live', "
-        "instead of over the registry entry.",
-    )
-    parser.add_argument("--windows", default=DEFAULT_WINDOWS, help="bars, comma-separated")
-    parser.add_argument("--entry-z", default=DEFAULT_ENTRY_Z)
-    parser.add_argument("--exit-z", default=DEFAULT_EXIT_Z)
-    parser.add_argument("--spread-file", type=Path, default=None)
-    parser.add_argument(
-        "--entry-sessions",
-        choices=["all", "rth"],
-        default=None,
-        help="us_rth_ovn only: which sessions may OPEN a position.",
-    )
-    parser.add_argument(
-        "--exit-sessions",
-        choices=["all", "rth"],
-        default=None,
-        help="us_rth_ovn only: which sessions may CLOSE a position.",
-    )
-    parser.add_argument(
-        "--overseas-fee",
-        choices=["bps", "ibkr"],
-        default=None,
-        help="Override the overseas-leg fee model.",
-    )
-    parser.add_argument("--tag", default=None)
+    parser.add_argument("--profile", default=None, help="Sweep over a settings profile (lib/profiles.py), e.g. 'live'.")
+    parser.add_argument("--windows", type=numbers, default=DEFAULT_WINDOWS, help="bars, comma-separated")
+    parser.add_argument("--entry-z", type=numbers, default=DEFAULT_ENTRY_Z, help="comma-separated")
+    parser.add_argument("--exit-z", type=numbers, default=DEFAULT_EXIT_Z, help="comma-separated")
+    add_settings(parser)
+    parser.add_argument("--tag", default=None, help="Run directory name under data/runs/")
     return parser.parse_args(argv)
+
+
+def without_cell(argv: list[str]) -> list[str]:
+    """A profile's argv less its own cell: here those three are the axes."""
+    argv = list(argv)
+    for flag in ("--window", "--entry-z", "--exit-z"):
+        at = argv.index(flag)
+        del argv[at : at + 2]
+    return argv
 
 
 def neighbour_ok(
@@ -118,129 +110,80 @@ def neighbour_ok(
 
 
 def main(argv: list[str]) -> int:
-    args = parse_args(argv)
-    base = None  # the profile's Params; None is the engine's defaults, as before
-    if args.profile:
-        profile = get_profile(args.profile, args.pair)
-        typed = engine.parse_args(profile.argv)
-        spec = engine.spec_from_args(typed)
-        base = engine.params_from_args(typed)
-        print(f"profile {args.profile}: {' '.join(profile.argv)}")
+    argv, profile = expand_profile(argv)
+    if profile is not None:
+        argv = without_cell(argv)
+        print("profile ->", " ".join(argv))
         for gap in profile.not_emulated:
             print("  not emulated:", gap)
-    else:
-        spec = get_pair(args.pair)
-    if args.entry_sessions:
-        spec = replace(spec, entry_sessions=args.entry_sessions)
-    if args.exit_sessions:
-        spec = replace(spec, exit_sessions=args.exit_sessions)
-    if args.overseas_fee:
-        spec = replace(
-            spec,
-            overseas_fee_model={"bps": "bps", "ibkr": "ibkr_adr"}[args.overseas_fee],
-        )
-    windows = [int(w) for w in parse_floats(args.windows)]
-    entry_zs = parse_floats(args.entry_z)
-    exit_zs = parse_floats(args.exit_z)
+    args = parse_args(argv)
+    axes = {"window": [int(w) for w in args.windows], "entry_z": args.entry_z, "exit_z": args.exit_z}
+    args.window, args.entry_z, args.exit_z = (values[0] for values in axes.values())
+    spec, base = spec_from_args(args), params_from_args(args)
 
-    spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
-    frame = load_spread_frame(spread_path, spec)
-    print(
-        f"{spec.name}: {len(frame):,} bars, grid "
-        f"{len(windows)}x{len(entry_zs)}x{len(exit_zs)} = "
-        f"{len(windows) * len(entry_zs) * len(exit_zs)} cells"
-    )
-    if spec.entry_sessions != "all" or spec.exit_sessions != "all":
-        print(
-            f"session policy: entries={spec.entry_sessions}, "
-            f"exits={spec.exit_sessions}"
-        )
+    frame = load_spread_frame(args.spread_file or paths.feature(spec.name, "spread_1m"), spec)
+    cells = list(itertools.product(*axes.values()))
+    print(f"{spec.name}: {len(frame):,} bars, grid {'x'.join(str(len(v)) for v in axes.values())} = {len(cells)} cells")
+    if (spec.entry_sessions, spec.exit_sessions) != ("all", "all"):
+        print(f"session policy: entries={spec.entry_sessions}, exits={spec.exit_sessions}")
     print(f"overseas fee model: {spec.overseas_fee_model}")
-    print(f"displacement: {spec.displacement_provenance}\n")
 
-    rows = []
+    rows, summary = [], {}
     prepared = Prepared(frame, spec)
-    book = base or Params(window=windows[0], entry_z=entry_zs[0], exit_z=exit_zs[0])
-    auditor = Auditor(frame, spec, displacement_scale=book.displacement_scale, book_cost=book.book_cost)
-    for window in windows:
-        for entry_z in entry_zs:
-            for exit_z in exit_zs:
-                if base is None:
-                    params = Params(window=window, entry_z=entry_z, exit_z=exit_z)
-                else:
-                    params = replace(base, window=window, entry_z=entry_z, exit_z=exit_z)
-                result = run_backtest(frame, spec, params, prepared)
-                auditor.check(result["trades"])
-                summary = result["summary"]
-                rows.append(
-                    {
-                        "window": window,
-                        "entry_z": entry_z,
-                        "exit_z": exit_z,
-                        "n_trades": summary["n_trades"],
-                        "net_pnl_twd": summary.get("net_pnl_twd", 0.0),
-                        "period_return": summary.get("period_return", 0.0),
-                        "median_ticks": summary.get("median_ticks", float("nan")),
-                        "pct_under_1_tick": summary.get(
-                            "pct_trades_under_1_tick", float("nan")
-                        ),
-                        "sharpe_session": summary.get("sharpe_session", float("nan")),
-                        "max_drawdown": summary.get("max_drawdown", float("nan")),
-                        "crossing_cost_share": summary.get(
-                            "crossing_cost_share", float("nan")
-                        ),
-                        "win_rate": summary.get("win_rate", float("nan")),
-                    }
-                )
-        print(f"  window {window} done")
+    auditor = Auditor(frame, spec, displacement_scale=base.displacement_scale, book_cost=base.book_cost)
+    for window, entry_z, exit_z in cells:
+        result = run_backtest(frame, spec, replace(base, window=window, entry_z=entry_z, exit_z=exit_z), prepared)
+        auditor.check(result["trades"])
+        summary = result["summary"]
+        rows.append(
+            {"window": window, "entry_z": entry_z, "exit_z": exit_z}
+            | {column: summary.get(key or column, float("nan")) for column, key in MEASURED.items()}
+        )
 
     table = pd.DataFrame(rows)
     grid_median = float(table["sharpe_session"].median(skipna=True))
-    axes = {
-        "window": sorted(windows),
-        "entry_z": sorted(entry_zs),
-        "exit_z": sorted(exit_zs),
+    ordered = {name: sorted(values) for name, values in axes.items()}
+    table["pass_trades"] = table["n_trades"] >= SCREEN["min_trades"]
+    table["pass_median_ticks"] = table["median_ticks"] >= SCREEN["min_median_ticks"]
+    table["pass_sub_tick"] = table["pct_under_1_tick"] <= SCREEN["max_sub_tick_share"]
+    table["pass_neighbours"] = table.apply(lambda row: neighbour_ok(row, table, ordered, grid_median), axis=1)
+    table["passes_screen"] = table.filter(like="pass_").all(axis=1)
+    survivors = table[table["passes_screen"]].sort_values("sharpe_session", ascending=False)
+
+    # What was swept over what: the directory's name says it only in part,
+    # and grid.csv alone cannot say which pair, settings or weeks it is about.
+    settings = recorded_params(base)
+    for name in axes:
+        del settings[name]
+    if args.sigma_window is None:
+        settings["sigma_window"] = None  # each cell's own window
+    record = {
+        "kind": "grid", "pair": spec.name, "entry_sessions": spec.entry_sessions,
+        "exit_sessions": spec.exit_sessions, "overseas_fee_model": spec.overseas_fee_model,
+        "params": settings, "axes": axes,
+        **{key: summary[key] for key in ("bars", "sessions", "period_start", "period_end", "displacement_provenance")},
+        "screen": {**SCREEN, "min_neighbour_mean_sharpe": grid_median},
+        "cells": len(table), "passed": len(survivors),
     }
+    if spec.tw_lots is not None:
+        record["tw_lots"] = spec.tw_lots
+    stamp_overrides(record, args)
 
-    table["pass_trades"] = table["n_trades"] >= MIN_TRADES
-    table["pass_median_ticks"] = table["median_ticks"] >= MIN_MEDIAN_TICKS
-    table["pass_sub_tick"] = table["pct_under_1_tick"] <= MAX_SUB_TICK_SHARE
-    table["pass_neighbours"] = table.apply(
-        lambda row: neighbour_ok(row, table, axes, grid_median), axis=1
-    )
-    table["passes_screen"] = (
-        table["pass_trades"]
-        & table["pass_median_ticks"]
-        & table["pass_sub_tick"]
-        & table["pass_neighbours"]
-    )
-
-    tag = args.tag or (
-        f"grid_{spec.name}"
-        + ("_inrth" if spec.entry_sessions == "rth" else "")
-        + ("_outrth" if spec.exit_sessions == "rth" else "")
-        + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
-        + (f"_{args.profile}" if args.profile else "")
-    )
-    out_dir = paths.run_dir(tag)
+    out_dir = paths.run_dir(args.tag or f"grid_{spec.name}" + settings_tag(args, base, summary))
     out_dir.mkdir(parents=True, exist_ok=True)
     table.to_csv(out_dir / "grid.csv", index=False)
-    survivors = table[table["passes_screen"]].sort_values(
-        "sharpe_session", ascending=False
-    )
     survivors.to_csv(out_dir / "survivors.csv", index=False)
+    (out_dir / "summary.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
-    with pd.option_context("display.width", 200, "display.max_rows", 500):
-        display_cols = [
-            "window", "entry_z", "exit_z", "n_trades", "net_pnl_twd",
-            "median_ticks", "pct_under_1_tick", "sharpe_session", "passes_screen",
-        ]
-        print("\nfull grid:")
-        print(table[display_cols].to_string(index=False, float_format=lambda v: f"{v:.3f}"))
-
+    shown = [
+        "window", "entry_z", "exit_z", "n_trades", "net_pnl_twd",
+        "median_ticks", "pct_under_1_tick", "sharpe_session", "passes_screen",
+    ]
+    print("\nfull grid:")
+    print(table[shown].to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print(
-        f"\nscreen: >= {MIN_TRADES} trades, median >= {MIN_MEDIAN_TICKS} ticks, "
-        f"<= {MAX_SUB_TICK_SHARE:.0%} under 1 tick, neighbour mean Sharpe >= "
+        f"\nscreen: >= {SCREEN['min_trades']} trades, median >= {SCREEN['min_median_ticks']} ticks, "
+        f"<= {SCREEN['max_sub_tick_share']:.0%} under 1 tick, neighbour mean Sharpe >= "
         f"grid median ({grid_median:.2f})"
     )
     if survivors.empty:
@@ -251,11 +194,7 @@ def main(argv: list[str]) -> int:
         )
     else:
         print(f"\n{len(survivors)} of {len(table)} cells passed the screen:")
-        print(
-            survivors[display_cols].to_string(
-                index=False, float_format=lambda v: f"{v:.3f}"
-            )
-        )
+        print(survivors[shown].to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print(f"\nNOTE on displacement: {spec.displacement_provenance}")
     print(f"Wrote {out_dir}")
     return 0

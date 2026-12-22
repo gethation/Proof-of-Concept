@@ -96,7 +96,7 @@ def test_two_different_runs_have_two_names():
     variants += [("another file", [*cell, "--spread-file", "data/features/y/spread_1m.csv"])]
     for what, argv in variants:
         args = parse_args(argv)
-        name = params_from_args(args).tag() + overrides_tag(args)
+        name = params_from_args(args).knobs_tag() + overrides_tag(args)
         # these two are named by the fingerprint of what they read, which needs a run
         if what in ("book_cost", "stats_source"):
             continue

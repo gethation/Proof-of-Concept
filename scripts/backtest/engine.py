@@ -1193,11 +1193,11 @@ def record_files(result: dict) -> dict[str, str]:
     }
 
 
-def run_name(args: argparse.Namespace, spec: PairSpec, params: Params, summary: dict) -> str:
-    """A run's default directory: the pair and everything asked of it that is
-    not a default. A measured book and somebody else's statistics are named
-    by their fingerprints, so two measurements of one pair cannot meet there."""
-    out = f"{spec.name}_{params.tag()}" + overrides_tag(args)
+def settings_tag(args: argparse.Namespace, params: Params, summary: dict) -> str:
+    """Everything asked of a run besides the pair and the cell, as a name
+    suffix. A measured book and somebody else's statistics are named by their
+    fingerprints, so two measurements of one pair cannot share a directory."""
+    out = params.knobs_tag() + overrides_tag(args)
     for prefix, block in (("book", "book"), ("stats", "statistics")):
         if block in summary:
             out += f"_{prefix}{summary[block]['fingerprint']}"
@@ -1228,7 +1228,8 @@ def main(argv: list[str]) -> int:
     if params.fx_accounts:
         print("FX account ledger closes")
     print(json.dumps(result["summary"], indent=2, default=str))
-    out_dir = paths.run_dir(args.tag or run_name(args, spec, params, result["summary"]))
+    name = f"{spec.name}_{params.cell_tag()}" + settings_tag(args, params, result["summary"])
+    out_dir = paths.run_dir(args.tag or name)
     write_run(result, out_dir)
     print(f"Wrote {out_dir}")
     return 0
