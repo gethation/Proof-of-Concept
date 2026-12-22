@@ -36,13 +36,6 @@ Two market structures decide what index the formula is evaluated on:
     file carries ``overseas_half_spread`` (USD) for the engine's cost. NaN on
     RTH rows, whose cost stays the registry's measured displacement.
 
-``us_ovn``  The us_rth_ovn window and nothing else, over the span both the
-    futures file and the quote file cover: for a futures leg with no night
-    session, TAIFEX's day session against the ADR's overnight quote is the
-    only time both legs exist. Every row carries ``overseas_half_spread``.
-    No pair on main is declared on it; the model is here so a branch that
-    studies such a pair adds a registry entry and nothing else.
-
 Data contract (one row per minute, sorted, unique, tz-aware Taipei):
 
     timestamp, tw_close, tw_close_filled, tw_was_filled, tw_open,
@@ -589,33 +582,6 @@ def build_overnight_rows(
     )
 
 
-def build_us_ovn(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
-    """The overnight window alone: for a futures leg with no night session,
-    the only minutes both legs trade. Same rows as build_us_rth_ovn's window,
-    over the span both files cover -- a futures day past the quote file's
-    end is outside the frame, not a day that lost its session."""
-    tw = read_ohlcv(spec.tw_bars, "TW leg")
-    fx = build_fx_series(paths.FX_IDC_SPLICE)
-    quotes = read_bidask(spec.overseas_ovn_bidask)["timestamp"]
-    start = max(tw["timestamp"].iloc[0], quotes.iloc[0].normalize())
-    end = min(
-        tw["timestamp"].iloc[-1],
-        quotes.iloc[-1].normalize() + pd.Timedelta(days=1, minutes=-1),
-    )
-    if args.start:
-        start = max(start, parse_taipei(args.start))
-    if args.end:
-        end = min(end, parse_taipei(args.end))
-    tw = tw[(tw["timestamp"] >= start) & (tw["timestamp"] <= end)].reset_index(drop=True)
-    frame = build_overnight_rows(spec, tw, fx, start, end)
-    print(
-        f"Overnight window: {len(frame):,} rows on "
-        f"{pd.DatetimeIndex(frame['timestamp']).normalize().nunique()} days; "
-        f"median half-spread {np.nanmedian(frame['overseas_half_spread']):.4f} USD"
-    )
-    return frame
-
-
 def build_us_rth_ovn(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
     rth = build_us_rth(spec, args)
     rth["overseas_half_spread"] = np.nan
@@ -695,8 +661,6 @@ def main(argv: list[str]) -> int:
         frame = build_us_rth(spec, args)
     elif spec.session_model == "us_rth_ovn":
         frame = build_us_rth_ovn(spec, args)
-    elif spec.session_model == "us_ovn":
-        frame = build_us_ovn(spec, args)
     else:
         raise RuntimeError(f"Unknown session model: {spec.session_model}")
 

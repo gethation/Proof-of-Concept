@@ -138,26 +138,17 @@ scripts/
               ibkr_overnight (a US stock's quotes and prints on IBKR's
               OVERNIGHT venue -- Taipei 08:00-15:50; needs IB Gateway)
   features/   spread.py -> data/features/<pair>/spread_1m.csv
-  backtest/   engine.py (signals, fills, costs, audit; the mean
-              and sigma behind the z-score are pluggable -- Params.mean_kind,
-              sigma_kind, sigma_window, plus the session-anchored means over
-              mean_sessions -- and the entry threshold can depend on the
-              session phase (open_minutes / open_entry_z, close_minutes /
-              close_entry_z), and FX can be booked per cash account instead
-              of on the notional (fx_accounting, usd_capital_twd, fx_sweep,
-              fx_cost_bps), and a pair's TW tick and book can follow a price
-              schedule instead of a date one (PairSpec.price_tiers), and a
-              pair can be declared on session model us_rth_ovn, which adds
-              the overseas leg's overnight window, 08:45-13:45 Taipei, to its
-              NYSE hours (ccf_umc_ovn; entry_sessions / exit_sessions pick
-              which of the two may trade, ovn_exit_z gives the window its own
-              exit) or us_ovn, the window alone, for a futures leg with no
-              night session (no pair here is declared on it), and
-              session_flat closes whatever is open at the end of every
-              session, and book_cost="frame" reads the book width from the
-              spread file, bar by bar and side by side (disp_sell /
-              disp_buy), instead of from the registry; every default is the
-              original engine bit for bit)
+  backtest/   engine.py (signals, fills, costs, audit). Switches that are off
+              by default, each leaving the default path bit for bit: a second
+              sigma estimator (sigma_kind, sigma_window), night thresholds,
+              FX per cash account (fx_accounting, usd_capital_twd), a book
+              width or statistics read from the spread file (book_cost,
+              stats_source), and what the live system does differently
+              (sigma_ddof, hole_guard). A pair may follow a price-tier tick
+              schedule (PairSpec.price_tiers) or be declared on us_rth_ovn,
+              which adds the overseas leg's overnight window, 08:45-13:45
+              Taipei, to its NYSE hours (ccf_umc_ovn; entry_sessions /
+              exit_sessions pick whether the window may trade)
   report/     grid.py (parameter sweep + tick-based screen)
               equity_chart.py / equity_compare.py (one run, or several runs
               overlaid on one interactive chart)
@@ -219,7 +210,7 @@ series is neither.
   minutes, and the book charged on it is half a futures tick plus the ADR's
   own quoted half-spread of that minute -- not the registry's figure. The
   window's last row, 13:45, is the day session's close: it feeds the
-  statistics and takes no fill. `ccf_umc_ovn` is `ccf_umc` with the window
+  statistics and takes no fill, a forced close included. `ccf_umc_ovn` is `ccf_umc` with the window
   added and nothing else changed (same tiers, same fees), so the two differ
   only by what the window does; run with `--entry-sessions rth
   --exit-sessions rth` the window feeds the mean and sigma and trades
@@ -247,12 +238,6 @@ series is neither.
   booked 86 minutes of the overseas leg's move against a price that had
   stopped. No pair here marks a roll: CCF and QFF switch at expiry, where
   the two contracts have converged.
-- **Flat means flat where a fill can happen.** `session_flat` closes at the
-  close of each session's last bar that can take a fill -- 13:44 in an
-  overnight window, the session's own last bar elsewhere -- labelled
-  `session_end`, and that bar takes no entry: one filled at its open would
-  be closed at its close, two books for one minute. The halt rule's forced
-  close obeys the same 13:44 on an overnight window.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never

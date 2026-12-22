@@ -35,7 +35,15 @@ REF = "caa8d0a"
 RANDOM_CASES = 400
 # Keys the pinned engine still writes in a summary for knobs this tree has
 # removed: left out of the comparison, there where they hold the default.
-GONE = {("params", "mean_kind"): "sma"}
+GONE = {
+    ("params", "mean_kind"): "sma",
+    ("params", "fx", "sweep"): "end",
+    ("params", "fx", "cost_bps"): 0.0,
+    ("fx_accounts", "sweep"): "end",
+    ("fx_accounts", "cost_bps"): 0.0,
+    ("fx_accounts", "conversions"): 2,
+    ("fx_accounts", "conversion_cost_twd"): 0.0,
+}
 TRACKED = ("ccf_umc_best", "qff_tsm_best", "qff_tsm_recommended")
 
 
@@ -80,12 +88,12 @@ def cases(only: str | None):
         for window, entry_z, exit_z in ((390, 1.5, 0.0), (2340, 3.0, 0.5)):
             flags = ["--pair", pair, "--window", str(window), "--entry-z", str(entry_z), "--exit-z", str(exit_z)]
             out[f"real-{pair}-w{window}"] = real(flags)
-            out[f"real-{pair}-w{window}-flat"] = real(flags, session_flat=True, fx_accounting="accounts", fx_sweep="monthly")
+            out[f"real-{pair}-w{window}-accounts"] = real(flags, fx_accounting="accounts")
     qff = ["--pair", "qff_tsm", "--window", "1950", "--entry-z", "2", "--exit-z", "0.25"]
     out["real-qff_tsm-funding"] = real([*qff, "--funding"])
     out["real-qff_tsm-funding-accounts"] = real([*qff, "--funding", "--fx-accounting", "accounts"])
     ovn = ["--pair", "ccf_umc_ovn", "--window", "1560", "--entry-z", "1.25", "--exit-z", "0.5"]
-    out["real-ccf_umc_ovn-ovn_exit"] = real([*ovn, "--ovn-exit-z", "-1"])
+    out["real-ccf_umc_ovn-rth"] = real([*ovn, "--entry-sessions", "rth", "--exit-sessions", "rth"])
     for pair in ("qff_tsm", "ccf_umc", "ccf_umc_ovn"):
         spec = E.get_pair(pair)
         out[f"frame-{pair}"] = lambda spec=spec: frame_of(spec)
@@ -94,9 +102,8 @@ def cases(only: str | None):
     # what a run is refused for, word for word
     for name, bad in {
         "window": {"window": 5000}, "short": {"window": 1}, "scale": {"displacement_scale": 0.0},
-        "funding": {"funding": True}, "night": {"night_entry_z": 1.0}, "ovn": {"ovn_exit_z": 0.0},
-        "book": {"book_cost": "x"}, "stats": {"stats_source": "x"}, "capital": {"usd_capital_twd": 1.0},
-        "phase": {"open_minutes": 5.0},
+        "funding": {"funding": True}, "night": {"night_entry_z": 1.0},
+        "book": {"book_cost": "x"}, "stats": {"stats_source": "x"},
     }.items():
         def refused(bad=bad):
             frame, spec, params = random_case(8)  # an RTH pair with no funding

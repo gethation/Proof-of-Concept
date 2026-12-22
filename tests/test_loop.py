@@ -122,6 +122,8 @@ def test_session_label_is_the_signals():
 
 # ---- exits ----
 
+RTH_ONLY = {"session_model": "us_rth_ovn", "entry_sessions": "rth", "exit_sessions": "rth"}
+
 
 def test_exit_signal_on_the_entry_bar():
     """the bar an entry fills on can already signal the exit"""
@@ -140,9 +142,6 @@ def test_entry_signal_on_the_exit_bar():
     ]
 
 
-NIGHTS = {"session_model": "taifex_grid", "entry_sessions": "night", "exit_sessions": "night"}
-
-
 def test_two_exit_thresholds_in_one_run():
     """day and night positions on the same side each exit on their own threshold"""
     stamps = minutes("2026-01-06 08:45", 15).append(minutes("2026-01-06 17:25", 15))
@@ -153,9 +152,9 @@ def test_two_exit_thresholds_in_one_run():
 
 def test_late_exit_is_dropped_and_fires_again():
     """an exit that meets a closed session is dropped past 15 minutes, counted, and re-fires"""
-    stamps = minutes("2026-01-06 04:51", 10).append([minutes("2026-01-06 08:45", 5), minutes("2026-01-06 17:25", 10)])
-    # signalled on the night's last bar; the day session may not close it, nor signal
-    (t,), result, _ = run(zs(25, b2=3, b9_13=-1, b20=-1), stamps, **NIGHTS)
+    stamps = minutes("2026-01-05 22:30", 10).append([minutes("2026-01-06 09:00", 5), minutes("2026-01-06 22:30", 10)])
+    # signalled on the RTH session's last bar; the window may not close it, nor signal
+    (t,), result, _ = run(zs(25, b2=3, b9_13=-1, b20=-1), stamps, **RTH_ONLY)
     assert (t.exit_signal_ts, t.exit_ts, t.exit_reason) == (stamps[20], stamps[21], "signal")
     assert result["summary"]["cancelled_exits_window"] == 1
 
@@ -171,22 +170,11 @@ def test_exit_delay_boundary():
         assert (t.exit_ts, t.exit_reason) == ((stamps[15], "end_of_data") if cancelled else (stamps[11], "signal"))
 
 
-def test_dropped_overnight_exit_leaves_no_threshold():
-    """an overnight exit that was dropped does not label the RTH exit that follows"""
-    window = pd.date_range(end="2026-01-06 13:29", periods=10, freq="min", tz="Asia/Taipei")
-    stamps = window.append([minutes("2026-01-06 13:45", 1), minutes("2026-01-06 22:30", 8)])
-    z = zs(19, b0_8=1.5, b3=3, b9_12=0.5, b13=-1.5)
-    (t,), result, _ = run(z, stamps, params(2.0, 1.0, ovn_exit_z=-1.0), session_model="us_rth_ovn")
-    assert result["summary"]["cancelled_exits_window"] == 1
-    assert (t.exit_signal_ts, t.exit_z_used) == (stamps[13], 1.0)
-
-
 def test_rth_only_exits():
     """exit_sessions='rth' neither signals nor fills an exit in the overnight window"""
     rth, window, later = minutes("2026-01-05 22:30", 10), minutes("2026-01-06 09:00", 10), minutes("2026-01-06 22:30", 10)
     stamps = rth.append([window, later])
-    only = {"session_model": "us_rth_ovn", "entry_sessions": "rth", "exit_sessions": "rth"}
-    (t,), result, _ = run(zs(30, b3=3, b12_15=-1, b22=-1), stamps, **only)
+    (t,), result, _ = run(zs(30, b3=3, b12_15=-1, b22=-1), stamps, **RTH_ONLY)
     assert (t.exit_signal_ts, t.exit_ts) == (stamps[22], stamps[23])
     assert result["summary"]["cancelled_exits_window"] == 0
 
@@ -207,7 +195,7 @@ def test_exit_across_a_data_hole():
 
 
 def test_forced_close_labels():
-    """one bar, two reasons to close: halt before roll, roll before session end"""
+    """one bar, two reasons to close: halt before roll, roll before the end of the data"""
     fri, mon = minutes("2026-01-09 17:25", 10), minutes("2026-01-12 08:45", 10)
     stamps = fri.append(mon)
     grid = {"session_model": "taifex_grid", "roll_breaks": (str(mon[0]),), "max_window_gap_days": 9.0}
@@ -215,23 +203,13 @@ def test_forced_close_labels():
     day = minutes("2026-01-09 08:45", 10)
     (t,), _, _ = run(zs(30, b3=3), day.append(stamps), weekend_force_close=True, **grid)
     assert (t.exit_ts, t.exit_reason) == (fri[-1], "halt")
-    (t,), _, frame = run(zs(20, b3=3), stamps, params(session_flat=True), **grid)
+    (t,), _, frame = run(zs(20, b3=3), stamps, **grid)
     assert (t.exit_ts, t.exit_reason) == (fri[-1], "roll")
     assert t.tw_exit == frame.tw_close[9] and t.os_exit == frame.overseas_close[9], "a forced close fills at the close"
-    (t,), _, _ = run(zs(20, b3=3), stamps, params(session_flat=True), session_model="taifex_grid")
-    assert (t.exit_ts, t.exit_reason) == (fri[-1], "session_end")
     assert t.exit_signal_ts is pd.NaT, "no signal asked for it"
     # one signalled exit beside it: the column holds a stamp and a gap
-    a, b = run(zs(20, b3=3, b5=-1, b7=3), stamps, params(session_flat=True), session_model="taifex_grid")[0]
+    a, b = run(zs(20, b3=3, b5=-1, b7=3), stamps, **grid)[0]
     assert a.exit_signal_ts == stamps[5] and b.exit_signal_ts is pd.NaT
-
-
-def test_forced_close_keeps_the_positions_threshold():
-    """a bar that force-closes is not judged for an exit, so its threshold labels nothing"""
-    window, later = minutes("2026-01-06 13:36", 10), minutes("2026-01-06 22:30", 5)
-    p = params(2.0, 1.0, ovn_exit_z=-0.5, session_flat=True)
-    (t,), _, _ = run(zs(15, b2=3, b8=-0.4), window.append(later), p, session_model="us_rth_ovn")
-    assert (t.exit_ts, t.exit_reason, t.exit_z_used) == (window[8], "session_end", 1.0)
 
 
 def test_pending_exit_dies_with_its_position():
@@ -239,19 +217,20 @@ def test_pending_exit_dies_with_its_position():
     window, later = minutes("2026-01-06 13:36", 10), minutes("2026-01-07 09:00", 10)
     # 13:44 signals the exit, the 13:45 row cannot fill it, and the roll closes there
     trades, result, _ = run(
-        zs(20, b2=3, b8=-1, b12=3), window.append(later), session_model="us_ovn", roll_breaks=(str(later[0]),)
+        zs(20, b2=3, b8=-1, b12=3), window.append(later), session_model="us_rth_ovn", roll_breaks=(str(later[0]),)
     )
     assert [(t.exit_reason, t.exit_ts) for t in trades] == [("roll", window[9]), ("end_of_data", later[-1])]
     assert result["summary"]["cancelled_exits_window"] == 0
 
 
 def test_signal_on_a_closing_bar():
-    """a flat book may signal on a session's closing bar; the order then dies in the halt"""
+    """a flat book may signal on a session's last bar and the order dies in the gap; a forced close takes none"""
     stamps = minutes("2026-01-06 08:45", 10).append(minutes("2026-01-06 17:25", 10))
-    _, result, _ = run(zs(20, b9=3), stamps, params(session_flat=True), session_model="taifex_grid")
+    _, result, _ = run(zs(20, b9=3), stamps, session_model="taifex_grid")
     assert result["summary"]["n_trades"] == 0 and result["summary"]["cancelled_entries_delay"] == 1
     # a book that was not flat when the bar opened takes no signal on it
-    trades, result, _ = run(zs(20, b5=3, b9=3), stamps, params(session_flat=True), session_model="taifex_grid")
+    roll = {"session_model": "taifex_grid", "roll_breaks": (str(stamps[10]),)}
+    trades, result, _ = run(zs(20, b5=3, b9=3), stamps, **roll)
     assert len(trades) == 1 and result["summary"]["cancelled_entries_delay"] == 0
 
 
@@ -301,7 +280,7 @@ def test_equity_by_hand():
 
 def test_accounts_by_hand():
     """accounts mode by hand: fees and funding leave the USD cash, which is marked at each close"""
-    stamps = minutes("2026-01-30 22:30", 6).append(minutes("2026-02-02 22:30", 8))  # month end at bar 5
+    stamps = minutes("2026-01-30 22:30", 6).append(minutes("2026-02-02 22:30", 8))
     funding = synthetic_funding(pd.DatetimeIndex([stamps[4]]), [0.002])
     base = {"funding": True, "fx_accounting": "accounts", "usd_capital_twd": 6e5}
     z = zs(14, b1=3, b9=-1)
@@ -315,19 +294,9 @@ def test_accounts_by_hand():
         tw = (f.tw_close[i] - f.tw_open[2]) * 1000 * t.contracts
         assert abs(eq[i] - (twd + tw + usd * fx[i])) < 1e-6
     books = result["summary"]["fx_accounts"]
-    assert books["conversions"] == 2  # out at the start, home at the end
     closing = t.os_pnl_usd - t.exit_cost_overseas / f.fx_open[10]  # what the exit moves
     held = [principal, principal - fee_in, principal - fee_in - paid, principal - fee_in - paid + closing]
     assert abs(books["usd_cash_min"] - min(held)) < 1e-9 and abs(books["usd_cash_max"] - max(held)) < 1e-9
-    # Swept monthly, the balance goes back to the principal at bar 5 although the
-    # position is open; the marks do not move, the cash that rides on FX does.
-    (s,), swept, _ = run(z, stamps, params(**base, fx_sweep="monthly", fx_cost_bps=2.0), funding_bars=funding)
-    moved = -fee_in - paid
-    cost = 2e-4 * (6e5 + abs(moved * fx[5]))
-    assert swept["summary"]["fx_accounts"]["conversions"] == 3
-    assert abs(swept["equity"]["equity"][8] - (eq[8] - cost - moved * (fx[8] - fx[5]))) < 1e-6
-    held[3] = principal + closing
-    assert abs(swept["summary"]["fx_accounts"]["usd_cash_min"] - min(held)) < 1e-9
 
 
 # ---- costs ----

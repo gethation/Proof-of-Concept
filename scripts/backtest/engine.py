@@ -26,15 +26,8 @@ Other rules carried from the measured system (see docs and lib.pairs):
 * An entry that cannot fill within ``max_entry_delay_minutes`` is cancelled.
 * Rolling windows count bars, not time: a window spanning a data hole wider
   than the widest legitimate weekend is invalid and takes no entries.
-* The mean and sigma behind the z-score are pluggable (``Params.mean_kind``,
-  ``sigma_kind``, ``sigma_window``); the defaults are the original rolling
-  mean and sample std over ``window``, bit for bit. The session-anchored
-  means (``session_close`` / ``session_mean`` over ``mean_sessions``) hold
-  one level for a whole session, built from completed sessions only.
-* The entry threshold can depend on the phase of the session
-  (``open_minutes`` / ``open_entry_z`` for the first minutes, ``close_minutes``
-  / ``close_entry_z`` for the last); None inherits, so the default is the
-  previous engine bit for bit.
+* The z-score's sigma is one of two estimators (``Params.sigma_kind``,
+  ``sigma_window``); its mean is always the rolling mean over ``window``.
 * Session masks are derived here from lib.pairs, not read from data files.
   For a pair whose overseas leg trades through a TAIFEX halt (qff_tsm), the
   last session before any halt longer than ``halt_gap_hours`` takes no new
@@ -140,17 +133,6 @@ class Params:
     # off path is bit-identical. Leaving it off is knowingly understating
     # cost; see docs in load_funding and --funding.
     funding: bool = False
-    # Phase thresholds: an entry threshold for the first ``open_minutes`` of
-    # every session and for the last ``close_minutes`` of one. None inherits
-    # entry_z (or night_entry_z on a TAIFEX night bar), so all-None is the
-    # previous engine bit for bit; where both apply, the phase wins over the
-    # night rule. Minutes count from the session's first bar and to its last
-    # bar -- the latter is an exchange-calendar fact (early closes), known in
-    # advance, not a lookahead.
-    open_minutes: float | None = None
-    open_entry_z: float | None = None
-    close_minutes: float | None = None
-    close_entry_z: float | None = None
     # FX accounting. "notional" is the original engine bit for bit: the
     # overseas leg is marked as os_price * fx on its whole entry notional,
     # which is the same as converting the notional at entry and back at exit
@@ -159,28 +141,9 @@ class Params:
     # converted to USD once, at the first bar's FX open (None: one leg's
     # notional, i.e. half of the default capital). The overseas leg's PnL,
     # fees and funding are USD flows; the USD account is marked at each bar's
-    # FX close; USD becomes TWD only at a conversion:
-    #   fx_sweep "end"      everything comes home at the last bar's FX close
-    #            "monthly"  also, at each month's last bar, the USD balance is
-    #                       brought back to the starting USD principal (a
-    #                       realised gain goes home, a loss is topped up)
-    # fx_cost_bps is charged on the TWD amount of every conversion.
+    # FX close, and everything comes home at the last one.
     fx_accounting: str = "notional"
     usd_capital_twd: float | None = None
-    fx_sweep: str = "end"
-    fx_cost_bps: float = 0.0
-    # us_rth_ovn only: the exit threshold for exit signals judged on an
-    # overnight bar, whatever window the position opened in. None inherits
-    # the position's own exit threshold, so the default is unchanged. It may
-    # be negative: -1.0 exits once the displaced z is back inside +1, i.e.
-    # near the mean net of the overnight book, rather than past it.
-    ovn_exit_z: float | None = None
-    # Close any open position at the end of every session, at the close of
-    # the session's last bar that can take a fill, labelled "session_end";
-    # that bar takes no entry either. False is the previous engine bit for
-    # bit. For a pair whose overseas leg trades through the futures leg's
-    # halt every day, this is the version that never carries it unhedged.
-    session_flat: bool = False
     # Where the book width comes from. "regime" (the default, the engine bit
     # for bit): the pair's regimes, tiers and overnight quote -- one width
     # for both sides. "frame": the spread file carries the width bar by bar
@@ -219,34 +182,17 @@ class Params:
         return self.fx_accounting == "accounts"
 
     def fx_label(self) -> str:
-        """Tag suffix for account-level FX, e.g. ``_fxacct_c764k_sweepm``; '' on the default path."""
+        """Tag suffix for account-level FX, e.g. ``_fxacct_c764k``; '' on the default path."""
         if not self.fx_accounts:
             return ""
         out = "_fxacct"
         if self.usd_capital_twd is not None:
             out += f"_c{self.usd_capital_twd / 1000:g}k"
-        if self.fx_sweep != "end":
-            out += "_sweepm"
-        if self.fx_cost_bps:
-            out += f"_fxc{self.fx_cost_bps:g}"
         return out
 
     @property
     def session_specific(self) -> bool:
         return self.night_entry_z is not None or self.night_exit_z is not None
-
-    @property
-    def phase_specific(self) -> bool:
-        return self.open_entry_z is not None or self.close_entry_z is not None
-
-    def phase_label(self) -> str:
-        """Tag suffix for phase thresholds, e.g. ``_o15z2_c60z1``; '' when none."""
-        parts = []
-        if self.open_entry_z is not None:
-            parts.append(f"o{self.open_minutes:g}z{self.open_entry_z:g}")
-        if self.close_entry_z is not None:
-            parts.append(f"c{self.close_minutes:g}z{self.close_entry_z:g}")
-        return "".join(f"_{p}" for p in parts)
 
     @property
     def sigma_bars(self) -> int:
@@ -263,7 +209,6 @@ class Params:
 
 SIGMA_KINDS = ("sma", "dev_ewm")
 FX_ACCOUNTINGS = ("notional", "accounts")
-FX_SWEEPS = ("end", "monthly")
 BOOK_COSTS = ("regime", "frame")
 STATS_SOURCES = ("rolling", "frame")
 FRAME_STATS_COLUMNS = ("stat_mean", "stat_std")
@@ -346,27 +291,21 @@ def frame_stats_record(frame: pd.DataFrame) -> dict:
 def resolve_usd_capital(spec: PairSpec, params: Params) -> float | None:
     """The TWD amount converted to USD at the first bar, or None in notional mode.
 
-    Refuses account-level knobs set without ``fx_accounting="accounts"``: they
-    would do nothing, and a run that silently ignores its own flags reports
-    numbers for a book nobody asked about.
+    Refuses the amount set without ``fx_accounting="accounts"``: it would do
+    nothing, and a run that silently ignores its own flags reports numbers
+    for a book nobody asked about.
     """
     if params.fx_accounting not in FX_ACCOUNTINGS:
         raise ValueError(f"Unknown fx_accounting {params.fx_accounting!r}; expected {FX_ACCOUNTINGS}")
-    if params.fx_sweep not in FX_SWEEPS:
-        raise ValueError(f"Unknown fx_sweep {params.fx_sweep!r}; expected {FX_SWEEPS}")
     if not params.fx_accounts:
-        if params.usd_capital_twd is not None or params.fx_sweep != "end" or params.fx_cost_bps:
-            raise ValueError(
-                "usd_capital_twd / fx_sweep / fx_cost_bps only apply with fx_accounting='accounts'"
-            )
+        if params.usd_capital_twd is not None:
+            raise ValueError("usd_capital_twd only applies with fx_accounting='accounts'")
         return None
     capital = spec.leg_notional_twd if params.usd_capital_twd is None else float(params.usd_capital_twd)
     if not 0.0 <= capital <= spec.capital_twd:
         raise ValueError(
             f"usd_capital_twd {capital:,.0f} must lie in [0, capital {spec.capital_twd:,.0f}]"
         )
-    if params.fx_cost_bps < 0:
-        raise ValueError("fx_cost_bps cannot be negative")
     return capital
 
 
@@ -378,13 +317,7 @@ def recorded_extras(params: Params) -> dict:
         out["fx"] = {
             "accounting": params.fx_accounting,
             "usd_capital_twd": params.usd_capital_twd,
-            "sweep": params.fx_sweep,
-            "cost_bps": params.fx_cost_bps,
         }
-    if params.ovn_exit_z is not None:
-        out["ovn_exit_z"] = params.ovn_exit_z
-    if params.session_flat:
-        out["session_flat"] = True
     if params.book_cost != "regime":
         out["book_cost"] = params.book_cost
     if params.displacement_scale != 1.0:
@@ -395,13 +328,6 @@ def recorded_extras(params: Params) -> dict:
         out["hole_guard"] = False
     if params.stats_source != "rolling":
         out["stats_source"] = params.stats_source
-    if params.phase_specific:
-        out["phase"] = {
-            "open_minutes": params.open_minutes,
-            "open_entry_z": params.open_entry_z,
-            "close_minutes": params.close_minutes,
-            "close_entry_z": params.close_entry_z,
-        }
     return out
 
 
@@ -569,12 +495,6 @@ def us_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
     return asi8_ns((index - pd.Timedelta(hours=12)).normalize()) // DAY_NS
 
 
-# Session models whose frames carry overnight-window bars, priced off the
-# bar's own quoted ADR book. us_ovn is the window alone: a pair whose futures
-# leg has no night session, so the window is the only time both legs trade.
-OVN_MODELS = ("us_rth_ovn", "us_ovn")
-
-
 def ovn_bars(index: pd.DatetimeIndex) -> np.ndarray:
     """True on an overnight-window bar: the TAIFEX day clock.
 
@@ -638,14 +558,6 @@ def build_masks(
         keys = us_session_keys(index)
     elif spec.session_model == "us_rth_ovn":
         keys = us_rth_ovn_session_keys(index)
-    elif spec.session_model == "us_ovn":
-        outside = ~ovn_bars(index)
-        if outside.any():
-            raise RuntimeError(
-                f"{int(outside.sum())} bars sit outside the overnight window, "
-                f"first at {index[outside][0]}"
-            )
-        keys = us_rth_ovn_session_keys(index)
     else:
         raise RuntimeError(f"Unknown session model: {spec.session_model}")
 
@@ -659,7 +571,7 @@ def build_masks(
     is_halt = np.zeros(n, dtype=bool)
 
     after_close = np.zeros(n, dtype=bool)
-    if spec.session_model in OVN_MODELS:
+    if spec.session_model == "us_rth_ovn":
         ovn = ovn_bars(index)
         # The window's clock runs to 13:45 inclusive, as the live system's
         # does, so that minute's quote feeds the statistics -- but TAIFEX's
@@ -669,49 +581,18 @@ def build_masks(
         after_close = ovn & (minute_of_day(index) >= DAY_END_MINUTE)
         entry_allowed &= ~after_close
         close_allowed &= ~after_close
-    if spec.session_model == "us_ovn":
-        if spec.entry_sessions != "all" or spec.exit_sessions != "all":
-            raise RuntimeError("us_ovn is one window a day: there is no session to choose")
-    elif spec.session_model == "us_rth_ovn":
-        if spec.entry_sessions == "rth":
-            entry_allowed &= ~ovn
-        elif spec.entry_sessions == "ovn":
-            entry_allowed &= ovn
-        elif spec.entry_sessions != "all":
-            raise RuntimeError(f"Unknown entry_sessions for us_rth_ovn: {spec.entry_sessions!r}")
-        if spec.exit_sessions == "rth":
-            if spec.entry_sessions != "rth":
-                raise RuntimeError(
-                    "exit_sessions='rth' requires entry_sessions='rth': a "
-                    "position opened elsewhere could not be closed promptly"
-                )
-            close_allowed &= ~ovn
-        elif spec.exit_sessions != "all":
-            raise RuntimeError(f"Unknown exit_sessions for us_rth_ovn: {spec.exit_sessions!r}")
-    elif spec.entry_sessions != "all" or spec.exit_sessions != "all":
-        if spec.session_model != "taifex_grid":
+    policy = (spec.entry_sessions, spec.exit_sessions)
+    if policy != ("all", "all"):
+        if spec.session_model != "us_rth_ovn":
+            raise RuntimeError(f"{spec.session_model} has one kind of session: there is none to choose")
+        if policy not in (("rth", "all"), ("rth", "rth")):
             raise RuntimeError(
-                "session policies refer to the TAIFEX clock, which has no "
-                f"overlap with the {spec.session_model} trading window"
+                f"entry_sessions / exit_sessions {policy} is none of all/all, rth/all, rth/rth; "
+                "a position opened in the window could not be closed promptly under exits 'rth'"
             )
-        minute = minute_of_day(index)
-        day_bar = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
-        night_bar = (minute >= spec.night_start_minute) | (minute <= NIGHT_END_MINUTE)
-        if spec.entry_sessions == "day":
-            entry_allowed &= day_bar
-        elif spec.entry_sessions == "night":
-            entry_allowed &= night_bar
-        elif spec.entry_sessions != "all":
-            raise RuntimeError(f"Unknown entry_sessions: {spec.entry_sessions!r}")
-        if spec.exit_sessions == "night":
-            if spec.entry_sessions != "night":
-                raise RuntimeError(
-                    "exit_sessions='night' requires entry_sessions='night': a "
-                    "position opened elsewhere could not be closed promptly"
-                )
-            close_allowed &= night_bar
-        elif spec.exit_sessions != "all":
-            raise RuntimeError(f"Unknown exit_sessions: {spec.exit_sessions!r}")
+        entry_allowed &= ~ovn
+        if spec.exit_sessions == "rth":
+            close_allowed &= ~ovn
 
     last_of_session = np.zeros(n, dtype=bool)
     last_of_session[:-1] = session_id[1:] != session_id[:-1]
@@ -737,69 +618,16 @@ def build_masks(
     return session_id, entry_allowed, close_allowed, force_close, is_halt
 
 
-def session_flat_bars(session_id: np.ndarray, close_allowed: np.ndarray) -> np.ndarray:
-    """The bars ``session_flat`` closes on: each session's last bar that may
-    take a close. That is the session's last bar, except where the masks say
-    otherwise -- an overnight window ends on its 13:45 row, which takes no
-    fill, so there it is 13:44; a session with no bar that may close (the
-    window under exit_sessions="rth") has none."""
-    out = np.zeros(len(session_id), dtype=bool)
-    idx = np.flatnonzero(close_allowed)
-    if len(idx):
-        last = np.ones(len(idx), dtype=bool)
-        last[:-1] = session_id[idx][1:] != session_id[idx][:-1]
-        out[idx[last]] = True
-    return out
-
-
-def session_bounds(session_id: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(first bar, last bar) of every session, by session number."""
-    n = len(session_id)
-    starts = np.flatnonzero(np.r_[True, session_id[1:] != session_id[:-1]])
-    ends = np.r_[starts[1:] - 1, n - 1]
-    return starts, ends
-
-
-def session_phase_minutes(
-    index: pd.DatetimeIndex, session_id: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Per bar: minutes since the session's first bar, and minutes to its last."""
-    ts = asi8_ns(index)
-    starts, ends = session_bounds(session_id)
-    return (ts - ts[starts[session_id]]) / 60e9, (ts[ends[session_id]] - ts) / 60e9
-
-
-def entry_thresholds(
-    params: Params,
-    spec: PairSpec,
-    index: pd.DatetimeIndex,
-    session_id: np.ndarray,
-    is_night: np.ndarray,
-) -> np.ndarray:
-    """The per-bar entry threshold: entry_z, the night rule on TAIFEX night
-    bars, then the phase thresholds on top of either."""
+def entry_thresholds(params: Params, spec: PairSpec, is_night: np.ndarray) -> np.ndarray:
+    """The per-bar entry threshold: entry_z, and the night rule on TAIFEX night bars."""
     if params.session_specific and spec.session_model != "taifex_grid":
         raise RuntimeError(
             "night_entry_z / night_exit_z refer to the TAIFEX clock, which has "
             f"no overlap with the {spec.session_model} trading window"
         )
-    for minutes, z, name in (
-        (params.open_minutes, params.open_entry_z, "open"),
-        (params.close_minutes, params.close_entry_z, "close"),
-    ):
-        if (z is None) != (minutes is None):
-            raise ValueError(f"{name}_minutes and {name}_entry_z must be given together")
-        if minutes is not None and not minutes > 0:
-            raise ValueError(f"{name}_minutes must be positive")
-    thr = np.full(len(index), float(params.entry_z))
+    thr = np.full(len(is_night), float(params.entry_z))
     if params.night_entry_z is not None:
         thr[is_night] = float(params.night_entry_z)
-    if params.phase_specific:
-        from_open, to_close = session_phase_minutes(index, session_id)
-        if params.open_entry_z is not None:
-            thr[from_open < params.open_minutes] = float(params.open_entry_z)
-        if params.close_entry_z is not None:
-            thr[to_close < params.close_minutes] = float(params.close_entry_z)
     return thr
 
 
@@ -853,7 +681,7 @@ def resolve_regimes(
 def resolve_displacement(
     spec: PairSpec, frame: pd.DataFrame
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """resolve_regimes, plus the overnight window's quoted book (OVN_MODELS).
+    """resolve_regimes, plus the overnight window's quoted book (us_rth_ovn).
 
     On an overnight bar the book width is not a measured constant: the ADR
     half is that bar's own quoted half-spread (USD per ADR), the futures half
@@ -885,7 +713,7 @@ def overnight_quote(spec: PairSpec, frame: pd.DataFrame) -> np.ndarray | None:
     depend on the price a fill actually gets (``fill_book``), while the quote
     is the bar's own.
     """
-    if spec.session_model not in OVN_MODELS:
+    if spec.session_model != "us_rth_ovn":
         return None
     if "overseas_half_spread" not in frame.columns:
         raise RuntimeError(f"a {spec.session_model} frame must carry overseas_half_spread")
@@ -943,12 +771,7 @@ def signal_stats(spread: np.ndarray, params: Params) -> tuple[np.ndarray, np.nda
 # other field, so a new knob is part of the key until it is listed here:
 # forgetting to list one costs time, never a stale signal.
 NOT_IN_SIGNALS = frozenset(
-    {
-        "entry_z", "exit_z", "night_entry_z", "night_exit_z", "ovn_exit_z",
-        "open_minutes", "open_entry_z", "close_minutes", "close_entry_z",
-        "session_flat", "funding",
-        "fx_accounting", "usd_capital_twd", "fx_sweep", "fx_cost_bps",
-    }
+    {"entry_z", "exit_z", "night_entry_z", "night_exit_z", "funding", "fx_accounting", "usd_capital_twd"}
 )
 SIGNAL_FIELDS = tuple(f.name for f in fields(Params) if f.name not in NOT_IN_SIGNALS)
 
@@ -1016,16 +839,9 @@ class Prepared:
 
     @cached_property
     def is_ovn(self) -> np.ndarray:
-        if self.spec.session_model not in OVN_MODELS:
+        if self.spec.session_model != "us_rth_ovn":
             return np.zeros(len(self.frame), dtype=bool)
         return ovn_bars(self.index)
-
-    @cached_property
-    def month_end(self) -> np.ndarray:
-        month = np.asarray(self.index.year) * 12 + np.asarray(self.index.month)
-        last = np.zeros(len(month), dtype=bool)
-        last[:-1] = month[1:] != month[:-1]
-        return last
 
     @cached_property
     def book(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -1364,15 +1180,6 @@ def run_backtest(
     index = prepared.index
     n = len(frame)
     session_id, entry_allowed, close_allowed, force_close, force_is_halt = prepared.masks
-    # Flat by every session's end. Off by default, which leaves the masks
-    # exactly as build_masks made them. The closing bar takes no entry: one
-    # filled at its open would be closed at its close, a one-minute round
-    # trip through two books.
-    session_end = np.zeros(n, dtype=bool)
-    if params.session_flat:
-        session_end = session_flat_bars(session_id, close_allowed) & ~force_close
-        force_close = force_close | session_end
-        entry_allowed = entry_allowed & ~session_end
     # Contract rolls: flat on the old contract's last print, nothing opened
     # from there to the break (a pending entry is cancelled on a blocked bar
     # and no signal is taken on one, below). No roll_breaks leaves every
@@ -1398,21 +1205,12 @@ def run_backtest(
             return None
         return float(disp_sell[i]) if overseas_is_sell else float(disp_buy[i])
 
-    # Session-specific and phase thresholds: the entry threshold is per bar;
+    # Session-specific thresholds: the entry threshold is per bar;
     # the exit threshold is resolved once, at open, from the SIGNAL bar's
     # session. The night mask is always real on the TAIFEX clock (it labels
     # every trade's entry_session); only the thresholds depend on the params.
     is_night, is_ovn = prepared.is_night, prepared.is_ovn
-    entry_thr = entry_thresholds(params, spec, index, session_id, is_night)
-    if params.ovn_exit_z is not None and spec.session_model not in OVN_MODELS:
-        raise RuntimeError("ovn_exit_z refers to an overnight window")
-    if params.ovn_exit_z is not None and spec.exit_sessions == "rth":
-        raise RuntimeError(
-            "ovn_exit_z judges exits on overnight bars, and exit_sessions='rth' "
-            "allows none there: the two together would record a threshold that "
-            "never applied"
-        )
-
+    entry_thr = entry_thresholds(params, spec, is_night)
     if params.funding and spec.funding_bars is None:
         raise RuntimeError(
             f"--funding was asked for but {spec.name} declares no funding series. "
@@ -1434,35 +1232,17 @@ def run_backtest(
     # path. `realized` is then the TWD account's cash change alone and
     # fxa["usd"] the USD account's cash. Every USD flow is valued in TWD once,
     # at its own bar's FX, when a trade's net books it ("valued_in"; the
-    # principal at its conversion); conversions record the TWD they actually
-    # returned ("twd_out"). The gap between the two is the FX revaluation no
-    # trade owns.
+    # principal at its conversion); the last bar brings the balance home. The
+    # gap between the two is the FX revaluation no trade owns.
     usd_capital_twd = resolve_usd_capital(spec, params)
     accounts = usd_capital_twd is not None
     fxa: dict = {}
     if accounts:
         fx_start = float(arrays["fx_open"][0])
         principal_usd = usd_capital_twd / fx_start
-        fxa = {
-            "usd": principal_usd,
-            "valued_in": usd_capital_twd,
-            "twd_out": 0.0,
-            "cost": usd_capital_twd * params.fx_cost_bps / 10_000,
-            "conversions": 1,
-        }
-        realized = -usd_capital_twd - fxa["cost"]
+        fxa = {"usd": principal_usd, "valued_in": usd_capital_twd, "twd_out": 0.0}
+        realized = -usd_capital_twd
         usd_low = usd_high = principal_usd
-
-    def convert_home(i: int, usd_amount: float) -> None:
-        """USD -> TWD at bar i's FX close; a negative amount tops the USD account up."""
-        nonlocal realized
-        twd = usd_amount * float(arrays["fx_close"][i])
-        cost = abs(twd) * params.fx_cost_bps / 10_000
-        fxa["usd"] -= usd_amount
-        fxa["twd_out"] += twd
-        fxa["cost"] += cost
-        fxa["conversions"] += 1
-        realized += twd - cost
 
     def open_position(i: int, side: int, signal_i: int) -> dict | None:
         tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
@@ -1586,9 +1366,7 @@ def run_backtest(
                     if spec.session_model == "taifex_grid"
                     else ("ovn" if pos["entry_ovn"] else "rth")
                 ),
-                # The threshold the exit signal actually crossed: the position's
-                # own, unless an overnight bar's ovn_exit_z fired it.
-                "exit_z_used": pos.get("exit_z_fired", pos["exit_z"]),
+                "exit_z_used": pos["exit_z"],
                 "contracts": pos["contracts"],
                 "qty": pos["qty"],
                 "tw_entry": pos["tw_entry"],
@@ -1619,8 +1397,8 @@ def run_backtest(
                 ),
             }
         )
-        if spec.session_model in OVN_MODELS:
-            # recorded only on these models, so every other run's trades.csv
+        if spec.session_model == "us_rth_ovn":
+            # recorded only on this model, so every other run's trades.csv
             # keeps its columns byte for byte
             trades[-1]["exit_session"] = "ovn" if is_ovn[i] else "rth"
         if accounts:
@@ -1649,9 +1427,6 @@ def run_backtest(
         held_mask |= funding["count"] > 0
     if accounts:
         flat_mask[n - 1] = True  # the last bar's conversion
-        if params.fx_sweep == "monthly":
-            flat_mask |= prepared.month_end
-            held_mask |= prepared.month_end
     flat_bars, held_bars = np.flatnonzero(flat_mask), np.flatnonzero(held_mask)
     entry_signal_bars = np.flatnonzero(valid & ((z_short > entry_thr) | (z_long < -entry_thr)))
     entry_fill_bars = np.flatnonzero(entry_allowed | roll_block)
@@ -1661,8 +1436,7 @@ def run_backtest(
     def exit_signals(side: int, exit_z: float) -> np.ndarray:
         """The bars whose close would signal this position's exit."""
         if (side, exit_z) not in exit_signal_bars:
-            thr = exit_z if params.ovn_exit_z is None else np.where(is_ovn, float(params.ovn_exit_z), exit_z)
-            crossed = z_long < -thr if side < 0 else z_short > thr
+            crossed = z_long < -exit_z if side < 0 else z_short > exit_z
             exit_signal_bars[side, exit_z] = np.flatnonzero(crossed & close_allowed & ~force_close)
         return exit_signal_bars[side, exit_z]
 
@@ -1818,17 +1592,10 @@ def run_backtest(
         ):
             zs, zl = z_short[i], z_long[i]
             exit_thr = position["exit_z"]
-            by_ovn = params.ovn_exit_z is not None and is_ovn[i]
-            if by_ovn:
-                exit_thr = float(params.ovn_exit_z)
             if (position["side"] < 0 and np.isfinite(zl) and zl < -exit_thr) or (
                 position["side"] > 0 and np.isfinite(zs) and zs > exit_thr
             ):
                 pending_exit = {"signal_i": i}
-                if by_ovn:
-                    position["exit_z_fired"] = exit_thr
-                else:
-                    position.pop("exit_z_fired", None)
 
         # 4. forced close at this bar's end
         if position is not None and force_close[i]:
@@ -1836,28 +1603,21 @@ def run_backtest(
                 position,
                 i,
                 at_close=True,
-                reason=(
-                    "halt"
-                    if force_is_halt[i]
-                    else "roll"
-                    if roll_close[i]
-                    else ("session_end" if session_end[i] else "end_of_data")
-                ),
+                reason="halt" if force_is_halt[i] else "roll" if roll_close[i] else "end_of_data",
                 exit_signal_i=None,
             )
             position = None
             pending_exit = None
 
-        # 4b. conversions (accounts mode): everything home at the last bar,
-        # which the forced close above has already left flat; realised USD
-        # back to the principal at a month's last bar if sweeping monthly.
+        # 4b. accounts mode: the USD account comes home at the last bar's FX
+        # close; the forced close above has already left the book flat.
         if accounts:
-            usd_low = min(usd_low, fxa["usd"])  # cash held, before any conversion
+            usd_low = min(usd_low, fxa["usd"])  # cash held, before it goes home
             usd_high = max(usd_high, fxa["usd"])
             if i == n - 1:
-                convert_home(i, fxa["usd"])
-            elif params.fx_sweep == "monthly" and prepared.month_end[i]:
-                convert_home(i, fxa["usd"] - principal_usd)
+                fxa["twd_out"] = fxa["usd"] * float(arrays["fx_close"][i])
+                realized += fxa["twd_out"]
+                fxa["usd"] = 0.0
 
         # 5. mark to market from here to the next bar that can matter
         next_i = next_event(i)
@@ -1902,11 +1662,7 @@ def run_backtest(
             "usd_capital_usd": principal_usd,
             "fx_start": fx_start,
             "fx_end": fx_end,
-            "sweep": params.fx_sweep,
-            "cost_bps": params.fx_cost_bps,
-            "conversions": fxa["conversions"],
-            "conversion_cost_twd": fxa["cost"],
-            # account PnL = trade net + revaluation - conversion cost
+            # account PnL = trade net + revaluation
             "trade_net_twd": float(trades_df["net_pnl"].sum()) if len(trades_df) else 0.0,
             "fx_revaluation_twd": revaluation,
             "fx_revaluation_principal_twd": on_principal,
@@ -1926,9 +1682,9 @@ def run_backtest(
 def audit_fx_ledger(result: dict, spec: PairSpec) -> None:
     """Account mode: the marked equity must close on the trade and FX ledgers.
 
-    final equity - capital == sum(trade net) + FX revaluation - conversion cost.
+    final equity - capital == sum(trade net) + FX revaluation.
     The equity side comes from the bar loop's two cash balances and marks; the
-    right side from each trade's own valuation and the conversions' TWD. They
+    right side from each trade's own valuation and what the USD came home as. They
     are booked by different code, so a flow charged to the wrong account or
     valued at the wrong bar's FX breaks the identity.
     """
@@ -1937,11 +1693,10 @@ def audit_fx_ledger(result: dict, spec: PairSpec) -> None:
         return
     equity = result["equity"]["equity"].to_numpy()
     lhs = float(equity[-1] - spec.capital_twd)
-    rhs = fx["trade_net_twd"] + fx["fx_revaluation_twd"] - fx["conversion_cost_twd"]
+    rhs = fx["trade_net_twd"] + fx["fx_revaluation_twd"]
     if abs(lhs - rhs) > 1e-6 * max(1.0, abs(spec.capital_twd) / 1e6):
         raise RuntimeError(
-            f"FX LEDGER: final equity - capital {lhs:.6f} != trade net + revaluation "
-            f"- conversion cost {rhs:.6f}"
+            f"FX LEDGER: final equity - capital {lhs:.6f} != trade net + revaluation {rhs:.6f}"
         )
 
 
@@ -2016,16 +1771,6 @@ def summarise(
             }
             for tier in spec.price_tiers
         ]
-    if params.phase_specific:
-        if n_trades:
-            from_open, to_close = session_phase_minutes(index, session_id)
-            at = index.get_indexer(pd.DatetimeIndex(trades["entry_signal_ts"]))
-            phase = np.full(n_trades, "mid", dtype=object)
-            if params.close_entry_z is not None:
-                phase[to_close[at] < params.close_minutes] = "close"
-            if params.open_entry_z is not None:
-                phase[from_open[at] < params.open_minutes] = "open"
-            summary["entries_by_phase"] = pd.Series(phase).value_counts().to_dict()
     if n_trades == 0:
         summary.update(
             {
@@ -2310,36 +2055,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Bars for the sigma estimator (default: --window).",
     )
-    parser.add_argument("--open-minutes", type=float, default=None, help="Length of the open phase, minutes from the session's first bar.")
-    parser.add_argument("--open-entry-z", type=float, default=None, help="Entry threshold inside the open phase (default: --entry-z).")
-    parser.add_argument("--close-minutes", type=float, default=None, help="Length of the close phase, minutes to the session's last bar.")
-    parser.add_argument("--close-entry-z", type=float, default=None, help="Entry threshold inside the close phase (default: --entry-z).")
-    parser.add_argument(
-        "--session-flat",
-        action="store_true",
-        help="Close any open position at the end of every session (default: carry).",
-    )
-    parser.add_argument(
-        "--ovn-exit-z",
-        type=float,
-        default=None,
-        help="us_rth_ovn only: exit threshold for exit signals on overnight bars "
-        "(default: the position's own; may be negative).",
-    )
     parser.add_argument("--spread-file", type=Path, default=None)
     parser.add_argument(
         "--entry-sessions",
-        choices=["all", "day", "night", "rth", "ovn"],
+        choices=["all", "rth"],
         default=None,
-        help="Restrict which sessions may OPEN a position: day/night on taifex_grid "
-        "pairs, rth/ovn on us_rth_ovn.",
+        help="us_rth_ovn only: which sessions may OPEN a position.",
     )
     parser.add_argument(
         "--exit-sessions",
-        choices=["all", "night", "rth"],
+        choices=["all", "rth"],
         default=None,
-        help="Restrict which sessions may CLOSE a position. 'night' requires "
-        "--entry-sessions night.",
+        help="us_rth_ovn only: which sessions may CLOSE a position. 'rth' requires "
+        "--entry-sessions rth.",
     )
     parser.add_argument(
         "--funding",
@@ -2383,8 +2111,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default="notional",
         help="'notional' (default): the overseas leg is marked as price x FX on its "
         "whole notional, i.e. converted in and out on every trade for free. "
-        "'accounts': a TWD and a USD cash account; the USD leg's PnL stays USD and "
-        "converts only at --fx-sweep points.",
+        "'accounts': a TWD and a USD cash account; the USD leg's PnL stays USD until "
+        "the last bar.",
     )
     parser.add_argument(
         "--usd-capital-twd",
@@ -2392,19 +2120,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="TWD of the capital converted to USD at the first bar (accounts mode; "
         "default: one leg's notional).",
-    )
-    parser.add_argument(
-        "--fx-sweep",
-        choices=list(FX_SWEEPS),
-        default="end",
-        help="When USD comes home (accounts mode): 'end' (last bar only, default) or "
-        "'monthly' (also rebalance the USD account to its principal at each month's last bar).",
-    )
-    parser.add_argument(
-        "--fx-cost-bps",
-        type=float,
-        default=0.0,
-        help="Cost of each conversion, bps of its TWD amount (accounts mode; default 0).",
     )
     parser.add_argument(
         "--book-cost",
@@ -2464,16 +2179,8 @@ def params_from_args(args: argparse.Namespace) -> Params:
         sigma_window=args.sigma_window,
         displacement_scale=args.displacement_scale,
         funding=args.funding,
-        open_minutes=args.open_minutes,
-        open_entry_z=args.open_entry_z,
-        close_minutes=args.close_minutes,
-        close_entry_z=args.close_entry_z,
         fx_accounting=args.fx_accounting,
         usd_capital_twd=args.usd_capital_twd,
-        fx_sweep=args.fx_sweep,
-        fx_cost_bps=args.fx_cost_bps,
-        ovn_exit_z=args.ovn_exit_z,
-        session_flat=args.session_flat,
         book_cost=args.book_cost,
         sigma_ddof=args.sigma_ddof,
         hole_guard=args.hole_guard,
@@ -2590,14 +2297,9 @@ def main(argv: list[str]) -> int:
         + (f"_ne{params.night_entry_z:g}" if params.night_entry_z is not None else "")
         + (f"_nx{params.night_exit_z:g}" if params.night_exit_z is not None else "")
         + params.estimator_label()
-        + params.phase_label()
         + ("_funding" if params.funding else "")
-        + ("_day" if spec.entry_sessions == "day" else "")
-        + ("_night" if spec.exit_sessions == "night" else "")
-        + (f"_in{spec.entry_sessions}" if spec.entry_sessions in ("rth", "ovn") else "")
+        + ("_inrth" if spec.entry_sessions == "rth" else "")
         + ("_outrth" if spec.exit_sessions == "rth" else "")
-        + (f"_ox{params.ovn_exit_z:g}" if params.ovn_exit_z is not None else "")
-        + ("_flat" if params.session_flat else "")
         + (f"_fee{args.overseas_fee}" if args.overseas_fee else "")
         + (f"_fee{args.overseas_fee_bps:g}bps" if args.overseas_fee_bps is not None else "")
         + (

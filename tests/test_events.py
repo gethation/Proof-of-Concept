@@ -32,18 +32,11 @@ def test_skipping_changes_nothing():
 # One other value for every knob that keeps an RTH pair's run legal.
 OTHER = {
     "window": 20, "entry_z": 1.0, "exit_z": 0.5, "sigma_kind": "dev_ewm", "sigma_window": 15,
-    "displacement_scale": 3000.0, "fx_accounting": "accounts", "session_flat": True, "book_cost": "frame",
-    "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame", "ovn_exit_z": 1.0, "funding": False,
-    "night_entry_z": 1.0, "night_exit_z": 1.0, "open_minutes": 5.0, "open_entry_z": 9.0,
-    "close_minutes": 5.0, "close_entry_z": 9.0, "usd_capital_twd": 1e5, "fx_sweep": "monthly", "fx_cost_bps": 5.0,
+    "displacement_scale": 3000.0, "fx_accounting": "accounts", "book_cost": "frame",
+    "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame", "funding": False,
+    "night_entry_z": 1.0, "night_exit_z": 1.0, "usd_capital_twd": 1e5,
 }
-WITH = {
-    "ovn_exit_z": {},
-    "open_minutes": {"open_entry_z": 9.0}, "open_entry_z": {"open_minutes": 5.0},
-    "close_minutes": {"close_entry_z": 9.0}, "close_entry_z": {"close_minutes": 5.0},
-    "usd_capital_twd": {"fx_accounting": "accounts"}, "fx_sweep": {"fx_accounting": "accounts"},
-    "fx_cost_bps": {"fx_accounting": "accounts"},
-}
+WITH = {"usd_capital_twd": {"fx_accounting": "accounts"}}
 
 
 def _variants():
@@ -67,7 +60,7 @@ def test_shared_prepared_changes_nothing():
     """a sweep over every knob through one Prepared equals a fresh run of each"""
     frame, spec = _frame(), synthetic_spec()
     shared = Prepared(frame, spec)
-    taifex_only = {"night_entry_z", "night_exit_z", "ovn_exit_z"}  # refused on this pair's clock
+    taifex_only = {"night_entry_z", "night_exit_z"}  # refused on this pair's clock
     for name, params in [v for v in _variants() if v[0] not in taifex_only] * 2:
         assert_same_run(run_backtest(frame, spec, params, shared), run_backtest(frame, spec, params), name)
 

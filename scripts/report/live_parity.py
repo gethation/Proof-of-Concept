@@ -723,10 +723,10 @@ def history_backtest(pair_name: str, regime: dict, estimator: dict, live_switche
         argv += ["--no-hole-guard", "--tw-lots", "1", "--fx-accounting", "accounts"]
         if estimator["sigma_model"] in (None, "level"):
             argv += ["--sigma-ddof", "0"]
+    if get_pair(argv[argv.index("--pair") + 1]).session_model == "us_rth_ovn":
+        argv += ["--entry-sessions", "rth", "--exit-sessions", "rth"]
     args = engine.parse_args(argv)
     spec = engine.spec_from_args(args)
-    if spec.session_model in engine.OVN_MODELS:
-        spec = replace(spec, entry_sessions="rth", exit_sessions="rth")
     path = paths.feature(spec.name, "spread_1m")
     if not path.exists():
         return None
@@ -735,7 +735,7 @@ def history_backtest(pair_name: str, regime: dict, estimator: dict, live_switche
     sig = engine.compute_signals(frame, spec, params)
     result = run_backtest(frame, spec, params)
     return {
-        "argv": argv + (["--entry-sessions", "rth", "--exit-sessions", "rth"] if spec.session_model in engine.OVN_MODELS else []),
+        "argv": argv,
         "frame": frame,
         "z": pd.Series(sig["z"], index=pd.DatetimeIndex(frame["timestamp"])),
         "z_short": pd.Series(sig["z_short"], index=pd.DatetimeIndex(frame["timestamp"])),

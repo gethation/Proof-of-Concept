@@ -47,26 +47,13 @@ from lib import paths  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 RUNS = REPO / "data" / "runs"
 
-# The five grids differ by flags that live nowhere but their tag. Everything
-# else about them -- pair, windows, entry_z, exit_z -- is read back out of
-# grid.csv, so only the part that is genuinely unrecorded is written down here.
-GRID_FLAGS = {
-    "grid_qff_tsm": [],
-    "grid_ccf_umc": [],
-    "grid_qff_tsm_day": ["--entry-sessions", "day"],
-    # The night grids close in the night session too: entry-only reproduces
-    # neither (Sharpe off by up to 1.77), both flags reproduce both exactly.
-    "grid_qff_tsm_night_feebps": ["--entry-sessions", "night", "--exit-sessions", "night",
-                                  "--overseas-fee", "bps"],
-    "grid_qff_tsm_night_feeibkr": ["--entry-sessions", "night", "--exit-sessions", "night",
-                                   "--overseas-fee", "ibkr"],
-}
-
 # summary.json names the fee model; the CLI takes a shorter choice.
 FEE_MODEL_TO_FLAG = {"bps": "bps", "ibkr_adr": "ibkr"}
 
-# Directories whose command this script guesses rather than reads back.
-RECONSTRUCTION_GUESSED = set(GRID_FLAGS)
+# Params a run may still have on record though the engine no longer has them,
+# and the value at which each did nothing. The engine that reads the rest is
+# at archive/main-2026-12-22.
+REMOVED = {"mean_kind": "sma", "fx sweep": "end", "fx cost_bps": 0.0}
 
 
 def sh(*parts: str) -> str:
@@ -109,9 +96,12 @@ def threshold_args(params: dict) -> list[str]:
     # the one a person would have typed. sigma_window follows sigma_kind: it
     # is meaningless while the sigma is the level std.
     # Knobs that were removed after losing their studies: an old record that
-    # holds the default passes, anything else is refused below as unknown.
-    if left.get("mean_kind") == "sma":
-        del left["mean_kind"]
+    # holds the default passes, anything else is refused below by name.
+    fx = dict(left.pop("fx", None) or {})
+    left.update({f"fx {key}": fx.pop(key) for key in ("sweep", "cost_bps") if key in fx})
+    for key, default in REMOVED.items():
+        if key in left and left[key] == default:
+            del left[key]
     sigma_kind = left.pop("sigma_kind", "sma")
     sigma_window = left.pop("sigma_window", None)
     if sigma_kind != "sma":
@@ -123,17 +113,6 @@ def threshold_args(params: dict) -> list[str]:
     scale = left.pop("displacement_scale", 1.0)
     if scale != 1.0:
         out += ["--displacement-scale", fmt(scale)]
-    phase = left.pop("phase", None)
-    if phase:
-        for key, flag in (("open_minutes", "--open-minutes"), ("open_entry_z", "--open-entry-z"),
-                          ("close_minutes", "--close-minutes"), ("close_entry_z", "--close-entry-z")):
-            if phase.get(key) is not None:
-                out += [flag, fmt(phase[key])]
-    ovn_exit_z = left.pop("ovn_exit_z", None)
-    if ovn_exit_z is not None:
-        out += ["--ovn-exit-z", fmt(ovn_exit_z)]
-    if left.pop("session_flat", False):
-        out += ["--session-flat"]
     book_cost = left.pop("book_cost", "regime")
     if book_cost != "regime":
         out += ["--book-cost", book_cost]
@@ -146,15 +125,10 @@ def threshold_args(params: dict) -> list[str]:
     if stats_source != "rolling":
         out += ["--stats-source", stats_source]
     # Account-level FX is recorded only when in use (engine.recorded_extras).
-    fx = left.pop("fx", None)
     if fx:
         out += ["--fx-accounting", fx["accounting"]]
         if fx.get("usd_capital_twd") is not None:
             out += ["--usd-capital-twd", fmt(fx["usd_capital_twd"])]
-        if fx.get("sweep", "end") != "end":
-            out += ["--fx-sweep", fx["sweep"]]
-        if fx.get("cost_bps"):
-            out += ["--fx-cost-bps", fmt(fx["cost_bps"])]
     if left:
         raise Unforwardable(
             f"summary records params {sorted(left)}, which reproduce.py cannot pass back"
@@ -185,38 +159,9 @@ def session_args(summary: dict) -> list[str]:
     return out
 
 
-def parse_grid_axes(path: Path) -> dict[str, list[str]]:
-    """The swept axes are the distinct values in the grid's own output."""
-    import csv
-
-    axes: dict[str, list[str]] = {"window": [], "entry_z": [], "exit_z": []}
-    with path.open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            for key in axes:
-                if row[key] not in axes[key]:
-                    axes[key].append(row[key])
-    for key in axes:
-        axes[key].sort(key=float)
-    return axes
-
-
 def classify(tag: str, d: Path) -> tuple[str, list[str] | None, str]:
     """Return (kind, argv, note). argv None means it cannot be reproduced."""
     summary_path = d / "summary.json"
-    if tag in GRID_FLAGS and (d / "grid.csv").exists() and not summary_path.exists():
-        pair = "ccf_umc" if "ccf_umc" in tag else "qff_tsm"
-        axes = parse_grid_axes(d / "grid.csv")
-        argv = ["scripts/report/grid.py", "--pair", pair,
-                "--windows", ",".join(axes["window"]),
-                "--entry-z", ",".join(axes["entry_z"]),
-                "--exit-z", ",".join(axes["exit_z"]),
-                *GRID_FLAGS[tag], "--tag", tag]
-        return "grid", argv, "axes read from grid.csv; flags from tag name"
-
-    if tag.startswith("study_walk_forward_"):
-        scheme = tag.rsplit("_", 1)[-1]
-        return "walk_forward", ["scripts/research/walk_forward.py", "--scheme", scheme], ""
-
     if summary_path.exists():
         s = read_json(summary_path)
         if "params" in s and (d / "trades.csv").exists():
@@ -248,9 +193,7 @@ def self_test() -> None:
         "night_entry_z": 2.5, "night_exit_z": 0.25,
         "sigma_kind": "dev_ewm", "sigma_window": 995,
         "displacement_scale": 1.5, "funding": True,
-        "open_minutes": 30.0, "open_entry_z": 3.0, "close_minutes": 20.0, "close_entry_z": 2.2,
-        "fx_accounting": "accounts", "usd_capital_twd": 764000.0, "fx_sweep": "monthly",
-        "fx_cost_bps": 1.5, "ovn_exit_z": -1.0, "session_flat": True, "book_cost": "frame",
+        "fx_accounting": "accounts", "usd_capital_twd": 764000.0, "book_cost": "frame",
         "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame",
     }
     base = Params(window=1560, entry_z=1.5, exit_z=0.5)
@@ -273,29 +216,36 @@ def self_test() -> None:
     assert round_trip(full) == resolved(full), "every knob together must come back as itself"
     for name, value in samples.items():
         # A knob that means nothing alone rides with the one that reads it:
-        # sigma_window with a deviation sigma, the fx knobs with accounts
-        # mode, a phase's length with its threshold (the engine refuses a
-        # length without one).
+        # sigma_window with a deviation sigma, the USD capital with accounts
+        # mode.
         extra = {}
         if name == "sigma_window":
             extra = {"sigma_kind": "dev_ewm"}
-        elif name in ("usd_capital_twd", "fx_sweep", "fx_cost_bps"):
+        elif name == "usd_capital_twd":
             extra = {"fx_accounting": "accounts"}
-        elif name in ("open_minutes", "open_entry_z"):
-            extra = {"open_minutes": 30.0, "open_entry_z": 3.0}
-        elif name in ("close_minutes", "close_entry_z"):
-            extra = {"close_minutes": 20.0, "close_entry_z": 2.2}
         extra.pop(name, None)
         one = replace(base, **{name: value}, **extra)
         assert round_trip(one) == resolved(one), f"{name} does not survive the round trip"
 
-    # a key nobody taught this script is refused by name, not skipped
-    try:
-        threshold_args({**recorded_params(base), "a_knob_from_the_future": 1})
-    except Unforwardable as exc:
-        assert "a_knob_from_the_future" in str(exc)
-    else:
-        raise AssertionError("an unknown recorded param must be refused")
+    # a key nobody taught this script is refused by name, not skipped; so is
+    # a removed knob, unless it is on record at the value that did nothing
+    fx = {"accounting": "accounts", "usd_capital_twd": None}
+    now = recorded_params(replace(base, fx_accounting="accounts"))
+    assert now["fx"] == fx
+    for extra, named in (
+        ({"a_knob_from_the_future": 1}, "a_knob_from_the_future"),
+        ({"mean_kind": "ewm"}, "mean_kind"),
+        ({"ovn_exit_z": -1.0}, "ovn_exit_z"),
+        ({"fx": {**fx, "sweep": "monthly", "cost_bps": 0.0}}, "fx sweep"),
+    ):
+        try:
+            threshold_args({**recorded_params(base), **extra})
+        except Unforwardable as exc:
+            assert named in str(exc)
+        else:
+            raise AssertionError(f"{named} must be refused")
+    old = {**now, "mean_kind": "sma", "fx": {**fx, "sweep": "end", "cost_bps": 0.0}}
+    assert threshold_args(old) == threshold_args(now), "a record that predates a removal reads the same"
     # the overrides main() records are passed back
     args = session_args({"entry_sessions": "rth", "exit_sessions": "rth",
                          "overseas_fee_model": "ibkr_adr", "weekend_close": "off",

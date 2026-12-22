@@ -17,7 +17,7 @@ from lib.pairs import PriceTier, Regime
 from lib.timeutil import TAIPEI_TZ
 from synthetic import minutes, synthetic_funding, synthetic_spec
 
-MODELS = ("taifex_grid", "us_rth", "us_rth_ovn", "us_ovn")
+MODELS = ("taifex_grid", "us_rth", "us_rth_ovn")
 
 
 def _stamps(model: str, night_start: int, rng) -> pd.DatetimeIndex:
@@ -32,10 +32,8 @@ def _stamps(model: str, night_start: int, rng) -> pd.DatetimeIndex:
             parts += [minutes(f"{day} 08:45", a), minutes(f"{day} {night_start // 60}:{night_start % 60:02d}", b)]
         elif model == "us_rth":
             parts += [minutes(f"{day} 22:30", a)]
-        elif model == "us_rth_ovn":
-            parts += [window, minutes(f"{day} 22:30", b)]
         else:
-            parts += [window]
+            parts += [window, minutes(f"{day} 22:30", b)]
     index = parts[0].append(parts[1:])
     keep = np.ones(len(index), bool)
     for _ in range(int(rng.integers(0, 6))):
@@ -54,7 +52,7 @@ def random_case(seed: int):
     def one_of(*values):
         return values[int(rng.integers(len(values)))]
 
-    model = MODELS[int(rng.choice(4, p=[0.45, 0.2, 0.25, 0.1]))]
+    model = MODELS[int(rng.choice(3, p=[0.5, 0.2, 0.3]))]
     night_start = 15 * 60 if chance(0.2) else 17 * 60 + 25
     index = _stamps(model, night_start, rng)
     n = len(index)
@@ -102,9 +100,6 @@ def random_case(seed: int):
     spec: dict = {"session_model": model, "weekend_force_close": chance(0.7), "night_start_minute": night_start}
     knob: dict = {}
     if model == "taifex_grid":
-        spec["entry_sessions"] = one_of("all", "all", "day", "night")
-        if spec["entry_sessions"] == "night" and chance(0.8):
-            spec["exit_sessions"] = "night"
         if chance(0.5):
             knob["night_entry_z"] = one_of(1.0, 2.5)
         if chance(0.5):
@@ -112,11 +107,7 @@ def random_case(seed: int):
         if chance(0.35):
             spec["roll_breaks"] = tuple(str(index[b]) for b in sorted(rng.integers(5, n, 2)))
     if model == "us_rth_ovn":
-        spec["entry_sessions"] = one_of("all", "rth", "ovn")
-        if spec["entry_sessions"] == "rth" and chance(0.5):
-            spec["exit_sessions"] = "rth"
-        elif chance(0.5):
-            knob["ovn_exit_z"] = one_of(-1.0, 0.0, 1.0)
+        spec["entry_sessions"], spec["exit_sessions"] = one_of(("all", "all"), ("rth", "all"), ("rth", "rth"))
     if chance(0.15):
         spec["tw_lots"] = one_of(1, 2, 3)
     elif chance(0.3):
@@ -138,15 +129,9 @@ def random_case(seed: int):
         spec["funding_bars"] = synthetic_funding(due, list(np.round(rng.normal(0, 0.0005, len(due)), 6)))
         knob["funding"] = True
     if chance(0.35):
-        knob.update(fx_accounting="accounts", usd_capital_twd=5e5, fx_sweep=one_of("end", "monthly"), fx_cost_bps=one_of(0.0, 3.0))
-    if chance(0.2):
-        knob["session_flat"] = True
+        knob.update(fx_accounting="accounts", usd_capital_twd=5e5)
     if chance(0.2):
         knob["hole_guard"] = False
-    if chance(0.15):
-        knob.update(open_minutes=10.0, open_entry_z=2.5)
-    if chance(0.15):
-        knob.update(close_minutes=8.0, close_entry_z=1.0)
     if chance(0.2):
         knob["displacement_scale"] = one_of(0.5, 2.0)
     if lattice:

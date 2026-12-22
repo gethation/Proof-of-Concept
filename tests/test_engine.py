@@ -265,12 +265,15 @@ def test_night_start_clock():
         pass
     else:
         raise AssertionError("15:00 bars must be outside the default clock")
-    # and the masks follow the pair: a night-only entry policy on a 15:00
-    # clock admits the 15:00 bar
-    spec = synthetic_spec(session_model="taifex_grid", night_start_minute=15 * 60, entry_sessions="night")
+    # and the night threshold follows the pair's clock: it starts at 15:00
+    spec = synthetic_spec(session_model="taifex_grid", night_start_minute=15 * 60)
     both = minutes("2026-01-09 13:00", 30).append(stamps)
-    entry_ok = build_masks(spec, both)[1]
-    assert not entry_ok[:30].any() and entry_ok[30:].all()
+    s = base_spread(60)
+    s[25] = s[50] = 3.0
+    day, night = run_backtest(synthetic_frame(s, both), spec, Params(10, 2.0, 0.0))["trades"].itertuples()
+    assert (day.entry_session, night.entry_session) == ("day", "night")
+    calm = run_backtest(synthetic_frame(s, both), spec, Params(10, 2.0, 0.0, night_entry_z=9.0))["trades"]
+    assert list(calm.entry_session) == ["day"]
 
 
 def test_weekend_rule_off_rides_through():
@@ -660,68 +663,6 @@ def test_overseas_fee_bps_override():
         raise AssertionError("a bps rate on a per-share leg must be refused")
 
 
-def test_day_only_entries():
-    """day-only entries: night signal cancels, day fills"""
-    spec = synthetic_spec(session_model="taifex_grid", entry_sessions="day")
-    params = Params(window=10, entry_z=2.0, exit_z=0.0)
-    thu_night = minutes("2026-01-08 17:25", 100)
-    fri_day = minutes("2026-01-09 08:45", 100)
-    stamps = thu_night.append(fri_day)
-    s = base_spread(len(stamps))
-    s[50:56] = 3.0  # night spike: signal fires, fill is blocked, cancels
-    s[150:] = 3.0  # day spike: fills normally
-    frame = synthetic_frame(s, stamps)
-    result = run_backtest(frame, spec, params)
-    trades = result["trades"]
-    assert result["summary"]["cancelled_entries_delay"] >= 1, (
-        "the night-session signal must cancel, not fill"
-    )
-    assert len(trades) >= 1, "the day-session signal must still trade"
-    minute_of_day = pd.DatetimeIndex(trades["entry_ts"])
-    entry_minute = minute_of_day.hour * 60 + minute_of_day.minute
-    assert (
-        (entry_minute >= DAY_START_MINUTE) & (entry_minute <= DAY_END_MINUTE)
-    ).all(), "every entry must sit inside the day session"
-    assert trades.iloc[0]["entry_ts"] == stamps[151]
-    audit_trades(frame, spec, trades)
-
-
-def test_night_only_trading():
-    """night-only trading: day exit waits for the night session"""
-    spec = synthetic_spec(
-        session_model="taifex_grid",
-        entry_sessions="night",
-        exit_sessions="night",
-        weekend_force_close=True,
-    )
-    params = Params(window=10, entry_z=2.0, exit_z=0.0)
-    mon_night = minutes("2026-01-05 17:25", 120)
-    tue_day = minutes("2026-01-06 08:45", 100)
-    tue_night = minutes("2026-01-06 17:25", 120)
-    stamps = mon_night.append([tue_day, tue_night])
-    s = base_spread(len(stamps))
-    s[50:] = 3.0  # Monday-night spike: short entry at a night bar
-    # Reversion arrives during the Tuesday DAY session; keep it wiggling
-    # so the rolling std never collapses to zero.
-    s[150:] = -3.0
-    s[151::2] = -2.9
-    frame = synthetic_frame(s, stamps)
-    result = run_backtest(frame, spec, params)
-    trades = result["trades"]
-    assert len(trades) >= 1
-    first = trades.iloc[0]
-    entry = pd.Timestamp(first["entry_ts"])
-    entry_minute = entry.hour * 60 + entry.minute
-    assert (
-        entry_minute >= NIGHT_START_MINUTE or entry_minute <= NIGHT_END_MINUTE
-    ), "entry must sit inside the night session"
-    assert first["exit_ts"] >= tue_night[0], (
-        "the exit condition holds all Tuesday day session, but the fill "
-        "must wait for the night session"
-    )
-    audit_trades(frame, spec, trades)
-
-
 def test_no_lookahead_fill_index():
     """no lookahead in fill indices"""
     spec = synthetic_spec()
@@ -1068,7 +1009,7 @@ def test_book_frame_replaces_the_overnight_book():
     # fill's tick plus the quote. A measured frame replaces all of it for
     # the charge; the tick a trade is counted in is still the fill's own.
     tiers = (PriceTier(0.0, 0.1, 0.10, 60.0), PriceTier(100.0, 0.5, 0.20, 120.0))
-    spec = synthetic_spec(session_model="us_ovn", price_tiers=tiers)
+    spec = synthetic_spec(session_model="us_rth_ovn", price_tiers=tiers)
     stamps = minutes("2026-01-06 09:00", 60)
     s = base_spread(60)
     s[30:36], s[36:] = 3.0, -3.0
@@ -1202,59 +1143,6 @@ def test_funding_requires_a_series():
         raise AssertionError("--funding on a pair with no funding series must be refused")
 
 
-def test_phase_thresholds():
-    """phase thresholds: None/equal inherit, open blocks, close admits"""
-    # All-None and phase thresholds equal to entry_z are the previous
-    # engine bit for bit; a high open threshold blocks the open-window
-    # signal only; a low close threshold admits a late signal only.
-    spec = synthetic_spec()  # us_rth: one session per calendar day
-    stamps = minutes("2026-01-05 09:00", 120).append(minutes("2026-01-06 09:00", 120))
-    s = base_spread(len(stamps))
-    s[40:46] = 3.0  # mid-session spike on day 1
-    s[46:71] = -3.0  # its reversion
-    s[47:71:2] = -2.9
-    # day 1's last 10 minutes: z ~ 1.7, between 1.0 and 2.0; the plateau
-    # runs into day 2's first bars so the session boundary is not a jump
-    s[110:123] = 0.22
-    s[123:129] = 3.0  # day 2, minutes 3-8: an open-window spike
-    s[129:200] = -3.0
-    s[130:200:2] = -2.9
-    frame = synthetic_frame(s, stamps)
-    base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
-    same = run_backtest(
-        frame, spec,
-        Params(10, 2.0, 0.0, open_minutes=15, open_entry_z=2.0, close_minutes=15, close_entry_z=2.0),
-    )
-    assert base["trades"].equals(same["trades"]), "phase thresholds equal to entry_z changed a trade"
-    assert np.array_equal(base["equity"]["equity"].to_numpy(), same["equity"]["equity"].to_numpy())
-    signals = pd.DatetimeIndex(base["trades"]["entry_signal_ts"])
-    assert stamps[40] in signals and stamps[123] in signals, "base must take the mid and the open spike"
-    assert not ((signals >= stamps[110]) & (signals < stamps[120])).any(), "z~1.6 must not clear 2.0"
-    blocked = pd.DatetimeIndex(
-        run_backtest(frame, spec, Params(10, 2.0, 0.0, open_minutes=15, open_entry_z=10.0))["trades"]["entry_signal_ts"]
-    )
-    assert stamps[40] in blocked, "the mid-session spike is outside the open window"
-    assert not ((blocked >= stamps[120]) & (blocked < stamps[135])).any(), "open threshold 10 must block the open window"
-    loose = run_backtest(frame, spec, Params(10, 2.0, 0.0, close_minutes=15, close_entry_z=1.0))
-    late = pd.DatetimeIndex(loose["trades"]["entry_signal_ts"])
-    assert stamps[110] in late, "close threshold 1.0 must admit the late z~1.6 signal"
-    assert loose["summary"]["entries_by_phase"].get("close", 0) >= 1
-    assert loose["summary"]["params"]["phase"]["close_entry_z"] == 1.0
-    assert "phase" not in base["summary"]["params"], "the default run must not record a phase block"
-    assert Params(10, 2.0, 0.0, open_minutes=15, open_entry_z=2.5).phase_label() == "_o15z2.5"
-    for bad in (
-        Params(10, 2.0, 0.0, open_minutes=15),
-        Params(10, 2.0, 0.0, close_entry_z=1.0),
-        Params(10, 2.0, 0.0, open_minutes=-5, open_entry_z=1.0),
-    ):
-        try:
-            run_backtest(frame, spec, bad)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("phase fields must come in pairs with positive minutes")
-
-
 def with_fx(frame: pd.DataFrame, fx) -> pd.DataFrame:
     """Re-quote the overseas leg under an FX path, holding parity: fair (and
     so the spread and every signal) is unchanged; the USD price moves
@@ -1303,12 +1191,8 @@ def test_fx_notional_default_identical():
     assert abs(flat["trades"]["net_pnl"].iloc[0] - base["trades"]["net_pnl"].iloc[0]) < 1e-6
     for bad in (
         Params(10, 2.0, 0.0, usd_capital_twd=1e5),
-        Params(10, 2.0, 0.0, fx_sweep="monthly"),
-        Params(10, 2.0, 0.0, fx_cost_bps=5.0),
         Params(10, 2.0, 0.0, fx_accounting="usd"),
-        accounts(fx_sweep="weekly"),
         accounts(usd_capital_twd=spec.capital_twd + 1),
-        accounts(fx_cost_bps=-1.0),
     ):
         try:
             run_backtest(frame, spec, bad)
@@ -1348,7 +1232,7 @@ def test_fx_accounts_trade_carries_fx():
     for side_up, sign in ((True, 1.0), (False, -1.0)):
         frame = one_trade_tape(side_up, fx)
         notional = run_backtest(frame, spec, Params(10, 2.0, 0.0))["trades"].iloc[0]
-        acct = run_backtest(frame, spec, accounts(usd_capital_twd=5e5, fx_cost_bps=10.0))
+        acct = run_backtest(frame, spec, accounts(usd_capital_twd=5e5))
         t = acct["trades"].iloc[0]
         assert t["fx_entry"] == 30.0 and t["fx_exit"] == 30.3
         assert abs(t["fx_term_twd"] - sign * 10_000.0) < 1e-6, t["fx_term_twd"]
@@ -1359,12 +1243,10 @@ def test_fx_accounts_trade_carries_fx():
         usd_flows = t["os_pnl_usd"] - t["entry_cost_overseas"] / 30.0 - t["exit_cost_overseas"] / 30.3
         tw_pnl = (t["tw_exit"] - t["tw_entry"]) * spec.multiplier * t["contracts"] * (-sign)
         home = (5e5 / 30.0 + usd_flows) * 30.3
-        cost = (5e5 + abs(home)) * 10.0 / 10_000
-        expected = spec.capital_twd - 5e5 + tw_pnl - tw_costs + home - cost
+        expected = spec.capital_twd - 5e5 + tw_pnl - tw_costs + home
         final = acct["equity"]["equity"].iloc[-1]
         assert abs(final - expected) < 1e-6, f"final equity {final} vs by hand {expected}"
         fxs = acct["summary"]["fx_accounts"]
-        assert fxs["conversions"] == 2 and abs(fxs["conversion_cost_twd"] - cost) < 1e-9
         assert abs(fxs["fx_revaluation_principal_twd"] - 5e5 / 30.0 * 0.3) < 1e-6
         assert abs(acct["summary"]["period_return"] - (final - spec.capital_twd) / spec.capital_twd) < 1e-15
         audit_trades(frame, spec, acct["trades"])
@@ -1394,58 +1276,6 @@ def test_fx_accounts_principal_marked():
     assert abs(eq[-1] - spec.capital_twd - 30_000.0) < 1e-6
     assert (notional["equity"]["equity"] == spec.capital_twd).all()
     assert abs(acct["summary"]["fx_accounts"]["fx_revaluation_twd"] - 30_000.0) < 1e-6
-    audit_fx_ledger(acct, spec)
-
-
-def test_fx_accounts_monthly_sweep():
-    """fx accounts: monthly sweep restores the principal, by hand"""
-    # One trade each side of a month end (bar 180 is 2026-02-01 00:00).
-    # The sweep at bar 179 brings trade 1's USD home at that bar's FX and
-    # restores the principal; trade 2's USD comes home at the last bar.
-    spec = synthetic_spec()
-    stamps = minutes("2026-01-31 21:00", 240)
-    s = base_spread(240)
-    s[40:46] = 3.0
-    s[46:] = -3.0
-    s[47::2] = -2.9
-    s[200:206] = 3.0
-    s[206:] = -3.0
-    s[207::2] = -2.9
-    bar = np.arange(240)
-    fx = np.select([bar < 44, bar < 120, bar < 204], [30.0, 30.6, 30.3], 29.7)
-    frame = with_fx(synthetic_frame(s, stamps), fx)
-    c, bps = 4e5, 5.0
-    acct = run_backtest(frame, spec, accounts(usd_capital_twd=c, fx_sweep="monthly", fx_cost_bps=bps))
-    trades = acct["trades"]
-    assert len(trades) == 2
-    assert trades["exit_ts"].iloc[0] < stamps[179] and trades["entry_ts"].iloc[1] > stamps[180]
-    assert (trades["fx_term_twd"].abs() > 0).all(), "FX must move inside both holds"
-
-    def flows(t):
-        usd = t["os_pnl_usd"] - t["entry_cost_overseas"] / t["fx_entry"] - t["exit_cost_overseas"] / t["fx_exit"]
-        twd = (t["tw_exit"] - t["tw_entry"]) * spec.multiplier * t["contracts"] * (1 if t["side"] == "short" else -1)
-        twd -= sum(t[f"{w}_cost_{k}"] for w in ("entry", "exit") for k in ("crossing", "taifex_fee", "taifex_tax"))
-        return twd, usd
-
-    (twd1, usd1), (twd2, usd2) = flows(trades.iloc[0]), flows(trades.iloc[1])
-    sweep = usd1 * 30.3  # bar 179 sits in the 30.3 stretch
-    home = (c / 30.0 + usd2) * 29.7
-    cost = (c + abs(sweep) + abs(home)) * bps / 10_000
-    expected = spec.capital_twd - c + twd1 + twd2 + sweep + home - cost
-    final = acct["equity"]["equity"].iloc[-1]
-    assert abs(final - expected) < 1e-6, f"final equity {final} vs by hand {expected}"
-    fxs = acct["summary"]["fx_accounts"]
-    assert fxs["conversions"] == 3
-    assert abs(fxs["conversion_cost_twd"] - cost) < 1e-9
-    assert abs(fxs["fx_revaluation_principal_twd"] - c / 30.0 * (29.7 - 30.0)) < 1e-6
-    # Each trade's USD was valued in its net at its own fills' FX and went
-    # home at the sweep's (trade 1) or the last bar's (trade 2).
-    def valued(t):
-        return t["os_pnl_usd"] * t["fx_exit"] - t["entry_cost_overseas"] - t["exit_cost_overseas"]
-
-    on_pnl = usd1 * 30.3 - valued(trades.iloc[0]) + usd2 * 29.7 - valued(trades.iloc[1])
-    assert abs(fxs["fx_revaluation_usd_pnl_twd"] - on_pnl) < 1e-6
-    audit_trades(frame, spec, trades)
     audit_fx_ledger(acct, spec)
 
 
@@ -1516,7 +1346,7 @@ def test_ovn_quoted_book_prices_the_fill():
 
 
 def test_ovn_entry_policies():
-    """us_rth_ovn: rth / ovn entry policies"""
+    """us_rth_ovn: under entries 'rth' the window opens nothing; a policy that could strand is refused"""
     stamps = ovn_stamps(40, 40, 40)
     s = base_spread(120)
     s[50:56] = 3.0  # spike inside the overnight window
@@ -1531,59 +1361,18 @@ def test_ovn_entry_policies():
     )
     assert rth_only["trades"].empty, "an overnight signal must not open under entry_sessions='rth'"
     assert rth_only["summary"]["cancelled_entries_delay"] >= 1
-    ovn_only = run_backtest(
-        frame, synthetic_spec(session_model="us_rth_ovn", entry_sessions="ovn"), params
-    )
-    assert len(ovn_only["trades"]) == 1
-    try:
-        run_backtest(frame, synthetic_spec(), replace(params, ovn_exit_z=0.0))
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("ovn_exit_z on a pair with no overnight window must be refused")
-    try:
-        run_backtest(
-            frame,
-            synthetic_spec(
-                session_model="us_rth_ovn", entry_sessions="rth", exit_sessions="rth"
-            ),
-            replace(params, ovn_exit_z=0.0),
-        )
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("ovn_exit_z where no exit may happen overnight must be refused")
     try:
         build_masks(synthetic_spec(session_model="us_rth_ovn", exit_sessions="rth"), stamps)
     except RuntimeError:
         pass
     else:
         raise AssertionError("exit_sessions='rth' without entry_sessions='rth' must be refused")
-
-
-def test_ovn_exit_threshold_on_overnight_bars_only():
-    """ovn_exit_z judges exits on overnight bars only"""
-    # Short opened on the last RTH bars; the spread falls back to its
-    # mean in the window but never overshoots. A strict exit (2.0) holds
-    # to the end of the data; ovn_exit_z=0 exits on the window's bars.
-    spec = synthetic_spec(session_model="us_rth_ovn")
-    stamps = ovn_stamps(60, 30, 10)
-    s = base_spread(100)
-    s[55:60] = 3.0
-    frame = ovn_frame(s, stamps, half=0.0001)
-    strict = Params(window=10, entry_z=2.0, exit_z=2.0)
-    held = run_backtest(frame, spec, strict)["trades"]
-    assert len(held) == 1 and held["exit_reason"].iloc[0] == "end_of_data"
-    out = run_backtest(frame, spec, replace(strict, ovn_exit_z=0.0))["trades"]
-    assert len(out) == 1 and out["exit_reason"].iloc[0] == "signal"
-    assert out["exit_session"].iloc[0] == "ovn"
-    assert out["entry_ts"].iloc[0] == held["entry_ts"].iloc[0], "the entry must not move"
-    # the same threshold leaves an RTH-only frame's exits alone
-    rth = frame[~ovn_bars(stamps)].reset_index(drop=True)
-    a = run_backtest(rth, spec, strict)["trades"]
-    b = run_backtest(rth, spec, replace(strict, ovn_exit_z=0.0))["trades"]
-    assert a.equals(b)
-    audit_trades(frame, spec, out)
+    try:
+        build_masks(synthetic_spec(entry_sessions="rth"), stamps)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a pair with one kind of session has none to choose")
 
 
 def test_ovn_model_without_a_window_is_us_rth():
@@ -1686,21 +1475,6 @@ def test_ovn_nothing_fills_after_the_day_close():
     assert not (trades["entry_ts"] == stamps[89]).any()
 
 
-def test_ovn_exit_z_used_is_the_threshold_that_fired():
-    """ovn_exit_z: exit_z_used is the threshold that fired"""
-    spec = synthetic_spec(session_model="us_rth_ovn")
-    stamps = ovn_stamps(60, 30, 10)
-    s = base_spread(100)
-    s[55:60] = 3.0
-    frame = ovn_frame(s, stamps, half=0.0001)
-    strict = Params(window=10, entry_z=2.0, exit_z=2.0)
-    out = run_backtest(frame, spec, replace(strict, ovn_exit_z=0.0))["trades"]
-    assert out["exit_reason"].iloc[0] == "signal" and out["exit_session"].iloc[0] == "ovn"
-    assert out["exit_z_used"].iloc[0] == 0.0, "the overnight threshold fired, so it is the one recorded"
-    held = run_backtest(frame, spec, strict)["trades"]
-    assert held["exit_z_used"].iloc[0] == 2.0
-
-
 def test_ovn_fill_reads_its_own_tier():
     """us_rth_ovn: an overnight fill reads the tier of its own price"""
     # Price tiers on an overnight bar: the futures half of the book is
@@ -1735,148 +1509,12 @@ def test_ovn_fill_reads_its_own_tier():
     audit_trades(frame, spec, trades)
 
 
-# us_ovn: the overnight window alone, two Taipei days, a tiered tick.
-def us_ovn_stamps(a: int, b: int) -> pd.DatetimeIndex:
-    return minutes("2026-01-06 09:00", a).append(minutes("2026-01-07 09:00", b))
-
-
-ovn_tiers = (PriceTier(0.0, 0.1, 0.05, 60.0), PriceTier(100.0, 0.5, 0.25, 100.0))
-
-
-def test_us_ovn_sessions_and_book():
-    """us_ovn: one session per window, quoted book at the tiered tick"""
-    spec = synthetic_spec(session_model="us_ovn", price_tiers=ovn_tiers)
-    stamps = us_ovn_stamps(40, 40)
-    assert (build_masks(spec, stamps)[0] == np.repeat([0, 1], 40)).all()
-    try:
-        build_masks(spec, stamps.append(minutes("2026-01-07 22:30", 5)))
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("a bar outside the window must be refused on us_ovn")
-    try:
-        build_masks(replace(spec, entry_sessions="ovn"), stamps)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("us_ovn has no session to choose")
-    # Short on day one, reversion on day two; tw at 100 sits in the 0.5 tier.
-    s = base_spread(80)
-    s[35:40] = 3.0
-    s[40:] = -3.0
-    s[41::2] = -2.9
-    frame = ovn_frame(s, stamps, half=0.02)
-    disp, ref, tick = resolve_displacement(spec, frame)
-    assert np.allclose(disp, 100 * (0.25 + 0.02)) and (ref == 1.0).all() and (tick == 0.5).all()
-    result = run_backtest(frame, spec, Params(window=10, entry_z=2.0, exit_z=0.0))
-    trades = result["trades"]
-    assert len(trades) == 1, f"expected 1 trade, got {len(trades)}"
-    t = trades.iloc[0]
-    assert t["entry_session"] == "ovn" and t["exit_session"] == "ovn"
-    assert t["entry_ts"] == stamps[36] and t["exit_ts"] == stamps[41]
-    assert abs(t["exit_cost_crossing"] - 10 * 1000 * (0.25 + 0.02)) < 1e-6
-    assert abs(t["tick_value_twd"] - 0.5 * 1000) < 1e-9
-    audit_trades(frame, spec, trades)
-    # Every bar of this frame is an overnight bar, so us_rth_ovn must
-    # trade it identically: the new model adds a guard, not a rule.
-    both = run_backtest(
-        frame, synthetic_spec(session_model="us_rth_ovn", price_tiers=ovn_tiers),
-        Params(window=10, entry_z=2.0, exit_z=0.0),
-    )["trades"]
-    pd.testing.assert_frame_equal(trades, both)
-
-
-def test_session_flat():
-    """session_flat closes at every session's last bar, at its close"""
-    # A short opened late in the first session that a strict exit holds
-    # to the end of the data. Flat closes it at the session's last bar,
-    # at its close; the entry does not move.
-    spec = synthetic_spec()
-    stamps = minutes("2026-01-05 22:30", 60).append(minutes("2026-01-06 22:30", 40))
-    s = base_spread(100)
-    s[55:58] = 3.0
-    frame = synthetic_frame(s, stamps)
-    strict = Params(window=10, entry_z=2.0, exit_z=2.0)
-    held_run = run_backtest(frame, spec, strict)
-    held = held_run["trades"]
-    assert len(held) == 1 and held["exit_reason"].iloc[0] == "end_of_data"
-    assert "session_flat" not in held_run["summary"]["params"]
-    flat_run = run_backtest(frame, spec, replace(strict, session_flat=True))
-    flat = flat_run["trades"]
-    assert len(flat) >= 1
-    t = flat.iloc[0]
-    assert t["entry_ts"] == held["entry_ts"].iloc[0], "the entry must not move"
-    assert t["exit_reason"] == "session_end" and t["exit_ts"] == stamps[59]
-    assert t["tw_exit_basis"] == "close"
-    assert flat_run["summary"]["params"]["session_flat"] is True
-    audit_trades(frame, spec, flat)
-    assert (
-        pd.DatetimeIndex(flat["exit_ts"]).normalize()
-        == pd.DatetimeIndex(flat["entry_ts"]).normalize()
-    ).all()
-
-
-def test_session_flat_only_touches_what_is_carried():
-    """session_flat changes nothing where nothing is carried"""
-    # A tape whose only trade opens and closes inside one session, far
-    # from its end: nothing is carried and nothing is due on a closing
-    # bar, so flat has nothing to do -- trades and equity are the
-    # default's to the last bit. (Comparing session_flat=False with the
-    # default would compare the default with itself.)
-    spec = synthetic_spec()
-    stamps = minutes("2026-01-05 22:30", 60).append(minutes("2026-01-06 22:30", 40))
-    s = base_spread(100)
-    s[30:33] = 3.0
-    s[33:36] = -3.0
-    frame = synthetic_frame(s, stamps)
-    params = Params(window=10, entry_z=2.0, exit_z=0.0)
-    base = run_backtest(frame, spec, params)
-    flat = run_backtest(frame, spec, replace(params, session_flat=True))
-    assert len(base["trades"]) >= 1
-    assert (base["trades"]["exit_reason"] == "signal").all()
-    pd.testing.assert_frame_equal(base["trades"], flat["trades"])
-    assert (base["equity"]["equity"].to_numpy() == flat["equity"]["equity"].to_numpy()).all()
-
-
-def test_session_flat_takes_no_entry_on_the_closing_bar():
-    """session_flat: the closing bar takes no entry"""
-    # A signal on the bar before a session's last: the default fills it
-    # at the last bar's open and carries it. Under flat that fill would
-    # be closed one minute later at the same bar's close, paying two
-    # books for nothing -- so the closing bar takes no entry at all.
-    spec = synthetic_spec()
-    stamps = minutes("2026-01-05 22:30", 60).append(minutes("2026-01-06 22:30", 40))
-    s = base_spread(100)
-    s[58] = 3.0
-    frame = synthetic_frame(s, stamps)
-    strict = Params(window=10, entry_z=2.0, exit_z=2.0)
-    carried = run_backtest(frame, spec, strict)["trades"]
-    assert len(carried) == 1 and carried["entry_ts"].iloc[0] == stamps[59]
-    flat = run_backtest(frame, spec, replace(strict, session_flat=True))["trades"]
-    assert not (flat["entry_ts"] == flat["exit_ts"]).any() if len(flat) else True
-    assert not (pd.DatetimeIndex(flat["entry_ts"]) == stamps[59]).any() if len(flat) else True
-
-
-def test_flat_and_halt_close_before_the_1345_row():
-    """overnight window: flat and halt closes land on 13:44, not the 13:45 row"""
-    # An overnight window ends on its 13:45 row, which takes no fill. A
-    # session_end close and a halt close both land on 13:44.
-    stamps = minutes("2026-01-06 13:06", 40).append(minutes("2026-01-07 13:06", 40))
+def test_halt_closes_before_the_1345_row():
+    """a halt after an overnight window closes on 13:44, not on the 13:45 row that takes no fill"""
+    stamps = minutes("2026-01-06 13:06", 40).append(minutes("2026-01-12 13:06", 40))
     assert stamps[39].strftime("%H:%M") == "13:45" and stamps[38].strftime("%H:%M") == "13:44"
-    spec = synthetic_spec(session_model="us_ovn")
-    s = base_spread(80)
-    s[30:34] = 3.0
-    frame = ovn_frame(s, stamps, half=0.0001)
-    strict = Params(window=10, entry_z=2.0, exit_z=2.0, session_flat=True)
-    trades = run_backtest(frame, spec, strict)["trades"]
-    assert len(trades) >= 1
-    t = trades.iloc[0]
-    assert t["exit_reason"] == "session_end" and t["exit_ts"] == stamps[38], t["exit_ts"]
-    audit_trades(frame, spec, trades)
-    # the halt rule: a gap longer than halt_gap_hours after day one
-    gap = minutes("2026-01-06 13:06", 40).append(minutes("2026-01-12 13:06", 40))
-    halted = synthetic_spec(session_model="us_ovn", weekend_force_close=True)
-    _, entry_ok, _, force, is_halt = build_masks(halted, gap)
+    halted = synthetic_spec(session_model="us_rth_ovn", weekend_force_close=True)
+    _, entry_ok, _, force, is_halt = build_masks(halted, stamps)
     assert force[38] and is_halt[38] and not force[39], "the halt close is the 13:44 bar's"
     assert not entry_ok[:40].any()
     # and on a model with no such row the halt bar is the session's last
