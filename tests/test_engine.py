@@ -29,7 +29,7 @@ from lib.sessions import (
     taifex_night_bars,
     taifex_session_keys,
 )
-from synthetic import base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
+from synthetic import base_spread, contracts, minutes, synthetic_frame, synthetic_funding, synthetic_spec
 
 
 def expected_first_signal(spread: np.ndarray, spec, params) -> int:
@@ -177,8 +177,9 @@ def test_roll_break_closes_on_the_last_print():
     frame.loc[filled, "tw_open"] = np.nan
     params = Params(window=10, entry_z=2.0, exit_z=0.0)
     base = dict(session_model="taifex_grid", night_start_minute=15 * 60)
-    rolled_spec = synthetic_spec(**base, roll_breaks=("2026-01-09 15:00",))
-    rolled = run_backtest(frame, rolled_spec, params)["trades"]
+    spec = synthetic_spec(**base)
+    marked = frame.assign(tw_contract=contracts(len(stamps), len(day)))
+    rolled = run_backtest(marked, spec, params)["trades"]
     first = rolled.iloc[0]
     assert first["exit_reason"] == "roll"
     assert first["exit_ts"] == day[80], f"closed at {first['exit_ts']}, not the last print"
@@ -188,14 +189,14 @@ def test_roll_break_closes_on_the_last_print():
     assert not ((entries >= day[80]) & (entries < night[0])).any()
     signals = pd.DatetimeIndex(rolled["entry_signal_ts"])
     assert not ((signals < night[0]) & (entries >= night[0])).any()
-    audit_trades(frame, rolled_spec, rolled)
-    plain = run_backtest(frame, synthetic_spec(**base), params)["trades"]
+    audit_trades(marked, spec, rolled)
+    plain = run_backtest(frame, spec, params)["trades"]
     assert plain.iloc[0]["exit_ts"] > day[-1], "no roll, no forced close"
     assert not (plain["exit_reason"] == "roll").any()
-    # a roll outside the frame, or declared on a pair that has none in
-    # range, changes nothing
-    far = synthetic_spec(**base, roll_breaks=("2027-01-09 15:00",))
-    pd.testing.assert_frame_equal(run_backtest(frame, far, params)["trades"], plain)
+    # one contract throughout changes nothing, nor does one the file names late
+    for contract in (contracts(len(stamps)), np.where(np.arange(len(stamps)) < 40, np.nan, 202601)):
+        same = run_backtest(frame.assign(tw_contract=contract), spec, params)["trades"]
+        pd.testing.assert_frame_equal(same, plain)
 
 
 def test_roll_cancels_an_order_from_the_old_contract():
@@ -218,13 +219,11 @@ def test_roll_cancels_an_order_from_the_old_contract():
     params = Params(window=10, entry_z=2.0, exit_z=2.0)
     plain = run_backtest(frame, synthetic_spec(session_model="taifex_grid"), params)
     assert len(plain["trades"]) == 1 and plain["trades"]["entry_ts"].iloc[0] == stamps[60]
-    rolled_spec = synthetic_spec(
-        session_model="taifex_grid", roll_breaks=(str(stamps[63]),)
-    )
-    close_bar, block = roll_bars(rolled_spec, stamps, ~filled)
+    spec, contract = synthetic_spec(session_model="taifex_grid"), contracts(100, 63)
+    close_bar, block = roll_bars(spec, stamps, ~filled, pd.Series(contract))
     assert np.flatnonzero(close_bar).tolist() == [60]
     assert np.flatnonzero(block).tolist() == [60, 61, 62]
-    rolled = run_backtest(frame, rolled_spec, params)
+    rolled = run_backtest(frame.assign(tw_contract=contract), spec, params)
     assert rolled["trades"].empty, "the order must die at the roll"
     assert (
         rolled["summary"]["cancelled_entries_delay"]
@@ -241,7 +240,7 @@ def test_roll_cancels_an_order_from_the_old_contract():
     late_frame.loc[filled, "tw_open"] = np.nan
     taken = run_backtest(late_frame, synthetic_spec(session_model="taifex_grid"), params)["trades"]
     assert len(taken) == 1 and taken["entry_ts"].iloc[0] == stamps[63]
-    assert run_backtest(late_frame, rolled_spec, params)["trades"].empty
+    assert run_backtest(late_frame.assign(tw_contract=contract), spec, params)["trades"].empty
 
 
 def test_night_start_clock():

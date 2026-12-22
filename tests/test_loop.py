@@ -14,7 +14,7 @@ import backtest.engine as engine
 from backtest.engine import Params, audit_fx_ledger, audit_trades, run_backtest
 from lib.pairs import PriceTier
 from lib.sessions import ovn_bars
-from synthetic import assert_same_run, base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
+from synthetic import assert_same_run, base_spread, contracts, minutes, synthetic_frame, synthetic_funding, synthetic_spec
 
 
 def tape(z, stamps) -> pd.DataFrame:
@@ -45,9 +45,12 @@ def params(entry_z=2.0, exit_z=0.0, **kw) -> Params:
     return Params(window=2, entry_z=entry_z, exit_z=exit_z, stats_source="frame", **kw)
 
 
-def run(z, stamps, p=None, **spec) -> tuple[list, dict, pd.DataFrame]:
-    """(trades as records, the result, the frame): audited, and the same stepped bar by bar."""
+def run(z, stamps, p=None, rolls=(), **spec) -> tuple[list, dict, pd.DataFrame]:
+    """(trades as records, the result, the frame): audited, and the same stepped bar by bar.
+
+    ``rolls``: the bars on which the next futures contract starts."""
     spec, p, frame = synthetic_spec(**spec), p or params(), tape(z, stamps)
+    frame["tw_contract"] = contracts(len(frame), *rolls)
     result = run_backtest(frame, spec, p)
     assert_same_run(result, run_backtest(frame, spec, p, every_bar=True), "bar by bar")
     audit_trades(frame, spec, result["trades"], displacement_scale=p.displacement_scale, book_cost=p.book_cost)
@@ -199,17 +202,17 @@ def test_forced_close_labels():
     """one bar, two reasons to close: halt before roll, roll before the end of the data"""
     fri, mon = minutes("2026-01-09 17:25", 10), minutes("2026-01-12 08:45", 10)
     stamps = fri.append(mon)
-    grid = {"session_model": "taifex_grid", "roll_breaks": (str(mon[0]),)}
+    grid = {"session_model": "taifex_grid"}
     # a halt session takes no entry, so the position comes from the session before it
     day = minutes("2026-01-09 08:45", 10)
-    (t,), _, _ = run(zs(30, b3=3), day.append(stamps), weekend_force_close=True, **grid)
+    (t,), _, _ = run(zs(30, b3=3), day.append(stamps), weekend_force_close=True, rolls=[20], **grid)
     assert (t.exit_ts, t.exit_reason) == (fri[-1], "halt")
-    (t,), _, frame = run(zs(20, b3=3), stamps, **grid)
+    (t,), _, frame = run(zs(20, b3=3), stamps, rolls=[10], **grid)
     assert (t.exit_ts, t.exit_reason) == (fri[-1], "roll")
     assert t.tw_exit == frame.tw_close[9] and t.os_exit == frame.overseas_close[9], "a forced close fills at the close"
     assert t.exit_signal_ts is pd.NaT, "no signal asked for it"
     # one signalled exit beside it: the column holds a stamp and a gap
-    a, b = run(zs(20, b3=3, b5=-1, b7=3), stamps, **grid)[0]
+    a, b = run(zs(20, b3=3, b5=-1, b7=3), stamps, rolls=[10], **grid)[0]
     assert a.exit_signal_ts == stamps[5] and b.exit_signal_ts is pd.NaT
 
 
@@ -219,7 +222,7 @@ def test_pending_exit_dies_with_its_position():
     # the last RTH bar signals the exit, the window may not fill it, and the roll closes there
     trades, result, _ = run(
         zs(30, b2=3, b9=-1, b22=3), rth.append(window).append(later), session_model="us_rth_ovn",
-        entry_sessions="rth", exit_sessions="rth", roll_breaks=(str(later[0]),), max_entry_delay_minutes=1440.0,
+        entry_sessions="rth", exit_sessions="rth", rolls=[20], max_entry_delay_minutes=1440.0,
     )
     assert [(t.exit_reason, t.exit_ts) for t in trades] == [("roll", window[9]), ("end_of_data", later[-1])]
     assert result["summary"]["cancelled_exits_window"] == 0
@@ -241,8 +244,7 @@ def test_nothing_fills_after_the_taifex_close():
     (t,), _, frame = run(zs(25, b1=3), day.append(night).append(fri).append(mon), weekend_force_close=True, **grid)
     assert (t.exit_ts, t.exit_reason) == (fri[3], "halt") and t.tw_exit == frame.tw_close[18]
     # and so is a contract whose last print is the auction's
-    rolls = {**grid, "roll_breaks": (str(night[0]),)}
-    (t,), _, _ = run(zs(15, b1=3), day.append(night), **rolls)
+    (t,), _, _ = run(zs(15, b1=3), day.append(night), rolls=[5], **grid)
     assert (t.exit_ts, t.exit_reason) == (day[3], "roll")
 
 
@@ -252,8 +254,7 @@ def test_signal_on_a_closing_bar():
     _, result, _ = run(zs(20, b9=3), stamps, session_model="taifex_grid")
     assert result["summary"]["n_trades"] == 0 and result["summary"]["cancelled_entries_delay"] == 1
     # a book that was not flat when the bar opened takes no signal on it
-    roll = {"session_model": "taifex_grid", "roll_breaks": (str(stamps[10]),)}
-    trades, result, _ = run(zs(20, b5=3, b9=3), stamps, **roll)
+    trades, result, _ = run(zs(20, b5=3, b9=3), stamps, rolls=[10], session_model="taifex_grid")
     assert len(trades) == 1 and result["summary"]["cancelled_entries_delay"] == 0
 
 

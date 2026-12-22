@@ -475,11 +475,7 @@ def replay_frame(bars: pd.DataFrame, legs: dict, spec: PairSpec) -> pd.DataFrame
 def replay(bars: pd.DataFrame, legs: dict, base: PairSpec, regime: dict, window: int) -> dict:
     """One regime of live's bars through run_backtest, audited."""
     seg = bars.iloc[regime["first"] : regime["last"] + 1].reset_index(drop=True)
-    symbol = seg["ccf_symbol"].to_numpy()
-    rolls = tuple(
-        seg["ts"].iloc[i].strftime("%Y-%m-%d %H:%M:%S") for i in np.flatnonzero(symbol[1:] != symbol[:-1]) + 1
-    )
-    spec = replace(base, name=f"{base.name}_live_replay", tw_lots=1, roll_breaks=rolls)
+    spec = replace(base, name=f"{base.name}_live_replay", tw_lots=1)
     params = Params(
         window=window,
         entry_z=regime["entry_z"],
@@ -491,7 +487,7 @@ def replay(bars: pd.DataFrame, legs: dict, base: PairSpec, regime: dict, window:
         hole_guard=False,
         fx_accounting="accounts",
     )
-    frame = replay_frame(seg, legs, spec)
+    frame = replay_frame(seg, legs, spec).assign(tw_contract=seg["ccf_symbol"])
     sig = engine.compute_signals(frame, spec, params)
     quoted = np.isfinite(frame["stat_std"].to_numpy())
     drift = max(
@@ -500,7 +496,7 @@ def replay(bars: pd.DataFrame, legs: dict, base: PairSpec, regime: dict, window:
     )
     result = run_backtest(frame, spec, params)
     audit_trades(frame, spec, result["trades"], book_cost="frame")
-    return {"trades": result["trades"], "summary": result["summary"], "z_drift": drift, "rolls": rolls}
+    return {"trades": result["trades"], "summary": result["summary"], "z_drift": drift}
 
 
 def match_trades(live: pd.DataFrame, replayed: pd.DataFrame) -> pd.DataFrame:

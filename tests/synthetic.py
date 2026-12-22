@@ -81,6 +81,11 @@ def synthetic_frame(
     )
 
 
+def contracts(n: int, *first_bars: int) -> np.ndarray:
+    """tw_contract for n rows, the next month starting at each of first_bars."""
+    return 202601 + np.searchsorted(first_bars, np.arange(n), side="right")
+
+
 def minutes(start: str, count: int) -> pd.DatetimeIndex:
     return pd.date_range(start=start, periods=count, freq="min", tz=TAIPEI_TZ)
 

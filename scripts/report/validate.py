@@ -42,7 +42,7 @@ from backtest.params import Params  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
 from lib.sessions import DAY_END_MINUTE, DAY_START_MINUTE, NIGHT_END_MINUTE, asi8_ns, ovn_bars  # noqa: E402
-from lib.timeutil import parse_taipei, read_taipei  # noqa: E402
+from lib.timeutil import read_taipei  # noqa: E402
 
 FX_SAMPLE_ROWS = 800
 SEED = 20260901
@@ -335,12 +335,13 @@ def validate_trade_invariants(
             f"{spec.halt_gap_hours:g}h (the hedge-integrity rule)",
         )
 
-    if spec.roll_breaks:
-        breaks = [parse_taipei(text) for text in spec.roll_breaks]
-        across = sum(
-            int(((trades["entry_ts"] < b) & (trades["exit_ts"] >= b)).sum()) for b in breaks
+    if "tw_contract" in frame:
+        contract = pd.Series(frame["tw_contract"].to_numpy(), index=index)
+        opened, closed = contract.reindex(trades["entry_ts"]), contract.reindex(trades["exit_ts"])
+        c.ok(
+            bool((opened.to_numpy() == closed.to_numpy()).all()),
+            f"every position closes on the contract it opened on ({contract.nunique()} contracts)",
         )
-        c.ok(across == 0, f"no position is held across any of the {len(breaks)} contract rolls")
         native = ~frame["tw_was_filled"].to_numpy(dtype=bool)
         rolls = trades[trades["exit_reason"] == "roll"]
         on_print = all(bool(native[index.get_loc(ts)]) for ts in rolls["exit_ts"])

@@ -15,7 +15,7 @@ import pandas as pd
 from backtest.engine import Params, asi8_ns, ovn_bars
 from lib.pairs import PriceTier, Regime
 from lib.timeutil import TAIPEI_TZ
-from synthetic import minutes, synthetic_funding, synthetic_spec
+from synthetic import contracts, minutes, synthetic_funding, synthetic_spec
 
 MODELS = ("taifex_grid", "us_rth", "us_rth_ovn")
 
@@ -106,7 +106,7 @@ def random_case(seed: int):
         if chance(0.5):
             knob["night_exit_z"] = one_of(-0.5, 1.0)
         if chance(0.35):
-            spec["roll_breaks"] = tuple(str(index[b]) for b in sorted(rng.integers(5, n, 2)))
+            frame["tw_contract"] = contracts(n, *np.sort(rng.integers(5, n, 2)))
     if model == "us_rth_ovn":
         spec["entry_sessions"], spec["exit_sessions"] = one_of(("all", "all"), ("rth", "all"), ("rth", "rth"))
     if chance(0.15):

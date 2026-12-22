@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from lib.pairs import PairSpec
-from lib.timeutil import TAIPEI_TZ, parse_taipei
+from lib.timeutil import TAIPEI_TZ
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
 DAY_START_MINUTE = 8 * 60 + 45
@@ -96,37 +96,38 @@ def after_close_bars(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
 
 
 def roll_bars(
-    spec: PairSpec, index: pd.DatetimeIndex, tw_native: np.ndarray
+    spec: PairSpec, index: pd.DatetimeIndex, tw_native: np.ndarray, contract: pd.Series | None
 ) -> tuple[np.ndarray, np.ndarray]:
-    """(roll_close, roll_block) per bar for the pair's ``roll_breaks``.
+    """(roll_close, roll_block) per bar, from the contract each bar's futures
+    price belongs to (the spread file's ``tw_contract``; None = not known).
 
-    A break is the first bar on a new front contract. ``roll_close`` marks,
-    for each, the last bar before it on which the old contract PRINTED: the
+    The next month trades at another price: on the twelve rolls of 2026 it was
+    above the old one every time, by up to 1.8%. A position held across books
+    that step as profit or loss, so the book is flat at each roll.
+
+    ``roll_close`` marks the last bar on which the old contract PRINTED: the
     forced close happens there, at a futures price and an overseas price of
-    the same minute. The bar just before the break is the wrong place on a
-    grid that forward-fills -- a thin contract's last print can be hours
-    old by then, and closing against it books the overseas leg's move since
-    as profit or loss. ``roll_block`` covers that bar through the last one
-    before the break: no entry signal and no entry fill, so nothing opens on
-    the old contract's dying price and no order signalled on one contract
-    fills on the other.
+    the same minute. The bar just before the new contract's first is the wrong
+    place on a grid that forward-fills -- a thin contract's last print can be
+    hours old by then, and closing against it books the overseas leg's move
+    since as profit or loss. ``roll_block`` covers that bar through the last
+    one before the new contract: no entry signal and no entry fill, so nothing
+    opens on the old contract's dying price and no order signalled on one
+    contract fills on the other.
     """
     n = len(index)
     roll_close = np.zeros(n, dtype=bool)
     roll_block = np.zeros(n, dtype=bool)
-    if not spec.roll_breaks:
+    if contract is None:
         return roll_close, roll_block
-    ts_ns = asi8_ns(index)
+    known = contract.reset_index(drop=True).ffill()
+    before = known.shift()
     native = np.flatnonzero(np.asarray(tw_native, dtype=bool) & ~after_close_bars(spec, index))
-    for text in spec.roll_breaks:
-        stamp = asi8_ns(pd.DatetimeIndex([parse_taipei(text)]))[0]
-        pos = int(np.searchsorted(ts_ns, stamp))  # first bar at or after the break
-        if not 0 < pos < n:
-            continue  # the roll is outside this frame
-        before = native[native < pos]
-        if len(before) == 0:
+    for pos in np.flatnonzero((before.notna() & (known != before)).to_numpy(dtype=bool)):
+        printed = native[native < pos]
+        if len(printed) == 0:
             continue  # the old contract never printed here: nothing to close
-        last = int(before[-1])
+        last = int(printed[-1])
         roll_close[last] = True
         roll_block[last:pos] = True
     return roll_close, roll_block

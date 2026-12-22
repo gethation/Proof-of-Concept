@@ -350,7 +350,7 @@ class Prepared:
     @cached_property
     def roll(self) -> tuple[np.ndarray, np.ndarray]:
         native = ~self.frame["tw_was_filled"].to_numpy(dtype=bool)
-        return self._shared(roll_bars(self.spec, self.index, native))
+        return self._shared(roll_bars(self.spec, self.index, native, self.frame.get("tw_contract")))
 
     @cached_property
     def is_night(self) -> np.ndarray:
@@ -533,18 +533,15 @@ def run_backtest(
     session_id, entry_allowed, close_allowed, force_close, force_is_halt = prepared.masks
     # Contract rolls: flat on the old contract's last print, nothing opened
     # from there to the break (a pending entry is cancelled on a blocked bar
-    # and no signal is taken on one, below). No roll_breaks leaves every
-    # mask as it was.
+    # and no signal is taken on one, below).
     roll_close, roll_block = prepared.roll
-    if spec.roll_breaks:
-        force_close = force_close | roll_close
+    force_close = force_close | roll_close
 
     arrays = prepared.arrays
     ts_ns = prepared.ts_ns
     max_delay_ns = int(spec.max_entry_delay_minutes * 60 * 1e9)
     z_short, z_long, valid = sig["z_short"], sig["z_long"], sig["valid"]
-    if spec.roll_breaks:
-        valid = valid & ~roll_block  # `valid` gates entry signals only
+    valid = valid & ~roll_block  # `valid` gates entry signals only
     disp_base, disp_ref, tick_size = sig["disp_base"], sig["disp_ref"], sig["tick_size"]
     ovn_quote = sig["ovn_quote"]
     frame_book = params.book_cost == "frame"
@@ -909,8 +906,7 @@ def run_backtest(
         if pending_entry is not None:
             delay_ok = (ts_ns[i] - ts_ns[pending_entry["signal_i"]]) <= max_delay_ns
             # An order signalled on the old contract dies at the roll (it is
-            # counted with the delay cancellations); roll_block is all False
-            # on a pair with no roll_breaks.
+            # counted with the delay cancellations).
             if not delay_ok or roll_block[i]:
                 pending_entry = None
                 cancelled_delay += 1

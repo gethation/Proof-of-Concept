@@ -131,9 +131,8 @@ scripts/
   lib/        paths, Taipei time, bar IO, FX splice, IBKR fee schedule,
               pairs.py  <- THE registry: contract terms, tick & displacement
                            schedules, fees, session model, weekend policy,
-                           the night session's opening minute and the
-                           contract rolls (night_start_minute, roll_breaks),
-                           fixed-lot sizing (tw_lots)
+                           the night session's opening minute
+                           (night_start_minute), fixed-lot sizing (tw_lots)
               profiles.py  named command lines: `live` = what Project Lux
                            trades, per pair (engine.py / grid.py --profile)
               sessions.py  the TAIFEX and NYSE clocks and the masks a run
@@ -205,7 +204,8 @@ series is neither.
 - **Displacement in two places at once.** Half the round-trip book width (in
   spread units) both shifts the entry/exit thresholds (`z_short = z - d/σ`,
   `z_long = z + d/σ`; closing flips the side) *and* is charged on every fill
-  (`notional × d / 100` per side). Both live in `engine.py` a few lines apart.
+  (`notional × d / 100` per side). The gate is `compute_signals`, the charge
+  `backtest/book.py`; both read the one resolved width.
   It scales 1/price and follows a per-date schedule (QFF's tick cut
   2026-07-05: 5 → 1 TWD) or, where the pair carries one, a per-price tier
   schedule (ccf_umc: TAIFEX's stock-futures tick is 0.1 TWD from 50 to 100
@@ -217,14 +217,13 @@ series is neither.
   leg of an overnight bar is the mean bid/ask mid of that minute on IBKR's
   OVERNIGHT venue, the Taiwan leg the futures print carried at most 15
   minutes, and the book charged on it is half a futures tick plus the ADR's
-  own quoted half-spread of that minute -- not the registry's figure. The
-  window's last row, 13:45, is the day session's close: it feeds the
-  statistics and takes no fill, a forced close included. `ccf_umc_ovn` is `ccf_umc` with the window
+  own quoted half-spread of that minute -- not the registry's figure.
+  `ccf_umc_ovn` is `ccf_umc` with the window
   added and nothing else changed (same tiers, same fees), so the two differ
   only by what the window does; run with `--entry-sessions rth
   --exit-sessions rth` the window feeds the mean and sigma and trades
-  nothing. Its Sharpe is sampled once a day, at each NYSE close, so it reads
-  on `ccf_umc`'s scale, and `max_drawdown_rth` reports the drawdown over NYSE
+  nothing. Its Sharpe is sampled at each NYSE close, so it reads on
+  `ccf_umc`'s scale, and `max_drawdown_rth` reports the drawdown over NYSE
   bars alone -- the overnight quote is sometimes several percent wide and
   marking a position at its mid moves equity by a move that never traded.
 - **A measured book is named by what was measured.** `--book-cost frame`
@@ -236,17 +235,21 @@ series is neither.
   registry line it did not read, and the fingerprint is in its default tag,
   so two measurements of one pair cannot land in one directory. No pair's
   default frame carries the columns; a study builds its own.
-- **A roll is closed on a print.** A pair that marks its contract rolls
-  (`PairSpec.roll_breaks`, the first bar on each new front contract) is flat
-  before every one: the engine closes at the last bar on which the old
-  contract actually traded, labelled `roll`, takes no signal and no fill
-  from there to the break, and cancels an order still pending from the old
-  contract. The bar just before the break is the wrong place on a grid that
-  forward-fills -- on TAIFEX's Nasdaq future the September 2026 roll's last
-  print was 13:44 and the break 15:11, and closing at 15:10 would have
-  booked 86 minutes of the overseas leg's move against a price that had
-  stopped. No pair here marks a roll: CCF and QFF switch at expiry, where
-  the two contracts have converged.
+- **A roll is closed on a print.** Every spread file names the contract
+  behind each row's futures price (`tw_contract`), and the book is flat where
+  it changes: the engine closes at the last bar on which the old contract
+  actually traded, labelled `roll`, takes no signal and no fill from there to
+  the new contract's first bar, and cancels an order still pending from the
+  old one. The next month was dearer on every roll of 2026, CCF by 0.03% to
+  1.8% and QFF by 0.3% to 1.0%, so a position carried across books a calendar
+  step it could not have earned. The bar just before the change is the wrong
+  place on a grid that forward-fills -- on TAIFEX's Nasdaq future the
+  September 2026 roll's last print was 13:44 and the new contract's first
+  15:11, and closing at 15:10 would have booked 86 minutes of the overseas
+  leg's move against a price that had stopped. **Still open:** the rolling
+  mean and sigma mix the two contracts for a whole window after each roll. On
+  bars to 2026-12-19 that is 21% of ccf_umc's bars and 13% of qff_tsm's, and
+  19 of ccf_umc_best's 110 trades (174k of its 758k net) were opened there.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never
@@ -257,8 +260,20 @@ series is neither.
   median ≥2 ticks, ≤15% of trades under 1 tick, and neighbour cells' mean
   Sharpe ≥ the grid median. **If nothing passes, that is the finding** — there
   is deliberately no fallback to the unscreened best.
-- **Windows count bars, not time.** A rolling window spanning a data hole
-  wider than the widest legitimate weekend (3.3 days) takes no entries.
+- **Windows count bars, not time.** A rolling window that reaches across a
+  session the data lacks takes no entries. The spread file counts them
+  (`sessions_missed`): a session is missing if any TAIFEX product we hold
+  printed in it, New York was open too on the NYSE clock, and the frame has no
+  row of it. A long weekend or Lunar New Year is a gap with nothing missing.
+- **Nothing fills after the close.** The clock runs to 13:45 and 05:00
+  inclusive, so those minutes feed the statistics and mark the book, but
+  TAIFEX stops at the first second of either. An order signalled a minute
+  earlier waits for the next session, where an entry is too late and is
+  cancelled; a halt closes at 13:44 or 04:59.
+- **Sharpe is sampled once a trading day** (`sharpe_daily`) and annualised by
+  252, on every clock. Until 2026-12-22 the TAIFEX clock was sampled at each
+  day and each night session, which understated qff_tsm by about 1.44 times;
+  figures quoted from studies before that date are on the old scale.
 - **A profile is a command line, not a default.** `--profile live` expands to
   the flags in `scripts/lib/profiles.py` -- what Project Lux trades: its cell,
   the population sigma its running sums keep (`--sigma-ddof 0`), no hole rule
@@ -335,9 +350,8 @@ series is neither.
   in USD, the USD principal sits at the venue, and USD becomes TWD only when
   it is sent home. `--fx-accounting accounts` books that instead -- a TWD and
   a USD cash account, `--usd-capital-twd` converted once at the first bar,
-  conversions at the last bar (or monthly with `--fx-sweep monthly`), each
-  charged `--fx-cost-bps` -- and the account ledger (final equity − capital =
-  Σ trade net + FX revaluation − conversion cost) is checked after every run.
+  the balance converted back at the last bar -- and the account ledger (final
+  equity − capital = Σ trade net + FX revaluation) is checked after every run.
   Each trade then records `os_pnl_usd` and `fx_term_twd`, the FX on its
   notional that the default book would have added.
 
@@ -365,8 +379,8 @@ configuration it changed. The 2026-09-02 configuration is the same command
 with `--sigma-kind` left at its default, so the comparison is one run away;
 the run directory it was measured in is kept at
 `archive/main-2026-09-08:data/runs/qff_tsm_recommended_2026-09-02`. Against
-it at the same thresholds: Sharpe 3.91 vs 2.85, net 344k
-vs 277k, drawdown -2.1% vs -2.7%, 49 trades vs 60 (11 night vs 19), 20% under
+it at the same thresholds: Sharpe 3.91 vs 2.85 (sampled twice a day, as every figure in this section
+was), net 344k vs 277k, drawdown -2.1% vs -2.7%, 49 trades vs 60 (11 night vs 19), 20% under
 one tick vs 28%; ahead in all 8 held-out blocks (three two-month, five
 monthly; minimum +0.41); ahead 4 of 4 months when the span is chosen
 forward-only on the data seen so far; ahead across spans 650-1170, mean
@@ -388,7 +402,10 @@ nothing without the night rule. The night-only two-tranche split
 (`archive/main-2026-12-22:scripts/backtest/scaled.py`) must NOT be stacked on it (-0.13, 3 of 8 blocks); it
 stays a rejected candidate. And it is 49 trades on the same six months the
 thresholds were chosen on, with the net gain concentrated in one April
-episode (the Sharpe gain is not). Expect about 2.5 to 3 forward, judge it
+episode (the Sharpe gain is not). On bars to 2026-12-19 and today's engine,
+which has the rules above: 89 trades vs 112, net 500k vs 457k, `sharpe_daily`
+4.82 vs 4.06. Expect about 2.5 to 3 forward on the old scale, about 3.6 to
+4.3 on `sharpe_daily`; judge it
 against the 2026-09-02 configuration on the September-October sessions --
 which no part of this search has seen -- and re-measure OKX's book before
 trading it.
@@ -413,8 +430,12 @@ path, not on the backtest number.
 ## ccf_umc stays on the level sigma, and why that is a pair fact
 
 `sigma_kind` is a per-pair choice, not a repo-wide one. qff_tsm runs the
-deviation EWMA; ccf_umc runs the sample std of the level, and moving it loses
-0.7 to 1.5 Sharpe at that pair's own best cell.
+deviation EWMA; ccf_umc runs the sample std of the level, and in the September
+studies moving it lost 0.7 to 1.5 Sharpe at that pair's own best cell. On bars
+to 2026-12-19 and the price-tiered tick that gap is there only at long spans:
+one NYSE session (390 bars) reads 4.80 against the level sigma's 4.63, 780 bars
+4.31, 1,560 bars 3.70. One span out of five ahead by 0.17 is no reason to move,
+and no longer a reason to call the question closed.
 
 Two studies asked why, independently and with different methods --
 `study/ccf-sigma-transfer` (five hypotheses written down first, both pairs
@@ -462,4 +483,7 @@ new months can still move it. Neither study is superseded by the other.
   updaters run on a schedule and append-merge.** `data/raw/` holds every
   TAIFEX zip ever captured; bars can be rebuilt from it with
   `taifex_1m.py --from-cache`.
+- **ADR borrow is not charged.** A short UMC ADR pays a lending fee that
+  ccf_umc's costs leave out. The study that priced it put it at 1.54% of net,
+  with days in two years when the fee ran far higher (`docs/index.md`).
 - Raw period returns are reported unannualised, deliberately.
