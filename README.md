@@ -36,7 +36,7 @@ The only runs tracked here are the three that are configuration:
 `docs/strategy_report.html` draws all three and puts their numbers in one
 table — trades, net, return, drawdown, Sharpe, win rate, median ticks, the
 share under one tick, and the share of cost that is crossing. It is tracked,
-and `scripts/report/strategy_report.py` rebuilds it from the runs after any
+and `scripts/report/chart.py --report` rebuilds it from the runs after any
 change that moves them. The pairs get separate panels because their trading
 clocks are different and a shared x-axis would be a lie.
 
@@ -87,7 +87,7 @@ conda run -n ConceptProof python scripts/research/walk_forward.py --pair ccf_umc
 conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
 conda run -n ConceptProof python scripts/report/grid.py --profile live --pair ccf_umc       # the grid around it
 conda run -n ConceptProof python scripts/report/live_parity.py --pair ccf_umc               # this engine against the live record
-conda run -n ConceptProof python scripts/report/strategy_report.py # -> docs/strategy_report.html
+conda run -n ConceptProof python scripts/report/chart.py --report  # -> docs/strategy_report.html
 conda run -n ConceptProof python scripts/update_data.py            # refresh bars + rebuild spreads
 ```
 
@@ -138,6 +138,7 @@ scripts/
                            trades, per pair (engine.py / grid.py --profile)
               sessions.py  the TAIFEX and NYSE clocks and the masks a run
                            trades under
+              calendars.py the days and half days NYSE is open
   ingest/     taifex_ticks/taifex_1m (time & sales -> 1m, cumulative merge)
               ccxt_ohlcv (OKX perp, BitoPro FX)   tv_bars (UMC 1m, FX_IDC)
               ibkr_umc (optional deep UMC backfill; needs IB Gateway)
@@ -159,8 +160,10 @@ scripts/
               Taipei, to its NYSE hours (ccf_umc_ovn; entry_sessions /
               exit_sessions pick whether the window may trade)
   report/     grid.py (parameter sweep + tick-based screen)
-              equity_chart.py / equity_compare.py (one run, or several runs
-              overlaid on one interactive chart)
+              chart.py (one run, several overlaid on one interactive chart,
+              or the page over the three tracked runs)
+              validate.py, reproduce.py (first principles; do the tracked
+              runs come back byte for byte?)
               live_parity.py (this engine against Project Lux's live record,
               opened read-only: statistics, decisions, fills, history ->
               reports/live_parity_<pair>.md, not tracked)
@@ -171,7 +174,9 @@ scripts/
               docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
 tests/        run.py (all of them; --full adds the real data)
-              test_engine / test_loop / test_events / test_cli / test_timeutil
+              test_engine / test_loop / test_events / test_cli /
+              test_features / test_walk_forward / test_chart / test_ingest /
+              test_timeutil
               parity.py (this engine against a pinned commit's, bit for bit)
               synthetic.py, tapes.py (hand-made and random frames)
 data/

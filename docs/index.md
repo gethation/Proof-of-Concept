@@ -7,7 +7,7 @@ the tag to read the rest from.
 
 What the three configurations themselves do — curves and figures on one page
 — is [strategy_report.html](strategy_report.html), rebuilt by
-`scripts/report/strategy_report.py`. This file is about the questions that
+`scripts/report/chart.py --report`. This file is about the questions that
 were asked around them.
 
 Two experiments are still open and live on branches, not tags: `b0p-forward`
