@@ -157,12 +157,9 @@ def random_case(seed: int):
             frame = frame.assign(disp_sell=rng.uniform(0.01, 0.2, n), disp_buy=rng.uniform(0.01, 0.2, n))
             knob["book_cost"] = "frame"
         if chance(0.2):
-            kind = one_of("dev_ewm", "dev_rms", "dev_expanding")
-            knob.update(sigma_kind=kind, sigma_window=8)
+            knob.update(sigma_kind="dev_ewm", sigma_window=8)
         elif chance(0.2):
             knob["sigma_ddof"] = 0
-        if chance(0.15):
-            knob["mean_kind"] = "ewm"
     entry_z = one_of(0.5, 1.0) if lattice else one_of(1.0, 1.5, 2.0)
     params = Params(window=one_of(10, 20), entry_z=entry_z, exit_z=one_of(-0.5, 0.0, 0.5), **knob)
     return frame, synthetic_spec(**spec), params

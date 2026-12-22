@@ -9,7 +9,6 @@
     "exit_z": 0.25,
     "night_entry_z": 2.5,
     "night_exit_z": 0.25,
-    "mean_kind": "sma",
     "sigma_kind": "dev_ewm",
     "sigma_window": 995,
     "funding": false

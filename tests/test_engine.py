@@ -637,7 +637,7 @@ def test_profiles_are_command_lines():
             assert spec.name == profile.pair
             rng = np.random.default_rng(3)
             frame = synthetic_frame(rng.normal(0, 0.2, 40), minutes("2026-01-05 22:30", 40))
-            signal_stats(frame["spread"].to_numpy(), pd.DatetimeIndex(frame["timestamp"]), spec, replace(params, window=10, sigma_window=None if params.sigma_kind == "sma" else 10))
+            signal_stats(frame["spread"].to_numpy(), replace(params, window=10, sigma_window=None if params.sigma_kind == "sma" else 10))
 
 
 def test_overseas_fee_bps_override():
@@ -838,7 +838,7 @@ def test_estimator_defaults_identical():
     frame = synthetic_frame(s, stamps)
     base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
     explicit = run_backtest(
-        frame, spec, Params(10, 2.0, 0.0, mean_kind="sma", sigma_kind="sma", sigma_window=10)
+        frame, spec, Params(10, 2.0, 0.0, sigma_kind="sma", sigma_window=10)
     )
     assert len(base["trades"]) >= 2
     assert base["trades"].equals(explicit["trades"]), "explicit defaults changed a trade"
@@ -848,31 +848,22 @@ def test_estimator_defaults_identical():
     assert Params(10, 2.0, 0.0).estimator_default
     assert Params(10, 2.0, 0.0).estimator_label() == ""
     assert not Params(10, 2.0, 0.0, sigma_window=5).estimator_default
-    assert (
-        Params(10, 2.0, 0.0, mean_kind="ewm", sigma_kind="dev_ewm", sigma_window=5).estimator_label()
-        == "_mewm_sdev_ewm5"
-    )
-    for bad in (Params(10, 2.0, 0.0, mean_kind="median"), Params(10, 2.0, 0.0, sigma_kind="atr")):
-        try:
-            run_backtest(frame, spec, bad)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("an unknown estimator kind must be refused")
+    assert Params(10, 2.0, 0.0, sigma_kind="dev_ewm", sigma_window=5).estimator_label() == "_sdev_ewm5"
+    try:
+        run_backtest(frame, spec, Params(10, 2.0, 0.0, sigma_kind="atr"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an unknown estimator kind must be refused")
 
 
 def test_estimators_match_reference():
     """every estimator matches an independent loop"""
     # Every estimator against a plain loop that does not use pandas'
-    # rolling/ewm machinery, on a noisy tape with both session types.
-    spec = synthetic_spec(session_model="taifex_grid")
-    stamps = minutes("2026-01-05 17:25", 150).append(minutes("2026-01-06 08:45", 150))
-    index = pd.DatetimeIndex(stamps)
-    night = taifex_night_bars(index)
+    # rolling/ewm machinery, on a noisy tape.
     rng = np.random.default_rng(3)
-    s = rng.normal(0, 1.0, len(stamps)).cumsum() * 0.1 + rng.normal(0, 0.5, len(stamps))
-    n, w, sw = len(s), 20, 8
-    pos = np.arange(n)
+    n, w, sw = 300, 20, 8
+    s = rng.normal(0, 1.0, n).cumsum() * 0.1 + rng.normal(0, 0.5, n)
     ref_mean = np.full(n, np.nan)
     for i in range(w - 1, n):
         ref_mean[i] = s[i - w + 1 : i + 1].mean()
@@ -883,65 +874,16 @@ def test_estimators_match_reference():
         for i in range(n):
             if kind == "sma" and i >= sw - 1:
                 ref[i] = s[i - sw + 1 : i + 1].std(ddof=1)
-            elif kind == "dev_rms" and i >= w + sw - 2:
-                ref[i] = np.sqrt(np.mean(dev[i - sw + 1 : i + 1] ** 2))
-            elif kind == "dev_expanding" and i >= w + sw - 2:
-                ref[i] = np.sqrt(np.mean(dev[w - 1 : i + 1] ** 2))
-            elif kind == "session_rms":
-                same = pos[(night == night[i]) & (pos <= i)]
-                if len(same) >= sw and np.isfinite(dev[same[-sw:]]).all():
-                    ref[i] = np.sqrt(np.mean(dev[same[-sw:]] ** 2))
             elif kind == "dev_ewm" and i >= w + sw - 2:
                 ages = np.arange(i - (w - 1) + 1)  # every valid deviation, newest first
                 wts = (1 - 2.0 / (sw + 1)) ** ages
                 ref[i] = np.sqrt(np.sum(wts * dev[i - ages] ** 2) / np.sum(wts))
         return ref
 
-    for kind in ("sma", "dev_rms", "dev_expanding", "session_rms", "dev_ewm"):
-        params = Params(w, 2.0, 0.0, sigma_kind=kind, sigma_window=sw)
-        mean, std, _ = signal_stats(s, index, spec, params)
+    for kind in ("sma", "dev_ewm"):
+        mean, std, _ = signal_stats(s, Params(w, 2.0, 0.0, sigma_kind=kind, sigma_window=sw))
         assert np.allclose(mean, ref_mean, equal_nan=True)
         assert np.allclose(std, loop_sigma(kind), equal_nan=True), f"{kind} sigma differs from the loop"
-    mean, _, _ = signal_stats(s, index, spec, Params(w, 2.0, 0.0, mean_kind="ewm"))
-    ref = np.full(n, np.nan)
-    for i in range(w - 1, n):
-        ages = np.arange(i + 1)
-        wts = (1 - 2.0 / (w + 1)) ** ages
-        ref[i] = np.sum(wts * s[i - ages]) / np.sum(wts)
-    assert np.allclose(mean, ref, equal_nan=True), "ewm mean differs from the loop"
-
-
-def test_session_sigma_scales_per_session():
-    """session sigma scales each session on its own"""
-    # Night noise 3x day noise: the session estimator sees two scales
-    # where the mixed one sees their blend.
-    spec = synthetic_spec(session_model="taifex_grid")
-    pieces = []
-    for day in pd.date_range("2026-01-05", periods=6, freq="D"):
-        d = day.strftime("%Y-%m-%d")
-        pieces += [minutes(f"{d} 08:45", 60), minutes(f"{d} 17:25", 60)]
-    stamps = pieces[0].append(pieces[1:])
-    night = taifex_night_bars(stamps)
-    rng = np.random.default_rng(5)
-    s = np.where(night, 3.0, 1.0) * rng.normal(0, 1, len(stamps))
-    w, sw = 30, 240  # sigma spans four sessions of its own type
-    by_session = signal_stats(
-        s, stamps, spec, Params(w, 2.0, 0.0, sigma_kind="session_rms", sigma_window=sw)
-    )[1]
-    mixed = signal_stats(s, stamps, spec, Params(w, 2.0, 0.0, sigma_kind="dev_rms", sigma_window=sw))[1]
-
-    def ratio(std: np.ndarray) -> float:
-        ok = np.isfinite(std)
-        return float(np.median(std[night & ok]) / np.median(std[~night & ok]))
-
-    assert 2.4 < ratio(by_session) < 3.6, f"session sigma night/day {ratio(by_session):.2f}, expected ~3"
-    assert 0.8 < ratio(mixed) < 1.25, f"mixed sigma night/day {ratio(mixed):.2f}, expected ~1"
-    try:
-        signal_stats(s, stamps, synthetic_spec(), Params(w, 2.0, 0.0, sigma_kind="session_rms"))
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("session_rms on a us_rth pair must be refused")
 
 
 def test_estimator_footprint_spans_hole():
@@ -955,8 +897,8 @@ def test_estimator_footprint_spans_hole():
     frame = synthetic_frame(s, stamps)
     base = run_backtest(frame, spec, Params(10, 2.0, 0.0))
     assert len(base["trades"]) == 1, "the plain window has cleared the hole"
-    # dev_rms over 8 bars reaches 10 + 8 - 1 = 17 bars back: still across it
-    wide = run_backtest(frame, spec, Params(10, 2.0, 0.0, sigma_kind="dev_rms", sigma_window=8))
+    # dev_ewm over 8 bars reaches 10 + 8 - 1 = 17 bars back: still across it
+    wide = run_backtest(frame, spec, Params(10, 2.0, 0.0, sigma_kind="dev_ewm", sigma_window=8))
     assert len(wide["trades"]) == 0, "a sigma footprint spanning the hole must block the entry"
 
 
@@ -1311,68 +1253,6 @@ def test_phase_thresholds():
             pass
         else:
             raise AssertionError("phase fields must come in pairs with positive minutes")
-
-
-def test_session_means_match_reference():
-    """session-anchored means match an independent loop"""
-    # The two session-anchored means against a plain loop, frozen within
-    # each session, defined only once k sessions have completed.
-    spec = synthetic_spec()
-    pieces = [minutes(f"2026-01-{d:02d} 09:00", 30) for d in range(5, 12)]
-    stamps = pieces[0].append(pieces[1:])
-    rng = np.random.default_rng(11)
-    s = rng.normal(0, 1, len(stamps)).cumsum() * 0.2 + rng.normal(0, 0.5, len(stamps))
-    n, k, w = len(s), 3, 20
-    position = np.arange(n)
-    for kind in ("session_close", "session_mean"):
-        mean, _, first_used = signal_stats(s, stamps, spec, Params(w, 2.0, 0.0, mean_kind=kind, mean_sessions=k))
-        ref = np.full(n, np.nan)
-        ref_first = np.full(n, -1)
-        for i in range(n):
-            sess = i // 30
-            if sess >= k:
-                prev = [np.arange(30 * j, 30 * (j + 1)) for j in range(sess - k, sess)]
-                ref[i] = (
-                    np.mean([s[r[-1]] for r in prev]) if kind == "session_close"
-                    else np.mean(np.concatenate([s[r] for r in prev]))
-                )
-                ref_first[i] = 30 * (sess - k)
-        assert np.allclose(mean, ref, equal_nan=True), f"{kind} level differs from the loop"
-        for j in range(k, 7):
-            assert np.ptp(mean[30 * j : 30 * (j + 1)]) == 0.0, f"{kind} must hold still within a session"
-        sigma_first = np.where(position >= w - 1, position - w + 1, -1)
-        expected = np.where((ref_first >= 0) & (sigma_first >= 0), np.minimum(ref_first, sigma_first), -1)
-        assert np.array_equal(first_used, expected), f"{kind} first_used differs from the loop"
-    assert Params(w, 2.0, 0.0, mean_kind="session_close", mean_sessions=4).estimator_label() == "_msession_close4"
-    for bad in (
-        Params(w, 2.0, 0.0, mean_kind="session_close"),
-        Params(w, 2.0, 0.0, mean_kind="session_mean", mean_sessions=0),
-        Params(w, 2.0, 0.0, mean_sessions=3),
-    ):
-        try:
-            signal_stats(s, stamps, spec, bad)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("mean_sessions must go with a session mean, and be >= 1")
-
-
-def test_session_mean_reach_spans_hole():
-    """a session mean's reach across a hole takes no entries"""
-    # A session mean reaches back k completed sessions; if that reach
-    # straddles a data hole the bar is invalid, exactly like a window.
-    spec = synthetic_spec()
-    days = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-19", "2026-01-20", "2026-01-21"]
-    pieces = [minutes(f"{d} 09:00", 30) for d in days]
-    stamps = pieces[0].append(pieces[1:])
-    frame = synthetic_frame(base_spread(len(stamps)), stamps)
-    sig = compute_signals(frame, spec, Params(10, 2.0, 0.0, mean_kind="session_close", mean_sessions=2))
-    valid = sig["valid"]
-    sid = build_masks(spec, pd.DatetimeIndex(stamps))[0]
-    assert not valid[sid <= 1].any(), "no level before two sessions have completed"
-    assert valid[sid == 2].all(), "session 3 uses sessions 1-2, no hole between"
-    assert not valid[sid == 3].any() and not valid[sid == 4].any(), "a reach across the 12-day hole is invalid"
-    assert valid[sid == 5].all(), "session 6 uses sessions 4-5, both after the hole"
 
 
 def with_fx(frame: pd.DataFrame, fx) -> pd.DataFrame:

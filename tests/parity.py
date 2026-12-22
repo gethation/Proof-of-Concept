@@ -33,6 +33,9 @@ CACHE = TESTS / ".cache"
 # The last engine that visited every bar, before the event loop.
 REF = "caa8d0a"
 RANDOM_CASES = 400
+# Keys the pinned engine still writes in a summary for knobs this tree has
+# removed: left out of the comparison, there where they hold the default.
+GONE = {("params", "mean_kind"): "sma"}
 TRACKED = ("ccf_umc_best", "qff_tsm_best", "qff_tsm_recommended")
 
 
@@ -125,12 +128,23 @@ def table_digest(table) -> str:
     return h.hexdigest()[:16]
 
 
+def without(block: dict, gone: dict, path: tuple = ()) -> dict:
+    """The summary less the keys in ``gone``, where they say nothing."""
+    out = {}
+    for key, value in block.items():
+        here = (*path, key)
+        if here in gone and gone[here] == value:
+            continue
+        out[key] = without(value, gone, here) if isinstance(value, dict) else value
+    return out
+
+
 def digest(result) -> list[str]:
     if isinstance(result, str):
         return [result]
     if not isinstance(result, dict):
         return [table_digest(result)]
-    summary = hashlib.sha256(repr(result["summary"]).encode()).hexdigest()[:16]
+    summary = hashlib.sha256(repr(without(result["summary"], GONE)).encode()).hexdigest()[:16]
     return [table_digest(result["trades"]), table_digest(result["equity"]), summary]
 
 

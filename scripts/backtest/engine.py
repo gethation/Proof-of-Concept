@@ -120,30 +120,14 @@ class Params:
     # exit lands -- the exit threshold follows the entry, not the clock.
     night_entry_z: float | None = None
     night_exit_z: float | None = None
-    # Signal estimators. The defaults are the rolling mean and sample std of
-    # the spread over ``window`` -- the original engine bit for bit. Any other
-    # choice keeps the z-score's units (a deviation over a scale in spread
-    # units, so displacement/sigma still converts the book width into z) and
-    # changes only how the two statistics are estimated:
-    #   mean_kind    "sma"  rolling mean over window
-    #                "ewm"  exponentially weighted mean, span = window
-    #   sigma_kind   "sma"            sample std of the spread LEVEL over sigma_window
-    #                "dev_rms"        RMS of (spread - mean) over sigma_window
-    #                "dev_ewm"        EWMA RMS of (spread - mean), span = sigma_window
-    #                "dev_expanding"  RMS of (spread - mean) since the start of the
-    #                                 data, once sigma_window deviations exist
-    #                "session_rms"    RMS of (spread - mean) over the last sigma_window
-    #                                 bars OF THE SAME TAIFEX SESSION TYPE (day/night)
-    #   sigma_window bars for the sigma estimator; None inherits window
-    #   mean_kind    "session_close"  average of the previous mean_sessions COMPLETED
-    #                                 sessions' closing spreads, held for the whole
-    #                                 current session
-    #                "session_mean"   the same over every bar of those sessions
-    #   mean_sessions  sessions for the two session-anchored means; None otherwise
-    mean_kind: str = "sma"
+    # Signal estimators. The mean is the rolling mean of the spread over
+    # ``window``. sigma_kind "sma" is the sample std of the spread LEVEL over
+    # sigma_window (None: window) -- with it, the original engine bit for
+    # bit; "dev_ewm" is the EWMA RMS of (spread - mean), span sigma_window.
+    # Either keeps the z-score's units, a deviation over a scale in spread
+    # units, so displacement/sigma still converts the book width into z.
     sigma_kind: str = "sma"
     sigma_window: int | None = None
-    mean_sessions: int | None = None
     # A counterfactual multiplier on the pair's measured book width. 1.0 is the
     # measured book, and the default path bit for bit. Displacement is a
     # percentage of a price -- a fixed TWD tick over the price level -- so
@@ -221,7 +205,7 @@ class Params:
     # window counts bars whatever the calendar did between them.
     hole_guard: bool = True
     # Where the mean and sigma come from. "rolling": computed here from the
-    # spread, by mean_kind / sigma_kind. "frame": read from the spread file's
+    # spread, by sigma_kind. "frame": read from the spread file's
     # stat_mean / stat_std columns -- statistics somebody else kept, bar by
     # bar: a live system's own record (which was re-seeded at every restart
     # and contract switch, and so cannot be recomputed from the bars alone),
@@ -270,26 +254,14 @@ class Params:
 
     @property
     def estimator_default(self) -> bool:
-        return (
-            self.mean_kind == "sma"
-            and self.sigma_kind == "sma"
-            and self.sigma_bars == self.window
-        )
+        return self.sigma_kind == "sma" and self.sigma_bars == self.window
 
     def estimator_label(self) -> str:
-        """Tag suffix for a non-default estimator, e.g. ``_mewm_sdev_ewm780``; '' on the default path."""
-        parts = []
-        if self.mean_kind != "sma":
-            sessions = "" if self.mean_sessions is None else f"{self.mean_sessions}"
-            parts.append(f"m{self.mean_kind}{sessions}")
-        if self.sigma_kind != "sma" or self.sigma_bars != self.window:
-            parts.append(f"s{self.sigma_kind}{self.sigma_bars}")
-        return "".join(f"_{p}" for p in parts)
+        """Tag suffix for a non-default estimator, e.g. ``_sdev_ewm780``; '' on the default path."""
+        return "" if self.estimator_default else f"_s{self.sigma_kind}{self.sigma_bars}"
 
 
-SESSION_MEAN_KINDS = ("session_close", "session_mean")
-MEAN_KINDS = ("sma", "ewm") + SESSION_MEAN_KINDS
-SIGMA_KINDS = ("sma", "dev_rms", "dev_ewm", "dev_expanding", "session_rms")
+SIGMA_KINDS = ("sma", "dev_ewm")
 FX_ACCOUNTINGS = ("notional", "accounts")
 FX_SWEEPS = ("end", "monthly")
 BOOK_COSTS = ("regime", "frame")
@@ -409,8 +381,6 @@ def recorded_extras(params: Params) -> dict:
             "sweep": params.fx_sweep,
             "cost_bps": params.fx_cost_bps,
         }
-    if params.mean_sessions is not None:
-        out["mean_sessions"] = params.mean_sessions
     if params.ovn_exit_z is not None:
         out["ovn_exit_z"] = params.ovn_exit_z
     if params.session_flat:
@@ -446,7 +416,6 @@ def recorded_params(params: Params) -> dict:
         "exit_z": params.exit_z,
         "night_entry_z": params.night_entry_z,
         "night_exit_z": params.night_exit_z,
-        "mean_kind": params.mean_kind,
         "sigma_kind": params.sigma_kind,
         "sigma_window": params.sigma_bars,
         "funding": params.funding,
@@ -931,69 +900,25 @@ def overnight_quote(spec: PairSpec, frame: pd.DataFrame) -> np.ndarray | None:
     return quote
 
 
-def session_level(
-    spread: np.ndarray, index: pd.DatetimeIndex, spec: PairSpec, kind: str, sessions: int
-) -> tuple[np.ndarray, np.ndarray]:
-    """(level, first_used) per bar for the session-anchored means.
-
-    The level at any bar of session s is the average of sessions s-k .. s-1
-    -- their closing spreads (``session_close``) or all their bars
-    (``session_mean``) -- so it is fixed for the whole of session s and uses
-    completed sessions only. ``first_used`` is the first bar of session s-k,
-    or -1 while fewer than k sessions have completed.
-    """
-    n = len(spread)
-    session_id = build_masks(spec, index)[0]
-    starts, ends = session_bounds(session_id)
-    n_sess = len(starts)
-    s = np.arange(n_sess)
-    level_s = np.full(n_sess, np.nan)
-    ok = s >= sessions
-    if kind == "session_close":
-        csum = np.concatenate([[0.0], np.cumsum(spread[ends])])
-        level_s[ok] = (csum[s[ok]] - csum[s[ok] - sessions]) / sessions
-    else:
-        csum = np.concatenate([[0.0], np.cumsum(np.add.reduceat(spread, starts))])
-        ccount = np.concatenate([[0], np.cumsum(ends - starts + 1)])
-        level_s[ok] = (csum[s[ok]] - csum[s[ok] - sessions]) / (
-            ccount[s[ok]] - ccount[s[ok] - sessions]
-        )
-    first_s = session_id - sessions
-    first_used = np.where(first_s >= 0, starts[np.maximum(first_s, 0)], -1)
-    return level_s[session_id], first_used
-
-
-def signal_stats(
-    spread: np.ndarray, index: pd.DatetimeIndex, spec: PairSpec, params: Params
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def signal_stats(spread: np.ndarray, params: Params) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(mean, sigma, first_used) per bar for the configured estimators.
 
-    The default pair -- rolling mean and sample std of the spread over
-    ``window`` -- is the original engine's exact call. Every other kind keeps
-    the z-score's units and changes only how the statistics are estimated;
-    all are causal (bar i uses bars <= i). ``first_used[i]`` is the earliest
-    bar the two statistics at bar i reach back to, or -1 while they are not
-    yet defined; the hole rule in compute_signals invalidates any bar whose
-    reach straddles a data hole. A ``dev_*`` sigma at bar i is built from
-    deviations whose own means reach further back, so its reach is the
-    mean's reach at bar ``i - sigma_window + 1``.
+    All causal: bar i uses bars <= i. ``first_used[i]`` is the earliest bar
+    the two statistics at bar i reach back to, or -1 while they are not yet
+    defined; the hole rule in compute_signals invalidates any bar whose reach
+    straddles a data hole. A dev_ewm sigma at bar i is built from deviations
+    whose own means reach further back, so its reach is the mean's reach at
+    bar ``i - sigma_window + 1``.
     """
     n = len(spread)
     w = params.window
     sw = params.sigma_bars
-    if params.mean_kind not in MEAN_KINDS:
-        raise ValueError(f"mean_kind must be one of {MEAN_KINDS}, got {params.mean_kind!r}")
     if params.sigma_kind not in SIGMA_KINDS:
         raise ValueError(f"sigma_kind must be one of {SIGMA_KINDS}, got {params.sigma_kind!r}")
     if sw < 2:
         raise ValueError("sigma_window must be at least 2 bars")
     if sw > n:
         raise ValueError(f"sigma_window {sw} exceeds {n} available bars")
-    session_kind = params.mean_kind in SESSION_MEAN_KINDS
-    if session_kind and (params.mean_sessions is None or params.mean_sessions < 1):
-        raise ValueError(f"mean_kind={params.mean_kind!r} needs mean_sessions >= 1")
-    if not session_kind and params.mean_sessions is not None:
-        raise ValueError("mean_sessions applies to the session-anchored means only")
     if params.sigma_ddof not in (0, 1):
         raise ValueError("sigma_ddof must be 0 (population) or 1 (sample)")
     if params.sigma_ddof != 1 and params.sigma_kind != "sma":
@@ -1002,45 +927,16 @@ def signal_stats(
             "RMS has no degrees of freedom to choose"
         )
 
-    position = np.arange(n)
     series = pd.Series(spread)
-    if params.mean_kind == "sma":
-        mean = series.rolling(w, min_periods=w).mean().to_numpy()
-        mean_first = np.where(position >= w - 1, position - w + 1, -1)
-    elif params.mean_kind == "ewm":
-        mean = series.ewm(span=w, min_periods=w, adjust=True).mean().to_numpy()
-        mean_first = np.where(position >= w - 1, position - w + 1, -1)
-    else:
-        mean, mean_first = session_level(spread, index, spec, params.mean_kind, params.mean_sessions)
-
+    mean = series.rolling(w, min_periods=w).mean().to_numpy()
     if params.sigma_kind == "sma":
-        std = series.rolling(sw, min_periods=sw).std(ddof=params.sigma_ddof).to_numpy()
-        sigma_first = np.where(position >= sw - 1, position - sw + 1, -1)
-        first_used = np.where((mean_first >= 0) & (sigma_first >= 0), np.minimum(mean_first, sigma_first), -1)
-        return mean, std, first_used
-
-    dev2 = pd.Series((spread - mean) ** 2)
-    # the deviations a dev_* sigma uses at bar i start at bar i - sw + 1
-    oldest = position - sw + 1
-    first_used = np.where(oldest >= 0, mean_first[np.maximum(oldest, 0)], -1)
-    if params.sigma_kind == "dev_rms":
-        var = dev2.rolling(sw, min_periods=sw).mean().to_numpy()
-    elif params.sigma_kind == "dev_ewm":
-        var = dev2.ewm(span=sw, min_periods=sw, adjust=True).mean().to_numpy()
-    elif params.sigma_kind == "dev_expanding":
-        # Anchored at the start of the data: this estimate is meant to span
-        # everything, so only the mean's reach counts toward the hole rule.
-        var = dev2.expanding(min_periods=sw).mean().to_numpy()
-        first_used = mean_first
-    else:  # session_rms: the last sw bars of the SAME session type
-        if spec.session_model != "taifex_grid":
-            raise RuntimeError("sigma_kind='session_rms' refers to the TAIFEX clock")
-        night = taifex_night_bars(index, spec.night_start_minute)
-        var = np.full(n, np.nan)
-        for mask in (night, ~night):
-            if mask.any():
-                var[mask] = dev2[mask].rolling(sw, min_periods=sw).mean().to_numpy()
-    return mean, np.sqrt(var), first_used
+        sigma = series.rolling(sw, min_periods=sw).std(ddof=params.sigma_ddof).to_numpy()
+        reach = max(w, sw)
+    else:
+        deviation2 = pd.Series((spread - mean) ** 2)
+        sigma = np.sqrt(deviation2.ewm(span=sw, min_periods=sw, adjust=True).mean().to_numpy())
+        reach = w + sw - 1
+    return mean, sigma, np.maximum(np.arange(n) - reach + 1, -1)
 
 
 # Params fields compute_signals does not read. Prepared.signals is keyed on every
@@ -1185,7 +1081,7 @@ def compute_signals(
         mean, std = frame_stats(frame)
         first_used = np.arange(n)
     else:
-        mean, std, first_used = signal_stats(spread, index, spec, params)
+        mean, std, first_used = signal_stats(spread, params)
     defined = first_used >= 0
     if not defined.any():
         raise ValueError(f"the estimators' footprint exceeds the {n} available bars")
@@ -2402,29 +2298,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Exit threshold for positions OPENED on a night signal (default: --exit-z).",
     )
     parser.add_argument(
-        "--mean-kind",
-        choices=list(MEAN_KINDS),
-        default="sma",
-        help="Mean estimator: sma (rolling, the default) or ewm (span = --window).",
-    )
-    parser.add_argument(
         "--sigma-kind",
         choices=list(SIGMA_KINDS),
         default="sma",
-        help="Sigma estimator (default sma: sample std over --sigma-window); the "
-        "dev_* kinds scale the deviation from the mean, session_rms per TAIFEX session type.",
+        help="Sigma estimator: sma (default), the std of the spread over --sigma-window; "
+        "dev_ewm, the EWMA RMS of its deviation from the mean, span --sigma-window.",
     )
     parser.add_argument(
         "--sigma-window",
         type=int,
         default=None,
         help="Bars for the sigma estimator (default: --window).",
-    )
-    parser.add_argument(
-        "--mean-sessions",
-        type=int,
-        default=None,
-        help="Completed sessions behind a session_close / session_mean mean.",
     )
     parser.add_argument("--open-minutes", type=float, default=None, help="Length of the open phase, minutes from the session's first bar.")
     parser.add_argument("--open-entry-z", type=float, default=None, help="Entry threshold inside the open phase (default: --entry-z).")
@@ -2576,10 +2460,8 @@ def params_from_args(args: argparse.Namespace) -> Params:
         exit_z=args.exit_z,
         night_entry_z=args.night_entry_z,
         night_exit_z=args.night_exit_z,
-        mean_kind=args.mean_kind,
         sigma_kind=args.sigma_kind,
         sigma_window=args.sigma_window,
-        mean_sessions=args.mean_sessions,
         displacement_scale=args.displacement_scale,
         funding=args.funding,
         open_minutes=args.open_minutes,

@@ -108,18 +108,16 @@ def threshold_args(params: dict) -> list[str]:
     # default changes nothing but makes every command in --list longer than
     # the one a person would have typed. sigma_window follows sigma_kind: it
     # is meaningless while the sigma is the level std.
-    mean_kind = left.pop("mean_kind", "sma")
-    if mean_kind != "sma":
-        out += ["--mean-kind", mean_kind]
+    # Knobs that were removed after losing their studies: an old record that
+    # holds the default passes, anything else is refused below as unknown.
+    if left.get("mean_kind") == "sma":
+        del left["mean_kind"]
     sigma_kind = left.pop("sigma_kind", "sma")
     sigma_window = left.pop("sigma_window", None)
     if sigma_kind != "sma":
         out += ["--sigma-kind", sigma_kind]
         if sigma_window is not None:
             out += ["--sigma-window", str(int(sigma_window))]
-    mean_sessions = left.pop("mean_sessions", None)
-    if mean_sessions is not None:
-        out += ["--mean-sessions", str(int(mean_sessions))]
     if left.pop("funding", False):
         out += ["--funding"]
     scale = left.pop("displacement_scale", 1.0)
@@ -248,8 +246,8 @@ def self_test() -> None:
 
     samples = {
         "night_entry_z": 2.5, "night_exit_z": 0.25,
-        "mean_kind": "session_mean", "sigma_kind": "dev_ewm", "sigma_window": 995,
-        "mean_sessions": 3, "displacement_scale": 1.5, "funding": True,
+        "sigma_kind": "dev_ewm", "sigma_window": 995,
+        "displacement_scale": 1.5, "funding": True,
         "open_minutes": 30.0, "open_entry_z": 3.0, "close_minutes": 20.0, "close_entry_z": 2.2,
         "fx_accounting": "accounts", "usd_capital_twd": 764000.0, "fx_sweep": "monthly",
         "fx_cost_bps": 1.5, "ovn_exit_z": -1.0, "session_flat": True, "book_cost": "frame",

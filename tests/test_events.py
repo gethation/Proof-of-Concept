@@ -31,14 +31,14 @@ def test_skipping_changes_nothing():
 
 # One other value for every knob that keeps an RTH pair's run legal.
 OTHER = {
-    "window": 20, "entry_z": 1.0, "exit_z": 0.5, "mean_kind": "ewm", "sigma_kind": "dev_ewm", "sigma_window": 15,
+    "window": 20, "entry_z": 1.0, "exit_z": 0.5, "sigma_kind": "dev_ewm", "sigma_window": 15,
     "displacement_scale": 3000.0, "fx_accounting": "accounts", "session_flat": True, "book_cost": "frame",
     "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame", "ovn_exit_z": 1.0, "funding": False,
-    "night_entry_z": 1.0, "night_exit_z": 1.0, "mean_sessions": 1, "open_minutes": 5.0, "open_entry_z": 9.0,
+    "night_entry_z": 1.0, "night_exit_z": 1.0, "open_minutes": 5.0, "open_entry_z": 9.0,
     "close_minutes": 5.0, "close_entry_z": 9.0, "usd_capital_twd": 1e5, "fx_sweep": "monthly", "fx_cost_bps": 5.0,
 }
 WITH = {
-    "ovn_exit_z": {}, "mean_sessions": {"mean_kind": "session_mean"},
+    "ovn_exit_z": {},
     "open_minutes": {"open_entry_z": 9.0}, "open_entry_z": {"open_minutes": 5.0},
     "close_minutes": {"close_entry_z": 9.0}, "close_entry_z": {"close_minutes": 5.0},
     "usd_capital_twd": {"fx_accounting": "accounts"}, "fx_sweep": {"fx_accounting": "accounts"},

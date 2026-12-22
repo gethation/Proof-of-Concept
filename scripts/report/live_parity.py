@@ -619,7 +619,7 @@ def statistics_parity(store: dict, regime: dict, spec: PairSpec, estimator: dict
     out = {"inputs": len(series), "fed_overnight_bars": int(len(fed)), "decision_bars": int(decision.sum()),
            "seeded": int((seeded & decision).sum()), "window": window, "rows": []}
     for name, params in kinds.items():
-        mean, std, _ = engine.signal_stats(values, index, spec, params)
+        mean, std, _ = engine.signal_stats(values, params)
         with np.errstate(invalid="ignore", divide="ignore"):
             rel = np.abs(std / recorded - 1.0)
         for label, mask in (("clean window", decision & ~seeded & ~disturbed),
