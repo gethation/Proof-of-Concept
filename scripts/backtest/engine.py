@@ -2642,6 +2642,42 @@ def stamp_overrides(summary: dict, args: argparse.Namespace) -> None:
             summary["spread_file"] = spread_file.as_posix()
 
 
+def run_from_args(args: argparse.Namespace, load=load_spread_frame) -> tuple[dict, PairSpec, Params]:
+    """The run a command line asks for, audited, its overrides stamped on the
+    summary: all that main does short of printing and writing."""
+    spec, params = spec_from_args(args), params_from_args(args)
+    frame = load(args.spread_file or paths.feature(spec.name, "spread_1m"), spec)
+    result = run_backtest(frame, spec, params)
+    audit_trades(
+        frame,
+        spec,
+        result["trades"],
+        displacement_scale=params.displacement_scale,
+        book_cost=params.book_cost,
+    )
+    audit_fx_ledger(result, spec)
+    stamp_overrides(result["summary"], args)
+    return result, spec, params
+
+
+def on_disk(table: pd.DataFrame) -> pd.DataFrame:
+    """A copy with its timestamps in the project's on-disk form."""
+    out = table.copy()
+    for column in out.columns:
+        if out[column].dtype.kind == "M":
+            out[column] = format_taipei(out[column])
+    return out
+
+
+def record_files(result: dict) -> dict[str, str]:
+    """The run's tracked files as text, by name. main writes them;
+    reproduce.py --check compares them with the ones already there."""
+    return {
+        "trades.csv": on_disk(result["trades"]).to_csv(index=False, lineterminator="\n"),
+        "summary.json": json.dumps(result["summary"], indent=2, default=str),
+    }
+
+
 def main(argv: list[str]) -> int:
     from lib.profiles import expand_profile
 
@@ -2659,25 +2695,12 @@ def main(argv: list[str]) -> int:
     if not (args.pair and args.window and args.entry_z is not None and args.exit_z is not None):
         raise SystemExit("--pair, --window, --entry-z and --exit-z are required")
 
-    spec = spec_from_args(args)
-    params = params_from_args(args)
-    spread_path = args.spread_file or paths.feature(spec.name, "spread_1m")
-    frame = load_spread_frame(spread_path, spec)
-    result = run_backtest(frame, spec, params)
-    audit_trades(
-        frame,
-        spec,
-        result["trades"],
-        displacement_scale=params.displacement_scale,
-        book_cost=params.book_cost,
-    )
+    result, spec, params = run_from_args(args)
     print("independent trade audit passed")
     if params.fx_accounts:
-        audit_fx_ledger(result, spec)
         print("FX account ledger closes")
 
     summary = result["summary"]
-    stamp_overrides(summary, args)
     print(json.dumps(summary, indent=2, default=str))
 
     tag = args.tag or (
@@ -2711,17 +2734,9 @@ def main(argv: list[str]) -> int:
     )
     out_dir = paths.run_dir(tag)
     out_dir.mkdir(parents=True, exist_ok=True)
-    trades = result["trades"].copy()
-    for column in ("entry_signal_ts", "entry_ts", "exit_signal_ts", "exit_ts"):
-        if column in trades and not trades.empty:
-            trades[column] = format_taipei(trades[column])
-    trades.to_csv(out_dir / "trades.csv", index=False)
-    equity = result["equity"].copy()
-    equity["timestamp"] = format_taipei(equity["timestamp"])
-    equity.to_csv(out_dir / "equity.csv", index=False)
-    (out_dir / "summary.json").write_text(
-        json.dumps(summary, indent=2, default=str), encoding="utf-8"
-    )
+    for name, text in record_files(result).items():
+        (out_dir / name).write_text(text, encoding="utf-8")
+    on_disk(result["equity"]).to_csv(out_dir / "equity.csv", index=False)
     print(f"Wrote {out_dir}")
     return 0
 

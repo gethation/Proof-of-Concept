@@ -77,9 +77,10 @@ Per-run `equity.csv` comes back by re-running the run that made it; every
 rebuilding anything.
 
 ```
-conda run -n ConceptProof python scripts/backtest/engine.py --self-test
+conda run -n ConceptProof python tests/run.py                      # after every edit: ~3 s, needs no data
+conda run -n ConceptProof python tests/run.py --full               # before a commit: ~8 s, everything below included
 conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
-conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
+conda run -n ConceptProof python scripts/report/reproduce.py --check   # do the three tracked runs still reproduce?
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
 conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
 conda run -n ConceptProof python scripts/report/grid.py --profile live --pair ccf_umc       # the grid around it
@@ -96,6 +97,28 @@ knob the run's results depend on, and the script passes every one of them
 back or refuses the run by name: `reproduce.py --self-test` sets each field
 of `Params` in turn and requires the recorded run to parse back to it, so a
 new knob cannot be added without being recorded and forwarded.
+
+### Changing the engine
+
+`tests/run.py` is every self-test in one process. `--full` adds what needs the
+four pairs' spread files: `tests/parity.py`, which holds this tree to a pinned
+commit's engine bit for bit; the tracked runs, compared in memory; and
+`validate.py`.
+
+- **A change that must not move a number** is done when `--full` passes.
+  `parity.py --show <case>` prints the first difference of a case that fails.
+- **A change that is meant to move results** makes parity fail on the cases it
+  touches. Read those, then set `REF` in `tests/parity.py` to the commit that
+  made the change.
+- **A new rule in the bar loop** needs its bars in the lists under "the bars
+  that can matter" in `run_backtest`: the loop steps only on those.
+  `tests/test_events.py` compares that with stepping on every bar, so a rule
+  whose bars were forgotten fails there. `tests/test_loop.py` is where a rule
+  gets a tape worked out by hand.
+- **A new field of `Params`** is part of the signal cache's key until it is
+  named in `NOT_IN_SIGNALS`, and the tests ask for a second value of it.
+- **A sweep** builds one `Prepared` and one `Auditor` and passes them to every
+  run, as `grid.py` does: 96 cells of qff_tsm take about 2 s, audit included.
 
 ## Layout
 
@@ -115,7 +138,7 @@ scripts/
               ibkr_overnight (a US stock's quotes and prints on IBKR's
               OVERNIGHT venue -- Taipei 08:00-15:50; needs IB Gateway)
   features/   spread.py -> data/features/<pair>/spread_1m.csv
-  backtest/   engine.py (signals, fills, costs, audit, self-tests; the mean
+  backtest/   engine.py (signals, fills, costs, audit; the mean
               and sigma behind the z-score are pluggable -- Params.mean_kind,
               sigma_kind, sigma_window, plus the session-anchored means over
               mean_sessions -- and the entry threshold can depend on the
@@ -151,6 +174,10 @@ scripts/
               that only fits its sample says so. The study tools that used to
               sit beside it went with their studies; see docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
+tests/        run.py (all of them; --full adds the real data)
+              test_engine / test_loop / test_events / test_scaled / test_timeutil
+              parity.py (this engine against a pinned commit's, bit for bit)
+              synthetic.py, tapes.py (hand-made and random frames)
 data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte      tracked
   bars/       canonical 1m series per venue, append-merged        tracked

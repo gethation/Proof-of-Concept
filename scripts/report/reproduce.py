@@ -1,6 +1,7 @@
 """Does every tracked run under data/runs still reproduce, byte for byte?
 
     python scripts/report/reproduce.py --list          # show what it would run
+    python scripts/report/reproduce.py --check         # compare in memory, write nothing
     python scripts/report/reproduce.py                 # run everything, then diff
     python scripts/report/reproduce.py --only qff_     # one family at a time
 
@@ -327,6 +328,36 @@ def self_test() -> None:
     print("reproduce self-tests: all passed")
 
 
+def check_in_memory(plan: list[tuple[str, str, list[str] | None, str]]) -> int:
+    """Re-run each engine run in this process and compare its trades.csv and
+    summary.json with the tracked ones. Nothing is written, so it is safe on a
+    dirty tree and quick enough for tests/run.py --full. The charts and
+    equity.csv are outside it, as is any run another script made."""
+    from functools import lru_cache
+
+    from backtest import engine
+
+    load = lru_cache(maxsize=None)(engine.load_spread_frame)
+    wrong = 0
+    for tag, kind, cmd, note in plan:
+        if kind != "engine":
+            print(f"  NOT CHECKED    {tag}  {note or kind}")
+            wrong += 1
+            continue
+        result, _, _ = engine.run_from_args(engine.parse_args(cmd[1:]), load)
+        drift = []
+        for name, now in engine.record_files(result).items():
+            then = (RUNS / tag / name).read_text(encoding="utf-8")
+            if now != then:
+                pairs = zip(now.splitlines(), then.splitlines())
+                line = next((k for k, (a, b) in enumerate(pairs, 1) if a != b), "end")
+                drift.append(f"{name} from line {line}")
+        wrong += bool(drift)
+        print(f"  {'DRIFT' if drift else 'OK':14s} {tag}  {', '.join(drift)}")
+    print(f"{len(plan) - wrong}/{len(plan)} tracked runs come back byte for byte")
+    return 1 if wrong or not plan else 0
+
+
 def git_dirty(rel: str) -> list[str]:
     out = subprocess.run(["git", "status", "--porcelain", "--", rel],
                          cwd=REPO, capture_output=True, text=True).stdout
@@ -337,6 +368,8 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", default=None, help="substring filter on the run tag")
     ap.add_argument("--list", action="store_true", help="print the commands, run nothing")
+    ap.add_argument("--check", action="store_true",
+                    help="re-run in memory and compare with the tracked files; writes nothing")
     ap.add_argument("--keep-going", action="store_true", help="do not stop at the first drift")
     ap.add_argument("--self-test", action="store_true",
                     help="check that a recorded run parses back to the Params that made it")
@@ -367,6 +400,9 @@ def main(argv: list[str]) -> int:
               f"{sum(1 for p in plan if p[2] is None)} unreproducible.")
         print("* = invocation partly guessed, not read back from the run's own output")
         return 0
+
+    if args.check:
+        return check_in_memory(plan)
 
     results, failed, uncovered = [], False, {}
     for tag, kind, cmd, _note in plan:

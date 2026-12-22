@@ -234,6 +234,8 @@ def main(argv: list[str]) -> int:
     else:
         print(f"running {sha[:7]}'s engine once for this set of cases ...", flush=True)
         old = run_side(pinned_tree(sha))
+        for stale in CACHE.glob(f"digests-{sha[:12]}-*.json"):
+            stale.unlink()
         kept.write_text(json.dumps(old), encoding="utf-8")
     new = run_side(REPO / "scripts")
     wrong = [name for name in {**old, **new} if old.get(name) != new.get(name)]
