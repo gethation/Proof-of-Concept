@@ -38,8 +38,6 @@ def record_of(argv: list[str]) -> dict:
         "pair": spec.name, "entry_sessions": spec.entry_sessions, "exit_sessions": spec.exit_sessions,
         "overseas_fee_model": spec.overseas_fee_model, "params": recorded_params(params_from_args(args)),
     }
-    if spec.tw_lots is not None:
-        summary["tw_lots"] = spec.tw_lots
     stamp_overrides(summary, args)
     return summary
 
@@ -94,6 +92,7 @@ def test_two_different_runs_have_two_names():
     variants += [(name, [*cell, *argv_of(replace(BASE, **{name: value}))[8:]]) for name, value in OTHER.items() if name not in WITH]
     variants += [(flag, [*cell, flag, value]) for flag, value in FLAGS.items()]
     variants += [("another file", [*cell, "--spread-file", "data/features/y/spread_1m.csv"])]
+    variants += [(f"{usd} USD", [*cell, "--fx-accounting", "accounts", "--usd-capital-twd", usd]) for usd in ("1000000", "1000001")]
     for what, argv in variants:
         args = parse_args(argv)
         name = params_from_args(args).knobs_tag() + overrides_tag(args)
@@ -117,6 +116,7 @@ def test_records_are_read_whole_or_refused():
         ({"a_knob_from_the_future": 1}, "a_knob_from_the_future"),
         ({"mean_kind": "ewm"}, "mean_kind"),
         ({"ovn_exit_z": -1.0}, "ovn_exit_z"),
+        ({"sigma_kind": "dev_rms"}, "dev_rms"),  # a value it had, of a knob it still has
         ({"fx": {**fx, "sweep": "monthly"}}, "sweep"),
     ):
         try:
@@ -125,3 +125,10 @@ def test_records_are_read_whole_or_refused():
             assert name in str(exc)
         else:
             raise AssertionError(f"{name} must be refused")
+    for kind in ("grid", "walk_forward"):  # many runs under one record
+        try:
+            argv_from_record({**now, "kind": kind})
+        except Unforwardable as exc:
+            assert kind in str(exc)
+        else:
+            raise AssertionError(f"a {kind} is not one run")

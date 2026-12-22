@@ -19,6 +19,14 @@ BOOK_COSTS = ("regime", "frame")
 STATS_SOURCES = ("rolling", "frame")
 
 
+def typed(value) -> str:
+    """A value as a person would type it, exactly."""
+    if isinstance(value, float):
+        short = f"{value:g}"
+        return short if float(short) == value else repr(value)
+    return str(value)
+
+
 def knob(default, flag: str, help: str, *, tag: str | None = None, **argument):
     """A field of Params. ``tag`` is its suffix in a run's default name, with
     {} for the value; ``argument`` goes to argparse (type, choices)."""
@@ -39,11 +47,11 @@ class Params:
     # exit lands -- the exit threshold follows the entry, not the clock.
     night_entry_z: float | None = knob(
         None, "--night-entry-z", "Entry threshold for signals on TAIFEX night bars (default: --entry-z).",
-        tag="ne{:g}", type=float,
+        tag="ne{}", type=float,
     )
     night_exit_z: float | None = knob(
         None, "--night-exit-z", "Exit threshold for positions OPENED on a night signal (default: --exit-z).",
-        tag="nx{:g}", type=float,
+        tag="nx{}", type=float,
     )
 
     # The z-score's scale; its mean is always the rolling mean over
@@ -88,7 +96,7 @@ class Params:
     usd_capital_twd: float | None = knob(
         None, "--usd-capital-twd",
         "TWD of the capital converted to USD at the first bar (accounts mode; default: one leg's notional).",
-        tag="usd{:g}", type=float,
+        tag="usd{}", type=float,
     )
 
     # Where the book width comes from. "regime": the pair's regimes, tiers
@@ -115,7 +123,7 @@ class Params:
     # touching the spread series.
     displacement_scale: float = knob(
         1.0, "--displacement-scale", "Counterfactual multiplier on the measured book width.",
-        tag="disp{:g}", type=float,
+        tag="disp{}", type=float,
     )
 
     # --- what the live system does differently; lib/profiles.py turns them on ---
@@ -156,7 +164,7 @@ class Params:
         return self.window if self.sigma_window is None else int(self.sigma_window)
 
     def cell_tag(self) -> str:
-        return f"w{self.window}_e{self.entry_z:g}_x{self.exit_z:g}"
+        return f"w{self.window}_e{typed(self.entry_z)}_x{typed(self.exit_z)}"
 
     def knobs_tag(self) -> str:
         """Every knob away from its default as a name suffix; '' when none is."""
@@ -164,7 +172,7 @@ class Params:
         for f in KNOBS:
             value = getattr(self, f.name)
             if value != f.default and f.metadata["tag"]:
-                out += "_" + f.metadata["tag"].format(value)
+                out += "_" + f.metadata["tag"].format(typed(value))
         return out
 
 

@@ -73,8 +73,9 @@ class Run:
 
 
 def label(p: Params) -> str:
-    night = f" n{p.night_entry_z:g}/{p.night_exit_z:g}" if p.session_specific else ""
-    return f"w{p.window} {p.entry_z:g}/{p.exit_z:g}{night}"
+    # a night threshold left unset is the day's
+    night = [day if own is None else own for own, day in ((p.night_entry_z, p.entry_z), (p.night_exit_z, p.exit_z))]
+    return f"w{p.window} {p.entry_z:g}/{p.exit_z:g}" + (f" n{night[0]:g}/{night[1]:g}" if p.session_specific else "")
 
 
 def blocks_of(days: pd.DatetimeIndex, months: int) -> list[tuple[str, np.ndarray]]:

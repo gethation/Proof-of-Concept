@@ -15,7 +15,7 @@ import hashlib
 from dataclasses import fields, replace
 from pathlib import Path
 
-from backtest.params import KNOBS, Params
+from backtest.params import KNOBS, Params, typed
 from lib import paths
 from lib.pairs import PairSpec, get_pair
 
@@ -42,7 +42,7 @@ OVERRIDES = (
         "choices": tuple(FEE_MODELS),
         "help": "Override the overseas leg's fee model: bps (taker bps of notional) or ibkr (IBKR's per-share schedule).",
     }),
-    ("--overseas-fee-bps", "fee{:g}bps", {
+    ("--overseas-fee-bps", "fee{}bps", {
         "type": float, "help": "Override the registry's taker rate for a bps overseas leg.",
     }),
     ("--tw-lots", "lots{}", {
@@ -125,8 +125,10 @@ def recorded_path(path: Path) -> str:
 
 
 def stamp_overrides(summary: dict, args: argparse.Namespace) -> None:
-    """Record the overrides that nothing else in a summary shows (the engine
-    writes the sessions, the fee model and the lots itself), when given."""
+    """Record the overrides given, but for the sessions and the fee model,
+    which every summary has."""
+    if args.tw_lots is not None:
+        summary["tw_lots"] = args.tw_lots
     if args.weekend_close:
         summary["weekend_close"] = args.weekend_close
     if args.overseas_fee_bps is not None:
@@ -145,7 +147,7 @@ def overrides_tag(args: argparse.Namespace) -> str:
             continue
         if flag == "--spread-file":
             value = f"-{value.stem}-{hashlib.sha1(recorded_path(value).encode()).hexdigest()[:6]}"
-        out += "_" + tag.format(value)
+        out += "_" + tag.format(typed(value))
     return out
 
 
@@ -156,14 +158,6 @@ class Unforwardable(Exception):
     """A record holds something no command line can ask for."""
 
 
-def typed(value) -> str:
-    """A recorded value as a person would type it, exactly."""
-    if isinstance(value, float):
-        short = f"{value:g}"
-        return short if float(short) == value else repr(value)
-    return str(value)
-
-
 def argv_from_record(summary: dict) -> list[str]:
     """The command line behind a run's summary.
 
@@ -172,6 +166,8 @@ def argv_from_record(summary: dict) -> list[str]:
     look like a code regression, and no drift at all -- where the knob
     happened not to bind -- would look like proof.
     """
+    if "kind" in summary:
+        raise Unforwardable(f"a {summary['kind']}, not one run")
     left = dict(summary["params"])
     fx = dict(left.pop("fx", None) or {})
     if fx:
@@ -185,6 +181,8 @@ def argv_from_record(summary: dict) -> list[str]:
     for f in KNOBS:
         value = left.pop(f.name, f.default)
         if value != f.default:
+            if value not in f.metadata["argument"].get("choices", (value,)):
+                raise Unforwardable(f"the summary records {f.name} {value!r}, which this engine does not have")
             argv += [f.metadata["flag"]] if isinstance(f.default, bool) else [f.metadata["flag"], typed(value)]
     unknown = sorted(k for k, v in left.items() if k not in REMOVED or v != REMOVED[k])
     if unknown:

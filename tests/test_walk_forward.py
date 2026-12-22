@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.params import Params
-from research.walk_forward import MIN_BLOCK_DAYS, MIN_TRAIN_TRADES, Run, blocks_of, pick, universe
+from research.walk_forward import MIN_BLOCK_DAYS, MIN_TRAIN_TRADES, Run, blocks_of, label, pick, universe
 
 P = Params(window=390, entry_z=1.5, exit_z=0.5)
 
@@ -36,6 +36,11 @@ def test_pick_reads_only_the_days_it_is_given() -> None:
     assert pick(runs, past) is good_then_bad
     assert pick(runs, np.arange(30, days)) is bad_then_good
     assert pick(runs, past[: MIN_TRAIN_TRADES - 1]) is None  # nothing has traded enough yet
+
+
+def test_label_with_one_night_threshold() -> None:
+    assert label(P) == "w390 1.5/0.5"
+    assert label(replace(P, night_entry_z=2.5)) == "w390 1.5/0.5 n2.5/0.5"
 
 
 def test_universe_keeps_the_settings_that_are_not_searched() -> None:

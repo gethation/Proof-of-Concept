@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd  # noqa: E402
 
+from backtest.cli import OVERRIDES, dest  # noqa: E402
 from backtest.params import KNOBS  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
@@ -227,6 +228,10 @@ def describe(summary: dict) -> str:
         value = p.get(knob.name, knob.default)
         if knob.name not in NAMED and value != knob.default:
             text += f" · {knob.name} {value}"
+    for flag, _, _ in OVERRIDES:
+        value = summary.get(dest(flag))
+        if value not in (None, "all"):
+            text += f" · {flag[2:]} {value}"
     if "fx_accounts" in summary:
         text += f" · 雙帳戶 美元本金 {summary['fx_accounts']['usd_capital_twd'] / 1000:,.0f}k"
     return text

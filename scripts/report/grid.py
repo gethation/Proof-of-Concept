@@ -26,6 +26,7 @@ back to the unscreened best and labelled it "screened"; this one refuses to.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import sys
@@ -73,6 +74,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def axes_of(args: argparse.Namespace) -> dict[str, list[float]]:
+    return {"window": [int(w) for w in args.windows], "entry_z": args.entry_z, "exit_z": args.exit_z}
+
+
 def without_cell(argv: list[str]) -> list[str]:
     """A profile's argv less its own cell: here those three are the axes."""
     argv = list(argv)
@@ -117,7 +122,7 @@ def main(argv: list[str]) -> int:
         for gap in profile.not_emulated:
             print("  not emulated:", gap)
     args = parse_args(argv)
-    axes = {"window": [int(w) for w in args.windows], "entry_z": args.entry_z, "exit_z": args.exit_z}
+    axes = axes_of(args)
     args.window, args.entry_z, args.exit_z = (values[0] for values in axes.values())
     spec, base = spec_from_args(args), params_from_args(args)
 
@@ -165,11 +170,11 @@ def main(argv: list[str]) -> int:
         "screen": {**SCREEN, "min_neighbour_mean_sharpe": grid_median},
         "cells": len(table), "passed": len(survivors),
     }
-    if spec.tw_lots is not None:
-        record["tw_lots"] = spec.tw_lots
     stamp_overrides(record, args)
 
-    out_dir = paths.run_dir(args.tag or f"grid_{spec.name}" + settings_tag(args, base, summary))
+    # other axes are another grid: a small one must not replace the full one
+    own_axes = "" if axes == axes_of(parse_args(["--pair", spec.name])) else "_axes" + hashlib.sha1(repr(axes).encode()).hexdigest()[:6]
+    out_dir = paths.run_dir(args.tag or f"grid_{spec.name}{settings_tag(args, base, summary)}{own_axes}")
     out_dir.mkdir(parents=True, exist_ok=True)
     table.to_csv(out_dir / "grid.csv", index=False)
     survivors.to_csv(out_dir / "survivors.csv", index=False)

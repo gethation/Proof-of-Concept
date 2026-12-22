@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from functools import lru_cache
@@ -42,7 +43,7 @@ def drift(result: dict, run: Path) -> list[str]:
     """Where the run's files differ from the tracked ones."""
     out = []
     for name, now in engine.record_files(result).items():
-        then = (run / name).read_text(encoding="utf-8")
+        then = (run / name).read_text(encoding="utf-8") if (run / name).exists() else ""
         if now != then:
             pairs = zip(now.splitlines(), then.splitlines())
             line = next((k for k, (a, b) in enumerate(pairs, 1) if a != b), "end")
@@ -56,6 +57,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--list", action="store_true", help="print the commands, run nothing")
     ap.add_argument("--write", action="store_true", help="overwrite the tracked files with what the runs return now")
     args = ap.parse_args(argv)
+    os.chdir(paths.REPO_ROOT)  # a record names its files from there
 
     load = lru_cache(maxsize=None)(engine.load_spread_frame)
     runs = tracked_runs(args.only)

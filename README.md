@@ -71,6 +71,8 @@ recovered — see the comments in `.gitignore`:
 ```
 conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm   # data/features
 conda run -n ConceptProof python scripts/features/spread.py --pair ccf_umc
+conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm_binance   # what --profile live reads,
+conda run -n ConceptProof python scripts/features/spread.py --pair ccf_umc_ovn       # and tests/run.py --full
 ```
 
 Per-run `equity.csv` comes back with `reproduce.py --write`; every
@@ -293,7 +295,8 @@ series is neither.
   (`--no-hole-guard`), fixed lots (`--tw-lots 1`), the account FX book, and
   per pair the overnight-fed statistics traded in RTH only (ccf_umc) or the
   Binance leg at its own fee with funding (qff_tsm). Flags typed beside it
-  win. The run records every knob the usual way, so it reproduces from its
+  win, but a flag with no opposite, such as `--funding`, cannot be taken
+  back. The run records every knob the usual way, so it reproduces from its
   own record and a profile edited later cannot change what an old run
   directory says it ran. The engine prints what live does that no flag
   reproduces on history (the T-5 contract switch with re-seeded statistics,

@@ -30,6 +30,7 @@ def test_label():
     assert describe(record(night_exit_z=0.0)) == "w100 1.5/0.25 夜 1.5/0"
     assert describe(record(sigma_kind="dev_ewm", sigma_window=995)) == "w100 1.5/0.25 · sigma dev_ewm 995"
     assert describe(record(funding=True, hole_guard=False)) == "w100 1.5/0.25 · funding True · hole_guard False"
+    assert describe({**record(), "tw_lots": 2, "weekend_close": "off", "entry_sessions": "all"}) == "w100 1.5/0.25 · weekend-close off · tw-lots 2"
 
 
 def test_downsample():

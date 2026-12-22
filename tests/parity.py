@@ -252,11 +252,17 @@ def main(argv: list[str]) -> int:
             stale.unlink()
         kept.write_text(json.dumps(old), encoding="utf-8")
     new = run_side(REPO / "scripts")
+    # an engine may refuse a tape; a case on real data that has no result was not compared
+    unread = [name for name, got in new.items() if not name.startswith(("refused-", "random-")) and ": " in str(got[0])]
+    if unread:
+        raise SystemExit(f"parity: {len(unread)} real-data cases gave no result, e.g. {unread[0]}: {new[unread[0]][0]}")
     meant = set(args.moving.split(",")) - {""}
     differs = {name: moved(old.get(name, []), new.get(name, []), meant) for name in {**old, **new}}
     wrong = {name: parts for name, parts in differs.items() if parts}
     if len(new) < RANDOM_CASES:
         raise SystemExit("parity ran fewer cases than it has: it proves nothing")
+    if len(wrong) > 20:
+        print(f"{len(wrong)} cases differ; the first 20:")
     for name, parts in list(wrong.items())[:20]:
         print(f"DIFFERS {name}: {', '.join(parts)}   (python tests/parity.py --show {name})")
     print(f"{len(new) - len(wrong)}/{len(new)} cases identical to {sha[:7]}" + (f" but for {args.moving}" if meant else "") + f" in {time.perf_counter() - start:.1f}s")
