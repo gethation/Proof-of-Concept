@@ -75,7 +75,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib import paths  # noqa: E402
 from lib.ibkr_fees import ibkr_adr_fee_usd  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
-from lib.timeutil import TAIPEI_TZ, format_taipei, parse_taipei  # noqa: E402
+from lib.timeutil import TAIPEI_TZ, format_taipei, parse_taipei, read_taipei  # noqa: E402
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
 DAY_START_MINUTE = 8 * 60 + 45
@@ -468,9 +468,7 @@ def load_spread_frame(path: Path, spec: PairSpec) -> pd.DataFrame:
     if missing:
         raise RuntimeError(f"{path} is missing columns: {sorted(missing)}")
     frame = frame.copy()
-    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_convert(
-        TAIPEI_TZ
-    )
+    frame["timestamp"] = read_taipei(frame["timestamp"])
     frame["tw_was_filled"] = frame["tw_was_filled"].astype(bool)
     timestamps = pd.DatetimeIndex(frame["timestamp"])
     if not timestamps.is_unique:
@@ -1301,9 +1299,7 @@ def load_funding(spec: PairSpec, index: pd.DatetimeIndex) -> dict:
     for column in ("timestamp", "funding_rate"):
         if column not in table.columns:
             raise RuntimeError(f"{spec.funding_bars} is missing column {column!r}")
-    stamps = pd.DatetimeIndex(
-        pd.to_datetime(table["timestamp"], utc=True, format="mixed")
-    ).tz_convert(TAIPEI_TZ)
+    stamps = pd.DatetimeIndex(read_taipei(table["timestamp"], format="mixed"))
     rates = pd.to_numeric(table["funding_rate"], errors="coerce").to_numpy(dtype=float)
     if not np.isfinite(rates).all():
         raise RuntimeError(f"{spec.funding_bars} has non-numeric funding rates")

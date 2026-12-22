@@ -21,6 +21,7 @@ import pandas as pd  # noqa: E402
 
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
+from lib.timeutil import read_taipei  # noqa: E402
 
 FOOTNOTES = {
     "taifex_grid": (
@@ -228,9 +229,7 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     run_dir = paths.run_dir(args.run)
     equity = pd.read_csv(run_dir / "equity.csv")
-    equity["timestamp"] = pd.to_datetime(equity["timestamp"], utc=True).dt.tz_convert(
-        "Asia/Taipei"
-    )
+    equity["timestamp"] = read_taipei(equity["timestamp"])
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     spec = get_pair(summary["pair"])
     capital = spec.capital_twd

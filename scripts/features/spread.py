@@ -71,7 +71,7 @@ from lib import paths  # noqa: E402
 from lib.barsio import read_ohlcv, write_frame_csv  # noqa: E402
 from lib.fx import asof_fx, build_fx_series  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
-from lib.timeutil import TAIPEI_TZ, parse_taipei  # noqa: E402
+from lib.timeutil import parse_taipei, read_taipei  # noqa: E402
 
 # TAIFEX equity-futures clock, Taipei local minutes past midnight.
 DAY_START_MINUTE = 8 * 60 + 45
@@ -439,9 +439,7 @@ def read_bidask(path: Path) -> pd.DataFrame:
             "scripts/ingest/ibkr_overnight.py first."
         )
     q = pd.read_csv(path)
-    q["timestamp"] = pd.to_datetime(q["timestamp"], utc=True, format="mixed").dt.tz_convert(
-        TAIPEI_TZ
-    )
+    q["timestamp"] = read_taipei(q["timestamp"], format="mixed")
     if q["timestamp"].duplicated().any():
         raise RuntimeError(f"{path} has duplicate timestamps")
     q = q.sort_values("timestamp").reset_index(drop=True)

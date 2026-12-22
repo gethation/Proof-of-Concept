@@ -24,6 +24,7 @@ import pandas as pd  # noqa: E402
 
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
+from lib.timeutil import read_taipei  # noqa: E402
 from report.equity_chart import footnote_for  # noqa: E402
 
 COLORS = ["#2a78d6", "#e0862b", "#898781", "#3a9d5d", "#b04ac0"]
@@ -158,7 +159,7 @@ svg.addEventListener('mouseleave', () => { cross.style.opacity = 0; for (const d
 def load_run(tag: str) -> tuple[pd.DataFrame, dict]:
     run_dir = paths.run_dir(tag)
     eq = pd.read_csv(run_dir / "equity.csv")
-    eq["timestamp"] = pd.to_datetime(eq["timestamp"], utc=True).dt.tz_convert("Asia/Taipei")
+    eq["timestamp"] = read_taipei(eq["timestamp"])
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     return eq, summary
 

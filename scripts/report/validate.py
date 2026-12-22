@@ -50,7 +50,7 @@ from backtest.engine import (  # noqa: E402
 )
 from lib import paths  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
-from lib.timeutil import TAIPEI_TZ, parse_taipei  # noqa: E402
+from lib.timeutil import parse_taipei, read_taipei  # noqa: E402
 
 FX_SAMPLE_ROWS = 800
 SEED = 20260901
@@ -59,9 +59,7 @@ SEED = 20260901
 def read_bars_raw(path: Path) -> pd.DataFrame:
     """Independent bar read: no lib.barsio, just the CSV as it sits on disk."""
     frame = pd.read_csv(path)
-    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_convert(
-        TAIPEI_TZ
-    )
+    frame["timestamp"] = read_taipei(frame["timestamp"])
     return frame
 
 
@@ -150,9 +148,7 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
     if spec.session_model in OVN_MODELS:
         c.ok(bool(ovn.any()), "the frame has overnight rows to check")
         quotes = pd.read_csv(spec.overseas_ovn_bidask)
-        quotes["timestamp"] = pd.to_datetime(
-            quotes["timestamp"], utc=True, format="mixed"
-        ).dt.tz_convert(TAIPEI_TZ)
+        quotes["timestamp"] = read_taipei(quotes["timestamp"], format="mixed")
         q = quotes.set_index("timestamp").reindex(index[ovn])
         mid = ((q["avg_bid"] + q["avg_ask"]) / 2).to_numpy()
         half = ((q["avg_ask"] - q["avg_bid"]) / 2).to_numpy()

@@ -37,7 +37,7 @@ import pandas as pd  # noqa: E402
 from dataclasses import replace  # noqa: E402
 
 from backtest import engine  # noqa: E402
-from backtest.engine import Params, audit_trades, load_spread_frame, run_backtest  # noqa: E402
+from backtest.engine import Auditor, Params, Prepared, load_spread_frame, run_backtest  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
 from lib.profiles import get_profile  # noqa: E402
@@ -160,6 +160,9 @@ def main(argv: list[str]) -> int:
     print(f"displacement: {spec.displacement_provenance}\n")
 
     rows = []
+    prepared = Prepared(frame, spec)
+    book = base or Params(window=windows[0], entry_z=entry_zs[0], exit_z=exit_zs[0])
+    auditor = Auditor(frame, spec, displacement_scale=book.displacement_scale, book_cost=book.book_cost)
     for window in windows:
         for entry_z in entry_zs:
             for exit_z in exit_zs:
@@ -167,14 +170,8 @@ def main(argv: list[str]) -> int:
                     params = Params(window=window, entry_z=entry_z, exit_z=exit_z)
                 else:
                     params = replace(base, window=window, entry_z=entry_z, exit_z=exit_z)
-                result = run_backtest(frame, spec, params)
-                audit_trades(
-                    frame,
-                    spec,
-                    result["trades"],
-                    displacement_scale=params.displacement_scale,
-                    book_cost=params.book_cost,
-                )
+                result = run_backtest(frame, spec, params, prepared)
+                auditor.check(result["trades"])
                 summary = result["summary"]
                 rows.append(
                     {

@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from backtest.engine import TRADING_DAYS_PER_YEAR, Params, build_masks, load_spread_frame, run_backtest  # noqa: E402
+from backtest.engine import TRADING_DAYS_PER_YEAR, Params, Prepared, build_masks, load_spread_frame, run_backtest  # noqa: E402
 from backtest.scaled import Ladder, run_scaled  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import get_pair  # noqa: E402
@@ -176,6 +176,7 @@ def main(argv: list[str]) -> int:
     # ---- universe: every configuration once, on the full frame ----
     runs: list[Run] = []
     by_label: dict[str, Run] = {}
+    prepared = Prepared(frame, spec)
 
     def add(params: Params, kind: str) -> None:
         # Applied here rather than at every construction site, so no arm can
@@ -183,7 +184,7 @@ def main(argv: list[str]) -> int:
         # funding is a cost setting and not part of the configuration being
         # selected.
         params = replace(params, funding=args.funding)
-        out = run_backtest(frame, spec, params)
+        out = run_backtest(frame, spec, params, prepared)
         r = to_run(params, kind, out["equity"]["equity"].to_numpy(), out["trades"]["exit_ts"] if len(out["trades"]) else [], index, session_id, end_pos, capital)
         runs.append(r)
         by_label[label_of(params)] = r

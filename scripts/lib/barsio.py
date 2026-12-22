@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from lib.timeutil import TAIPEI_TZ, format_taipei
+from lib.timeutil import TAIPEI_TZ, format_taipei, read_taipei
 
 OHLCV_COLUMNS = ["timestamp", "open", "high", "low", "close", "volume"]
 
@@ -30,9 +30,7 @@ def read_ohlcv(path: Path, label: str) -> pd.DataFrame:
     if missing:
         raise RuntimeError(f"{path} is missing columns: {sorted(missing)}")
     frame = frame.copy()
-    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_convert(
-        TAIPEI_TZ
-    )
+    frame["timestamp"] = read_taipei(frame["timestamp"])
     for column in ("open", "high", "low", "close", "volume"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
     if frame[["open", "close"]].isna().any().any():
@@ -108,7 +106,7 @@ def merge_with_existing(output: pd.DataFrame, output_path: Path) -> pd.DataFrame
         )
     combined = pd.concat([existing, output], ignore_index=True)
     combined = combined.drop_duplicates(subset=["timestamp"], keep="last")
-    order = pd.to_datetime(combined["timestamp"], utc=True, format="mixed")
+    order = read_taipei(combined["timestamp"], format="mixed")
     combined = combined.iloc[order.argsort().to_numpy()].reset_index(drop=True)
     kept = len(combined) - len(output)
     print(
