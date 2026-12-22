@@ -307,61 +307,34 @@ PAIRS: dict[str, PairSpec] = {
         ),
         weekend_force_close=True,
     ),
-    # qff_tsm against Binance's TSM-USDT perpetual instead of OKX's. Everything
-    # but the overseas leg is qff_tsm's, so a difference between the two runs is
-    # a venue difference and nothing else. Two independent studies reached for
-    # this same pair for two different reasons, which is why it lives here once
-    # rather than twice on two branches:
-    #
-    #   * the sigma study needed it to rule out a venue artifact -- does the
-    #     deviation estimator's gain survive on another exchange's bars?
-    #   * the funding study needed it because OKX's endpoint serves only about
-    #     three months of settlements while Binance reaches back to listing, so
-    #     only Binance can supply a leg whose bars and whose funding are the
-    #     same book.
-    #
-    # Two things to know before comparing its numbers with qff_tsm's. The sample
-    # is shorter: Binance listed TSM on 2026-04-03 against OKX's 2026-03-11, so
-    # roughly a month of the QFF history has no Binance leg. And its
-    # displacement is the OBSERVED one -- the schedule below was measured on
-    # Binance's own book, which is where qff_tsm inherited it from, so the
-    # crossing cost is right here and understated there. A gap between the two
-    # pairs is therefore never purely a venue or funding difference, and a
-    # report comparing them has to say so.
-    "qff_tsm_binance": PairSpec(
-        name="qff_tsm_binance",
-        session_model="taifex_grid",
-        share_ratio=ADR_SHARE_RATIO,
-        multiplier=100,
-        regimes=(
-            Regime(
-                effective="2000-01-01",
-                tick_size_twd=5.0,
-                displacement=0.1589,
-                displacement_ref_price=2390.0,
-            ),
-            Regime(
-                effective="2026-07-05",
-                tick_size_twd=1.0,
-                displacement=0.0755,
-                displacement_ref_price=2390.0,
-            ),
-        ),
-        tw_bars=paths.QFF1_1M,
-        overseas_bars=paths.BINANCE_TSMUSDTP_1M,
-        fx_mode="bars",
-        fx_bars=paths.USDTTWD_1M,
-        funding_bars=paths.BINANCE_TSMUSDTP_FUNDING,
-        overseas_fee_model="bps",
-        displacement_provenance=(
-            "OBSERVED on this venue: the schedule was measured on Binance's "
-            "TSM-USDT book, which is the leg traded here. qff_tsm carries the "
-            "same numbers against OKX, where they are inherited and thin"
-        ),
-        weekend_force_close=True,
-    ),
 }
 
+
+# qff_tsm against Binance's TSM-USDT perpetual instead of OKX's: a difference
+# between the two runs is a venue difference and nothing else. Derived from
+# that entry, so a change to it cannot leave this one behind. Two reasons to
+# keep it: does an estimator's gain survive on another exchange's bars, and
+# funding -- OKX's endpoint serves about three months of settlements while
+# Binance reaches back to listing, so only here are the leg's bars and its
+# funding the same book over a long sample.
+#
+# Two things to know before comparing its numbers with qff_tsm's. The sample
+# is shorter: Binance listed TSM on 2026-04-03 against OKX's 2026-03-11. And
+# the displacement schedule was measured on Binance's own book, which is where
+# qff_tsm inherited it from, so the crossing cost is right here and understated
+# there. A gap between the two is never purely a venue or funding difference,
+# and a report comparing them has to say so.
+PAIRS["qff_tsm_binance"] = replace(
+    PAIRS["qff_tsm"],
+    name="qff_tsm_binance",
+    overseas_bars=paths.BINANCE_TSMUSDTP_1M,
+    funding_bars=paths.BINANCE_TSMUSDTP_FUNDING,
+    displacement_provenance=(
+        "OBSERVED on this venue: the schedule was measured on Binance's "
+        "TSM-USDT book, which is the leg traded here. qff_tsm carries the "
+        "same numbers against OKX, where they are inherited and thin"
+    ),
+)
 
 # ccf_umc plus the overnight window: the same RTH minutes, and TAIFEX's day
 # session (08:45-13:45) wherever UMC's overnight session is open beside it.

@@ -64,13 +64,15 @@ from lib import paths  # noqa: E402
 from lib.barsio import read_ohlcv, write_frame_csv  # noqa: E402
 from lib.fx import asof_fx, build_fx_series  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
+from lib.sessions import (  # noqa: E402
+    DAY_END_MINUTE,
+    DAY_START_MINUTE,
+    NIGHT_END_MINUTE,
+    NIGHT_START_MINUTE,
+    minute_of_day,
+    ovn_bars,
+)
 from lib.timeutil import parse_taipei, read_taipei  # noqa: E402
-
-# TAIFEX equity-futures clock, Taipei local minutes past midnight.
-DAY_START_MINUTE = 8 * 60 + 45
-DAY_END_MINUTE = 13 * 60 + 45
-NIGHT_START_MINUTE = 17 * 60 + 25
-NIGHT_END_MINUTE = 5 * 60
 
 # us_rth alignment quality gates (values inherited from the measured system).
 MIN_TW_BARS_PER_SESSION = 30
@@ -100,8 +102,57 @@ def fair_and_spread(
     return fair, spread
 
 
+def tw_leg_at(tw: pd.DataFrame, index: pd.DatetimeIndex) -> pd.DataFrame:
+    """The futures leg as of each minute: the bar where one printed, the last
+    close carried forward where none did, and how old that close is."""
+    stamps = pd.DatetimeIndex(tw["timestamp"])
+    closes = pd.Series(tw["close"].to_numpy(), index=stamps)
+    exact = closes.reindex(index)
+    printed = pd.Series(stamps, index=stamps).reindex(stamps.union(index)).ffill().reindex(index)
+    return pd.DataFrame(
+        {
+            "tw_close": exact.to_numpy(),
+            "tw_close_filled": closes.reindex(stamps.union(index)).ffill().reindex(index).to_numpy(),
+            "tw_was_filled": exact.isna().to_numpy(),
+            "tw_staleness_minutes": np.asarray((index - pd.DatetimeIndex(printed)).total_seconds() / 60.0),
+            "tw_open": pd.Series(tw["open"].to_numpy(), index=stamps).reindex(index).to_numpy(),
+        }
+    )
+
+
+def us_frame(
+    spec: PairSpec,
+    index: pd.DatetimeIndex,
+    leg: pd.DataFrame,
+    overseas_open: np.ndarray,
+    overseas_close: np.ndarray,
+    fx: pd.DataFrame,
+) -> pd.DataFrame:
+    """The rows of a model on the NYSE clock, from its three aligned legs."""
+    fx_close = fx["close"].to_numpy()
+    fair, spread = fair_and_spread(overseas_close, fx_close, leg["tw_close_filled"].to_numpy(), spec.share_ratio)
+    return pd.concat(
+        [
+            pd.DataFrame({"timestamp": index}),
+            leg,
+            pd.DataFrame(
+                {
+                    "overseas_open": overseas_open,
+                    "overseas_close": overseas_close,
+                    "fx_open": fx["open"].to_numpy(),
+                    "fx_close": fx_close,
+                    "fx_staleness_minutes": fx["fx_close_staleness_minutes"].to_numpy(),
+                    "fair": fair,
+                    "spread": spread,
+                }
+            ),
+        ],
+        axis=1,
+    )
+
+
 # --------------------------------------------------------------------------
-# validation shared by both builders
+# validation shared by the builders
 # --------------------------------------------------------------------------
 
 
@@ -156,7 +207,7 @@ def build_taifex_session_index(
     (bars 00:00-05:00 belong to the night session that started the previous
     calendar day).
     """
-    minute = observed.hour * 60 + observed.minute
+    minute = minute_of_day(observed)
     local_day = observed.normalize()
 
     day_clock = (minute >= DAY_START_MINUTE) & (minute <= DAY_END_MINUTE)
@@ -335,47 +386,13 @@ def build_us_rth(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
         if index.empty:
             raise RuntimeError("No sessions left after the FX-staleness filter")
 
-    # TAIFEX close as of each minute: exact match where a native bar printed,
-    # forward-fill across no-trade minutes, staleness recorded.
-    tw_closes = pd.Series(tw["close"].to_numpy(), index=pd.DatetimeIndex(tw["timestamp"]))
-    tw_opens = pd.Series(tw["open"].to_numpy(), index=pd.DatetimeIndex(tw["timestamp"]))
-    tw_exact = tw_closes.reindex(index)
-    union = tw_closes.index.union(index)
-    tw_filled = tw_closes.reindex(union).sort_index().ffill().reindex(index)
-    matched = pd.merge_asof(
-        pd.DataFrame({"session_start": index}),
-        tw[["timestamp"]].assign(tw_start=lambda d: d["timestamp"]),
-        left_on="session_start",
-        right_on="timestamp",
-        direction="backward",
-    )["tw_start"]
-    tw_staleness = (index - pd.DatetimeIndex(matched)).total_seconds() / 60.0
-
-    fx_aligned = asof_fx(fx, index, 1)
-
-    fair, spread = fair_and_spread(
+    frame = us_frame(
+        spec,
+        index,
+        tw_leg_at(tw, index),
+        us_kept["open"].to_numpy(),
         us_kept["close"].to_numpy(),
-        fx_aligned["close"].to_numpy(),
-        tw_filled.to_numpy(),
-        spec.share_ratio,
-    )
-
-    frame = pd.DataFrame(
-        {
-            "timestamp": index,
-            "tw_close": tw_exact.to_numpy(),
-            "tw_close_filled": tw_filled.to_numpy(),
-            "tw_was_filled": tw_exact.isna().to_numpy(),
-            "tw_staleness_minutes": np.asarray(tw_staleness),
-            "tw_open": tw_opens.reindex(index).to_numpy(),
-            "overseas_open": us_kept["open"].to_numpy(),
-            "overseas_close": us_kept["close"].to_numpy(),
-            "fx_open": fx_aligned["open"].to_numpy(),
-            "fx_close": fx_aligned["close"].to_numpy(),
-            "fx_staleness_minutes": fx_aligned["fx_close_staleness_minutes"].to_numpy(),
-            "fair": fair,
-            "spread": spread,
-        }
+        asof_fx(fx, index, 1),
     )
 
     max_stale = float(frame["tw_staleness_minutes"].max())
@@ -452,21 +469,13 @@ def build_overnight_rows(
     quotes = quotes[(quotes["timestamp"] >= start) & (quotes["timestamp"] <= end)]
 
     tw_ts = pd.DatetimeIndex(tw["timestamp"])
-    tw_minute = np.asarray(tw_ts.hour) * 60 + np.asarray(tw_ts.minute)
-    day_bar = (tw_minute >= DAY_START_MINUTE) & (tw_minute <= DAY_END_MINUTE)
     # Only the days the frame spans: a day outside it has no quotes here by
     # construction, and must not be counted as a day that lost its session.
-    day_tw = tw[day_bar & (tw_ts >= start) & (tw_ts <= end)]
+    day_tw = tw[ovn_bars(tw_ts) & (tw_ts >= start) & (tw_ts <= end)]
     day_key = pd.DatetimeIndex(day_tw["timestamp"]).normalize()
 
     q_ts = pd.DatetimeIndex(quotes["timestamp"])
-    q_minute = np.asarray(q_ts.hour) * 60 + np.asarray(q_ts.minute)
-    q_window = (
-        (q_minute >= DAY_START_MINUTE)
-        & (q_minute <= DAY_END_MINUTE)
-        & in_overnight_session(q_ts)
-    )
-    quotes = quotes[q_window]
+    quotes = quotes[ovn_bars(q_ts) & in_overnight_session(q_ts)]
     q_day = pd.DatetimeIndex(quotes["timestamp"]).normalize()
 
     pieces = []
@@ -528,58 +537,23 @@ def build_overnight_rows(
     q = q[keep].reset_index(drop=True)
     index = pd.DatetimeIndex(q["timestamp"])
 
-    tw_closes = pd.Series(tw["close"].to_numpy(), index=tw_ts)
-    tw_opens = pd.Series(tw["open"].to_numpy(), index=tw_ts)
-    tw_exact = tw_closes.reindex(index)
-    union = tw_closes.index.union(index)
-    tw_filled = tw_closes.reindex(union).sort_index().ffill().reindex(index)
-    matched = pd.merge_asof(
-        pd.DataFrame({"t": index}),
-        tw[["timestamp"]].assign(tw_start=lambda d: d["timestamp"]),
-        left_on="t",
-        right_on="timestamp",
-        direction="backward",
-    )["tw_start"]
-    tw_staleness = np.asarray((index - pd.DatetimeIndex(matched)).total_seconds() / 60.0)
-
-    fresh = tw_staleness <= OVN_TW_STALENESS_MAX_MINUTES
+    leg = tw_leg_at(tw, index)
+    fresh = leg["tw_staleness_minutes"].to_numpy() <= OVN_TW_STALENESS_MAX_MINUTES
     if not fresh.all():
         print(
             f"Overnight: {int((~fresh).sum()):,} rows dropped, futures price older than "
             f"{OVN_TW_STALENESS_MAX_MINUTES:.0f} minutes"
         )
-        q = q[fresh].reset_index(drop=True)
-        index = pd.DatetimeIndex(q["timestamp"])
-        tw_exact, tw_filled = tw_exact[fresh], tw_filled[fresh]
-        tw_staleness = tw_staleness[fresh]
+        q, leg = q[fresh].reset_index(drop=True), leg[fresh].reset_index(drop=True)
+        index = index[fresh]
 
-    fx_aligned = asof_fx(fx, index, 1)
+    # The BID_ASK bar is a time average over its minute, so the fill price "at
+    # the open" is that minute's average mid -- a price strictly after the
+    # signal bar, and the half-spread is charged on top of it.
     mid = ((q["avg_bid"] + q["avg_ask"]) / 2).to_numpy()
-    fair, spread = fair_and_spread(
-        mid, fx_aligned["close"].to_numpy(), tw_filled.to_numpy(), spec.share_ratio
-    )
-    return pd.DataFrame(
-        {
-            "timestamp": index,
-            "tw_close": tw_exact.to_numpy(),
-            "tw_close_filled": tw_filled.to_numpy(),
-            "tw_was_filled": tw_exact.isna().to_numpy(),
-            "tw_staleness_minutes": np.asarray(tw_staleness),
-            "tw_open": tw_opens.reindex(index).to_numpy(),
-            # The BID_ASK bar is a time average over its minute, so the fill
-            # price "at the open" is that minute's average mid -- a price
-            # strictly after the signal bar, and the half-spread is charged on
-            # top of it.
-            "overseas_open": mid,
-            "overseas_close": mid,
-            "fx_open": fx_aligned["open"].to_numpy(),
-            "fx_close": fx_aligned["close"].to_numpy(),
-            "fx_staleness_minutes": fx_aligned["fx_close_staleness_minutes"].to_numpy(),
-            "fair": fair,
-            "spread": spread,
-            "overseas_half_spread": ((q["avg_ask"] - q["avg_bid"]) / 2).to_numpy(),
-        }
-    )
+    frame = us_frame(spec, index, leg, mid, mid, asof_fx(fx, index, 1))
+    frame["overseas_half_spread"] = ((q["avg_ask"] - q["avg_bid"]) / 2).to_numpy()
+    return frame
 
 
 def build_us_rth_ovn(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
