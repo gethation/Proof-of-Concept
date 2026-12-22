@@ -52,7 +52,7 @@ DEFAULT_EXIT_Z = "0.0,0.25,0.5"
 SCREEN = {"min_trades": 15, "min_median_ticks": 2.0, "max_sub_tick_share": 0.15}
 MEASURED = {  # column: the summary's name for it, where it differs
     "n_trades": None, "net_pnl_twd": None, "period_return": None, "median_ticks": None,
-    "pct_under_1_tick": "pct_trades_under_1_tick", "sharpe_session": None, "max_drawdown": None,
+    "pct_under_1_tick": "pct_trades_under_1_tick", "sharpe_daily": None, "max_drawdown": None,
     "crossing_cost_share": None, "win_rate": None,
 }
 
@@ -88,7 +88,7 @@ def neighbour_ok(
     """Mean Sharpe of the cells one step away (one dimension at a time) must
     reach the grid median. A cell whose neighbours all failed to trade is an
     island by construction and fails."""
-    lookup = table.set_index(["window", "entry_z", "exit_z"])["sharpe_session"]
+    lookup = table.set_index(["window", "entry_z", "exit_z"])["sharpe_daily"]
     sharpes = []
     for dim in ("window", "entry_z", "exit_z"):
         values = axes[dim]
@@ -141,14 +141,14 @@ def main(argv: list[str]) -> int:
         )
 
     table = pd.DataFrame(rows)
-    grid_median = float(table["sharpe_session"].median(skipna=True))
+    grid_median = float(table["sharpe_daily"].median(skipna=True))
     ordered = {name: sorted(values) for name, values in axes.items()}
     table["pass_trades"] = table["n_trades"] >= SCREEN["min_trades"]
     table["pass_median_ticks"] = table["median_ticks"] >= SCREEN["min_median_ticks"]
     table["pass_sub_tick"] = table["pct_under_1_tick"] <= SCREEN["max_sub_tick_share"]
     table["pass_neighbours"] = table.apply(lambda row: neighbour_ok(row, table, ordered, grid_median), axis=1)
     table["passes_screen"] = table.filter(like="pass_").all(axis=1)
-    survivors = table[table["passes_screen"]].sort_values("sharpe_session", ascending=False)
+    survivors = table[table["passes_screen"]].sort_values("sharpe_daily", ascending=False)
 
     # What was swept over what: the directory's name says it only in part,
     # and grid.csv alone cannot say which pair, settings or weeks it is about.
@@ -177,7 +177,7 @@ def main(argv: list[str]) -> int:
 
     shown = [
         "window", "entry_z", "exit_z", "n_trades", "net_pnl_twd",
-        "median_ticks", "pct_under_1_tick", "sharpe_session", "passes_screen",
+        "median_ticks", "pct_under_1_tick", "sharpe_daily", "passes_screen",
     ]
     print("\nfull grid:")
     print(table[shown].to_string(index=False, float_format=lambda v: f"{v:.3f}"))

@@ -141,21 +141,27 @@ def us_rth_ovn_session_keys(index: pd.DatetimeIndex) -> np.ndarray:
 def sharpe_sample_bars(
     spec: PairSpec, index: pd.DatetimeIndex, session_id: np.ndarray
 ) -> np.ndarray:
-    """The bars ``sharpe_session`` samples equity on: each session's last bar.
+    """The bars ``sharpe_daily`` samples equity on: one a trading day.
 
-    us_rth_ovn is the exception. It has two sessions a trading day -- the RTH
-    one and the overnight window -- and sampling both would halve the horizon
-    of every return while still annualising by 252: the same curve read 1.97
-    sampled per session and 4.70 sampled per day. The model exists to be
-    compared with us_rth on the same pair, so it samples where us_rth does,
-    at each RTH session's last bar (and at the final bar, so no PnL is left
-    out when the data ends inside a window).
+    The ratio is annualised by 252 days, so every model has to be sampled on
+    days, and two of the three hold two sessions in one. Sampling each session
+    halves the horizon of every return and still multiplies by the square root
+    of 252: qff_tsm read 3.32 that way and 4.83 by the day, next to a ccf_umc
+    figure that was daily all along.
+
+    * us_rth: each session's last bar; a session is a day.
+    * us_rth_ovn: the same bars, the NYSE closes, so it compares with us_rth.
+    * taifex_grid: the last bar of each date's day session and the night
+      session that opens that evening.
+
+    The frame's final bar is always one, so no PnL is left out.
     """
-    last = np.zeros(len(index), dtype=bool)
     if len(index) == 0:
-        return last
-    last[:-1] = session_id[1:] != session_id[:-1]
-    last[-1] = True
+        return np.zeros(0, dtype=bool)
+    day = session_id
+    if spec.session_model == "taifex_grid":
+        day = taifex_session_keys(index, spec.night_start_minute) // 2
+    last = np.append(day[1:] != day[:-1], True)
     if spec.session_model == "us_rth_ovn":
         last &= ~ovn_bars(index)
         last[-1] = True

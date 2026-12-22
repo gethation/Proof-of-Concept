@@ -239,7 +239,7 @@ def stats_row(label: str, color: str, summary: dict) -> str:
         f'<td class="{cls}">{sign}{net:,.0f}</td>'
         f'<td class="{cls}">{sign}{summary.get("period_return", 0.0) * 100:.2f}%</td>'
         f'<td class="down">{summary.get("max_drawdown", 0.0) * 100:.2f}%</td>'
-        f'<td>{summary.get("sharpe_session", float("nan")):.2f}</td>'
+        f'<td>{summary.get("sharpe_daily", float("nan")):.2f}</td>'
         f'<td>{summary.get("win_rate", 0.0) * 100:.1f}%</td>'
         f'<td>{summary.get("median_ticks", 0.0):.2f}</td>'
         f'<td>{summary.get("pct_trades_under_1_tick", 0.0) * 100:.0f}%</td>'

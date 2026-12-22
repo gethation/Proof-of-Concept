@@ -1386,7 +1386,7 @@ def test_ovn_model_without_a_window_is_us_rth():
     frame = synthetic_frame(s, stamps)
     params = Params(window=10, entry_z=2.0, exit_z=0.0)
     plain = run_backtest(frame, synthetic_spec(), params)
-    assert np.isfinite(plain["summary"]["sharpe_session"])
+    assert np.isfinite(plain["summary"]["sharpe_daily"])
     both = run_backtest(
         frame.assign(overseas_half_spread=np.nan),
         synthetic_spec(session_model="us_rth_ovn"),
@@ -1396,12 +1396,12 @@ def test_ovn_model_without_a_window_is_us_rth():
     assert (both["trades"]["exit_session"] == "rth").all()
     pd.testing.assert_frame_equal(both["trades"].drop(columns="exit_session"), plain["trades"])
     assert np.array_equal(both["equity"]["equity"].to_numpy(), plain["equity"]["equity"].to_numpy())
-    assert both["summary"]["sharpe_session"] == plain["summary"]["sharpe_session"]
+    assert both["summary"]["sharpe_daily"] == plain["summary"]["sharpe_daily"]
 
 
 def test_ovn_sharpe_samples_once_a_day():
-    """us_rth_ovn: sharpe_session samples once a trading day"""
-    # Three RTH sessions with two windows between them. sharpe_session
+    """us_rth_ovn: sharpe_daily samples once a trading day"""
+    # Three RTH sessions with two windows between them. sharpe_daily
     # reads equity at the RTH closes -- one sample per trading day, the
     # scale us_rth reports on -- not at every session end.
     stamps = (
@@ -1429,10 +1429,26 @@ def test_ovn_sharpe_samples_once_a_day():
     eq = result["equity"]["equity"].to_numpy()[[39, 119, 199]]
     r = np.diff(eq) / eq[:-1]
     by_hand = float(r.mean() / r.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR))
-    assert abs(result["summary"]["sharpe_session"] - by_hand) < 1e-12
+    assert abs(result["summary"]["sharpe_daily"] - by_hand) < 1e-12
     # a frame that ends inside a window keeps its last bar, so no PnL is dropped
     short = sharpe_sample_bars(spec, stamps[:150], session_id[:150])
     assert np.flatnonzero(short).tolist() == [39, 119, 149]
+
+
+def test_grid_sharpe_samples_once_a_day():
+    """taifex_grid: sharpe_daily samples a day and its night once"""
+    # Wed day, Wed night (into Thu morning), Thu night with no day session
+    # before it, Fri day: three dates, so three samples, wherever each ends.
+    stamps = (
+        minutes("2026-01-07 13:00", 46)
+        .append(minutes("2026-01-07 23:50", 20))
+        .append(minutes("2026-01-08 17:25", 30))
+        .append(minutes("2026-01-09 08:45", 30))
+    )
+    spec = synthetic_spec(session_model="taifex_grid")
+    session_id = build_masks(spec, stamps)[0]
+    assert session_id[-1] == 3, "four sessions"
+    assert np.flatnonzero(sharpe_sample_bars(spec, stamps, session_id)).tolist() == [65, 95, 125]
 
 
 def test_ovn_nothing_fills_after_the_day_close():

@@ -229,7 +229,7 @@ def main(argv: list[str]) -> int:
             f'<span style="color:var(--muted)">{describe(summary)}</span></td>'
             f'<td class="{cls}">{sign}{net:,.0f}</td><td class="{cls}">{sign}{ret * 100:.2f}%</td>'
             f'<td class="down">{summary.get("max_drawdown", 0.0) * 100:.2f}%</td>'
-            f'<td>{n}</td><td>{summary.get("sharpe_session", float("nan")):.2f}</td></tr>'
+            f'<td>{n}</td><td>{summary.get("sharpe_daily", float("nan")):.2f}</td></tr>'
         )
 
     title = args.title or f"{pair} 權益曲線比較"

@@ -1033,6 +1033,14 @@ def run_backtest(
 # --------------------------------------------------------------------------
 
 
+def sharpe_ratio(daily_equity: np.ndarray) -> float:
+    """Annualised Sharpe of an equity curve sampled once a trading day."""
+    returns = np.diff(daily_equity) / daily_equity[:-1]
+    if len(returns) < 2 or not returns.std(ddof=1) > 0:
+        return float("nan")
+    return float(returns.mean() / returns.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR))
+
+
 def summarise(
     trades: pd.DataFrame,
     equity: np.ndarray,
@@ -1045,16 +1053,7 @@ def summarise(
     cancelled_exits: int = 0,
 ) -> dict:
     n_trades = len(trades)
-    session_equity = equity[sharpe_sample_bars(spec, index, session_id)]
-    session_returns = np.diff(session_equity) / session_equity[:-1]
-    if len(session_returns) > 1 and session_returns.std(ddof=1) > 0:
-        sharpe = float(
-            session_returns.mean()
-            / session_returns.std(ddof=1)
-            * np.sqrt(TRADING_DAYS_PER_YEAR)
-        )
-    else:
-        sharpe = float("nan")
+    sharpe = sharpe_ratio(equity[sharpe_sample_bars(spec, index, session_id)])
 
     running_max = np.maximum.accumulate(equity)
     max_drawdown = float(((equity - running_max) / running_max).min())
@@ -1104,7 +1103,7 @@ def summarise(
             {
                 "net_pnl_twd": 0.0,
                 "period_return": 0.0,
-                "sharpe_session": sharpe,
+                "sharpe_daily": sharpe,
                 "max_drawdown": max_drawdown,
             }
         )
@@ -1140,7 +1139,7 @@ def summarise(
             "median_ticks": float(ticks.median()),
             "mean_ticks": float(ticks.mean()),
             "pct_trades_under_1_tick": float((ticks < 1).mean()),
-            "sharpe_session": sharpe,
+            "sharpe_daily": sharpe,
             "max_drawdown": max_drawdown,
             "tw_entry_fill_close_basis": float((trades["tw_entry_basis"] == "close").mean()),
             "tw_exit_fill_close_basis": float((trades["tw_exit_basis"] == "close").mean()),

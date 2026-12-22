@@ -3,6 +3,7 @@
     python tests/parity.py                 # compare every case with the pinned engine
     python tests/parity.py --show random-17   # print the first difference of one case
     python tests/parity.py --ref HEAD~3    # compare with another commit
+    python tests/parity.py --moving sharpe_daily   # a change meant to move these summary keys only
 
 For work that must not move a number: run it after every step. The cases are
 real frames under the tracked runs' and the live profiles' own settings plus a
@@ -30,20 +31,9 @@ TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent
 CACHE = TESTS / ".cache"
 
-# The last engine that visited every bar, before the event loop.
-REF = "caa8d0a"
+# The last commit that moved a result, or the last one known to agree with it.
+REF = "87dea7c"
 RANDOM_CASES = 400
-# Keys the pinned engine still writes in a summary for knobs this tree has
-# removed: left out of the comparison, there where they hold the default.
-GONE = {
-    ("params", "mean_kind"): "sma",
-    ("params", "fx", "sweep"): "end",
-    ("params", "fx", "cost_bps"): 0.0,
-    ("fx_accounts", "sweep"): "end",
-    ("fx_accounts", "cost_bps"): 0.0,
-    ("fx_accounts", "conversions"): 2,
-    ("fx_accounts", "conversion_cost_twd"): 0.0,
-}
 TRACKED = ("ccf_umc_best", "qff_tsm_best", "qff_tsm_recommended")
 
 
@@ -58,13 +48,7 @@ def cases(only: str | None):
     from lib import paths
     from lib.pairs import get_pair
     from lib.profiles import PROFILES
-    try:
-        from backtest.cli import argv_from_record
-    except ImportError:  # the pinned tree is from before backtest/cli.py
-        from report.reproduce import session_args, threshold_args
-
-        def argv_from_record(record):
-            return ["--pair", record["pair"], *threshold_args(record["params"]), *session_args(record)]
+    from backtest.cli import argv_from_record
     from tapes import random_case
 
     def here(path):  # a data path of the imported tree, in this repo: the pinned tree has no data
@@ -142,24 +126,25 @@ def table_digest(table) -> str:
     return h.hexdigest()[:16]
 
 
-def without(block: dict, gone: dict, path: tuple = ()) -> dict:
-    """The summary less the keys in ``gone``, where they say nothing."""
-    out = {}
-    for key, value in block.items():
-        here = (*path, key)
-        if here in gone and gone[here] == value:
-            continue
-        out[key] = without(value, gone, here) if isinstance(value, dict) else value
-    return out
-
-
-def digest(result) -> list[str]:
+def digest(result) -> list:
     if isinstance(result, str):
         return [result]
     if not isinstance(result, dict):
         return [table_digest(result)]
-    summary = hashlib.sha256(repr(without(result["summary"], GONE)).encode()).hexdigest()[:16]
+    summary = {key: hashlib.sha256(repr(value).encode()).hexdigest()[:8] for key, value in result["summary"].items()}
     return [table_digest(result["trades"]), table_digest(result["equity"]), summary]
+
+
+def moved(old: list, new: list, meant: set[str]) -> list[str]:
+    """The parts of one case that differ, less the summary keys meant to."""
+    if len(old) != len(new) or len(new) < 3:
+        return [] if old == new else ["outcome"]
+    parts = [part for part, a, b in zip(("trades", "equity"), old, new) if a != b]
+    a, b = old[2], new[2]
+    keys = [key for key in {**a, **b} if a.get(key) != b.get(key) and key not in meant]
+    if not keys and [k for k in a if k not in meant] != [k for k in b if k not in meant]:
+        keys = ["the order of its keys"]
+    return parts + ([f"summary ({', '.join(keys)})"] if keys else [])
 
 
 def emit(scripts: Path, only: str | None) -> dict | object:
@@ -243,6 +228,7 @@ def show(name: str, sha: str) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ref", default=REF, help="the commit whose engine is the reference")
+    parser.add_argument("--moving", default="", help="summary keys the change is meant to move, comma-separated")
     parser.add_argument("--show", metavar="CASE", help="print how one case differs")
     parser.add_argument("--emit", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -266,13 +252,14 @@ def main(argv: list[str]) -> int:
             stale.unlink()
         kept.write_text(json.dumps(old), encoding="utf-8")
     new = run_side(REPO / "scripts")
-    wrong = [name for name in {**old, **new} if old.get(name) != new.get(name)]
+    meant = set(args.moving.split(",")) - {""}
+    differs = {name: moved(old.get(name, []), new.get(name, []), meant) for name in {**old, **new}}
+    wrong = {name: parts for name, parts in differs.items() if parts}
     if len(new) < RANDOM_CASES:
         raise SystemExit("parity ran fewer cases than it has: it proves nothing")
-    for name in wrong[:20]:
-        parts = [p for p, a, b in zip(("trades", "equity", "summary"), old.get(name, []), new.get(name, [])) if a != b]
-        print(f"DIFFERS {name}: {', '.join(parts) or 'outcome'}   (python tests/parity.py --show {name})")
-    print(f"{len(new) - len(wrong)}/{len(new)} cases identical to {sha[:7]} in {time.perf_counter() - start:.1f}s")
+    for name, parts in list(wrong.items())[:20]:
+        print(f"DIFFERS {name}: {', '.join(parts)}   (python tests/parity.py --show {name})")
+    print(f"{len(new) - len(wrong)}/{len(new)} cases identical to {sha[:7]}" + (f" but for {args.moving}" if meant else "") + f" in {time.perf_counter() - start:.1f}s")
     return 1 if wrong else 0
 
 

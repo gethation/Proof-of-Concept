@@ -70,7 +70,7 @@
   "median_ticks": 2.792878141040751,
   "mean_ticks": 3.3734326278135867,
   "pct_trades_under_1_tick": 0.23863636363636365,
-  "sharpe_session": 4.441354776503419,
+  "sharpe_daily": 4.441354776503419,
   "max_drawdown": -0.030256968958967033,
   "tw_entry_fill_close_basis": 0.17045454545454544,
   "tw_exit_fill_close_basis": 0.20454545454545456,

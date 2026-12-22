@@ -287,7 +287,7 @@ def main(argv: list[str]) -> int:
         .replace("__RET__", f"{sign}{ret * 100:.2f}")
         .replace("__MDD__", f"{summary.get('max_drawdown', 0.0) * 100:.2f}")
         .replace("__TRADES__", str(summary["n_trades"]))
-        .replace("__SHARPE__", f"{summary.get('sharpe_session', float('nan')):.2f}")
+        .replace("__SHARPE__", f"{summary.get('sharpe_daily', float('nan')):.2f}")
     )
     out = args.out or (run_dir / "equity_curve.html")
     out.write_text(html, encoding="utf-8")
