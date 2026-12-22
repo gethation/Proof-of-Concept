@@ -256,7 +256,7 @@ series is neither.
   leg's move against a price that had stopped. **Still open:** the rolling
   mean and sigma mix the two contracts for a whole window after each roll. On
   bars to 2026-12-19 that is 21% of ccf_umc's bars and 13% of qff_tsm's, and
-  19 of ccf_umc_best's 111 trades (174k of its 758k net) were opened there.
+  20 of ccf_umc_best's 111 trades (174k of its 758k net) were opened there.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never
