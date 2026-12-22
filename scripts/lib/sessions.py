@@ -77,6 +77,24 @@ def taifex_night_bars(
     return (minute >= night_start) | (minute <= NIGHT_END_MINUTE)
 
 
+def after_close_bars(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
+    """True on the rows TAIFEX no longer trades on: 13:45 and 05:00.
+
+    The clock runs to them inclusive, as the live system's does, so the minute
+    feeds the statistics and marks the book. But trading stops at 13:45:00 and
+    05:00:00. A few of these rows hold a print, the auction's last; on the rest
+    a signal of the minute before "fills" at a forward-filled futures price
+    after the close. NYSE's own sessions end before either.
+    """
+    if spec.session_model == "us_rth":
+        return np.zeros(len(index), dtype=bool)
+    minute = minute_of_day(index)
+    closed = minute == DAY_END_MINUTE
+    if spec.session_model == "taifex_grid":
+        closed |= minute == NIGHT_END_MINUTE
+    return closed
+
+
 def roll_bars(
     spec: PairSpec, index: pd.DatetimeIndex, tw_native: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -99,7 +117,7 @@ def roll_bars(
     if not spec.roll_breaks:
         return roll_close, roll_block
     ts_ns = asi8_ns(index)
-    native = np.flatnonzero(np.asarray(tw_native, dtype=bool))
+    native = np.flatnonzero(np.asarray(tw_native, dtype=bool) & ~after_close_bars(spec, index))
     for text in spec.roll_breaks:
         stamp = asi8_ns(pd.DatetimeIndex([parse_taipei(text)]))[0]
         pos = int(np.searchsorted(ts_ns, stamp))  # first bar at or after the break
@@ -199,17 +217,9 @@ def build_masks(
     force_close = np.zeros(n, dtype=bool)
     is_halt = np.zeros(n, dtype=bool)
 
-    after_close = np.zeros(n, dtype=bool)
-    if spec.session_model == "us_rth_ovn":
-        ovn = ovn_bars(index)
-        # The window's clock runs to 13:45 inclusive, as the live system's
-        # does, so that minute's quote feeds the statistics -- but TAIFEX's
-        # day session stops trading at 13:45:00. Nothing fills on that row: a
-        # 13:44 signal would otherwise "fill" there at a forward-filled
-        # futures price after the close.
-        after_close = ovn & (minute_of_day(index) >= DAY_END_MINUTE)
-        entry_allowed &= ~after_close
-        close_allowed &= ~after_close
+    after_close = after_close_bars(spec, index)
+    entry_allowed &= ~after_close
+    close_allowed &= ~after_close
     policy = (spec.entry_sessions, spec.exit_sessions)
     if policy != ("all", "all"):
         if spec.session_model != "us_rth_ovn":
@@ -219,6 +229,7 @@ def build_masks(
                 f"entry_sessions / exit_sessions {policy} is none of all/all, rth/all, rth/rth; "
                 "a position opened in the window could not be closed promptly under exits 'rth'"
             )
+        ovn = ovn_bars(index)
         entry_allowed &= ~ovn
         if spec.exit_sessions == "rth":
             close_allowed &= ~ovn
@@ -234,9 +245,8 @@ def build_masks(
         for pos in last_positions[:-1]:
             if (ts_ns[pos + 1] - ts_ns[pos]) > halt_gap_ns:
                 entry_allowed[session_id == session_id[pos]] = False
-                # A window's 13:45 row takes no fill, a forced one included:
-                # the close lands on the bar before it. Every other model's
-                # last bar is its own, so this is `pos` there.
+                # A row after the close takes no fill, a forced one included:
+                # the close lands on the bar before it.
                 at = pos
                 if after_close[pos] and pos > 0 and session_id[pos - 1] == session_id[pos]:
                     at = pos - 1
