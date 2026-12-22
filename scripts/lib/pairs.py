@@ -158,20 +158,6 @@ class PairSpec:
             return int(self.tw_lots)
         return int(round(self.leg_notional_twd / (self.multiplier * tw_price)))
 
-    def regime_at(self, ts: pd.Timestamp) -> Regime:
-        """The regime in force at ``ts``. Schedules are short; linear scan."""
-        current = self.regimes[0]
-        for regime in self.regimes[1:]:
-            if ts >= regime.effective_ts:
-                current = regime
-            else:
-                break
-        return current
-
-    def tick_value_twd(self, ts: pd.Timestamp) -> float:
-        regime = self.regime_at(ts)
-        return regime.tick_size_twd * self.multiplier
-
     def tier_at(self, price: float) -> PriceTier:
         """The price tier holding ``price``; the schedule must reach it."""
         current = None
@@ -185,13 +171,6 @@ class PairSpec:
                 f"{self.name}: price {price} is below the lowest tier floor"
             )
         return current
-
-    def tick_size_at(self, ts: pd.Timestamp, price: float) -> float:
-        """The tick in force at ``ts`` for a TW leg trading at ``price``:
-        by tier where the pair has a price schedule, by date otherwise."""
-        if self.price_tiers:
-            return self.tier_at(price).tick_size_twd
-        return self.regime_at(ts).tick_size_twd
 
 
 # ccf_umc's measured book, 0.2317 spread units at 121.50, is 0.2815 TWD per

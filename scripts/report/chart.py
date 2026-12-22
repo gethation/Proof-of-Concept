@@ -11,8 +11,8 @@ configurations do": a panel per pair -- the pairs keep separate x-axes because
 their trading clocks are different -- and one table over all three.
 
 A page reads each run's summary.json and equity.csv. The second is rebuilt
-rather than tracked, so re-run the run (or reproduce.py) first. The x axis is
-trading time: closed hours take no width.
+rather than tracked: reproduce.py --write makes it. The x axis is trading time:
+closed hours take no width.
 """
 from __future__ import annotations
 
@@ -189,6 +189,8 @@ def load_runs(wanted: list[tuple[str, str]]) -> list[Run]:
     runs = []
     for k, (tag, label) in enumerate(wanted):
         run_dir = paths.run_dir(tag)
+        if not (run_dir / "equity.csv").exists():
+            raise FileNotFoundError(f"{run_dir / 'equity.csv'} is not tracked: run scripts/report/reproduce.py --write")
         equity = pd.read_csv(run_dir / "equity.csv")
         equity["timestamp"] = read_taipei(equity["timestamp"])
         summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))

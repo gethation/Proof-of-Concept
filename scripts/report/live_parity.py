@@ -566,7 +566,7 @@ def match_trades(live: pd.DataFrame, replayed: pd.DataFrame) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 
 
-def statistics_parity(store: dict, regime: dict, spec: PairSpec, estimator: dict) -> dict:
+def statistics_parity(store: dict, regime: dict, estimator: dict) -> dict:
     """Live's sigma against the profile's estimator on live's own series.
 
     The series is what the store shows the indicator was fed inside the
@@ -867,7 +867,7 @@ def build_report(pair: str, store: dict, store_path: Path) -> tuple[str, dict[st
       "shows the indicator was fed. A window with a restart or a contract switch inside it was re-seeded "
       "from history the store does not keep, so only clean windows test the estimator itself.\n")
     for r in regimes:
-        stats = statistics_parity(store, r, base, r["estimator"])
+        stats = statistics_parity(store, r, r["estimator"])
         w(f"**{r['label']}** -- {stats['inputs']:,} inputs ({stats['fed_overnight_bars']:,} overnight bars fed), "
           f"{stats['decision_bars']:,} decision bars, {stats['seeded']:,} of them inside the seeded first window.\n")
         frame = pd.DataFrame(stats["rows"])
@@ -1215,7 +1215,7 @@ def self_test() -> None:
     # A: the store's window is read from its events
     est = estimator_for(regime[0], bars, windows_from_events(store["events"]), "ccf_umc")
     assert est["window"] == 20 and est["sigma_model"] == "level"
-    stats = statistics_parity(store, regime[0], spec, est)
+    stats = statistics_parity(store, regime[0], est)
     assert stats["seeded"] == 19 and {row["estimator"] for row in stats["rows"]} == {"ddof=0", "ddof=1"}
 
     # C: fills at the last price of a symmetric quote cost exactly the half
