@@ -31,7 +31,7 @@ The only runs tracked here are the three that are configuration:
 |---|---|---|
 | `qff_tsm_recommended` | qff_tsm | the adopted configuration: w2340, 1.5 / 0.25, night 2.5, deviation-EWMA sigma at span 995 |
 | `qff_tsm_best` | qff_tsm | the baseline -- the same shape as ccf_umc's (one threshold pair, level sigma, no night rule) at qff's own parameters |
-| `ccf_umc_best` | ccf_umc | ccf_umc's configuration (w1560, 1.5 / 0.5), unchanged since it was first found and still the best measured; costed on TAIFEX's price-tiered tick since 2026-11-21 |
+| `ccf_umc_best` | ccf_umc | ccf_umc's configuration (w1560, 1.5 / 0.5), unchanged since it was first found: the highest net on its grid, but not the highest Sharpe (w3900, 2.0 / 0) and too many trades under one tick for the screen; costed on TAIFEX's price-tiered tick since 2026-11-21 |
 
 `docs/strategy_report.html` draws all three and puts their numbers in one
 table — trades, net, return, drawdown, Sharpe, win rate, median ticks, the
@@ -73,7 +73,7 @@ conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm   # d
 conda run -n ConceptProof python scripts/features/spread.py --pair ccf_umc
 ```
 
-Per-run `equity.csv` comes back by re-running the run that made it; every
+Per-run `equity.csv` comes back with `reproduce.py --write`; every
 `summary.json` beside it is tracked, so the numbers are checkable without
 rebuilding anything.
 
@@ -246,7 +246,7 @@ series is neither.
 - **A roll is closed on a print.** Every spread file names the contract
   behind each row's futures price (`tw_contract`), and the book is flat where
   it changes: the engine closes at the last bar on which the old contract
-  actually traded, labelled `roll`, takes no signal and no fill from there to
+  actually traded and an exit is allowed, labelled `roll`, takes no signal and no fill from there to
   the new contract's first bar, and cancels an order still pending from the
   old one. The next month was dearer on every roll of 2026, CCF by 0.03% to
   1.8% and QFF by 0.3% to 1.0%, so a position carried across books a calendar
@@ -257,7 +257,7 @@ series is neither.
   leg's move against a price that had stopped. **Still open:** the rolling
   mean and sigma mix the two contracts for a whole window after each roll. On
   bars to 2026-12-19 that is 21% of ccf_umc's bars and 13% of qff_tsm's, and
-  20 of ccf_umc_best's 111 trades (174k of its 758k net) were opened there.
+  20 of ccf_umc_best's 108 trades (174k of its 744k net) were opened there.
 - **Signal at close, fill at next tradable bar's open.** Entries cancel after
   15 minutes unfilled; exits always fill. A leg with no native open at the
   fill bar fills at the last close and is **labelled** `close` — never
@@ -271,8 +271,10 @@ series is neither.
 - **Windows count bars, not time.** A rolling window that reaches across a
   session the data lacks takes no entries. The spread file counts them
   (`sessions_missed`): a session is missing if any TAIFEX product we hold
-  printed in it, New York was open too on the NYSE clock, and the frame has no
-  row of it. A long weekend or Lunar New Year is a gap with nothing missing, and
+  printed on its date, New York was open too on the NYSE clock, and the frame
+  has no row of it -- or, on that clock, rows that stop before New York's close:
+  UMC's bars for 2026-09-24 end at noon, which costs ccf_umc_best three trades
+  and 14k. A long weekend or Lunar New Year is a gap with nothing missing, and
   so is a night TAIFEX shut one product for news on its stock
   (`PairSpec.halted_nights`; UMC's on 2026-12-16). `taifex_1m.py` warns when a
   product lacks a night the others have, and names the page that settles it.
@@ -341,8 +343,10 @@ series is neither.
   independent of the old system — its results are the thing under doubt, so
   agreement with them proves nothing. Per pair: every spread row re-derived
   straight from the raw bar CSVs (exact-minute matches, forward-fill
-  provenance, session membership, and proof that each FX close had already
-  become *known* by the row's close time); **walk-forward invariance** (trades
+  provenance, session membership, no minute missing inside a session, the
+  contract month, the count of lost sessions, and every FX price from a bar
+  already *known* at the row's time; it cannot see a minute missing from an
+  overnight window, where quotes do lapse); **walk-forward invariance** (trades
   completed inside a 70% prefix must be bit-identical with and without the
   future 30% — any lookahead anywhere breaks this); trade invariants (fills
   strictly after signals, inside the delay budget, no position across a halt);
@@ -406,7 +410,7 @@ drift, and narrows when the spread has hugged its mean, so a fresh
 departure is caught early; night entries halve and earn twice as much each.
 
 What it is not. It does not transfer to ccf_umc (worse at that pair's best
-cell at every span -- that pair's reversion happens across the overnight
+cell at every span in the September studies -- that pair's reversion happens across the overnight
 gap, outside the frame's bars). It loses at entry 3.0: the deviation sigma
 runs ~1.2x the level std, so deep nominal thresholds under-trade. It adds
 nothing without the night rule. The night-only two-tranche split
@@ -444,8 +448,8 @@ path, not on the backtest number.
 deviation EWMA; ccf_umc runs the sample std of the level, and in the September
 studies moving it lost 0.7 to 1.5 Sharpe at that pair's own best cell. On bars
 to 2026-12-19 and the price-tiered tick that gap is there only at long spans:
-one NYSE session (390 bars) reads 4.80 against the level sigma's 4.63, 780 bars
-4.31, 1,560 bars 3.70. One span out of five ahead by 0.17 is no reason to move,
+one NYSE session (390 bars) reads 4.71 against the level sigma's 4.55, 780 bars
+4.21, 1,560 bars 3.61. One span out of five ahead by 0.16 is no reason to move,
 and no longer a reason to call the question closed.
 
 Two studies asked why, independently and with different methods --

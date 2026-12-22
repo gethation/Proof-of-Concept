@@ -242,8 +242,8 @@ def test_nyse_holes():
         stamps = stamps.append(session(day, last))
     stamps = stamps.tz_convert("Asia/Taipei")
     cut = ["2026-11-24 stops at 11:59 New York", "2026-11-25 has no bars"]
-    assert nyse_holes(stamps, stamps[-1]) == cut
-    assert nyse_holes(stamps, stamps[-1] + pd.Timedelta(days=1)) == [*cut, "2026-11-30 stops at 10:00 New York"]
+    assert list(nyse_holes(stamps, stamps[-1]).values()) == cut
+    assert list(nyse_holes(stamps, stamps[-1] + pd.Timedelta(days=1)).values()) == [*cut, "2026-11-30 stops at 10:00 New York"]
 
 
 def test_update_steps():

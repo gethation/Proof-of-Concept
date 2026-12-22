@@ -77,6 +77,7 @@ def synthetic_frame(
             "fair": fair,
             "spread": (fair - tw) / (fair + tw) * 200,
             "sessions_missed": sessions_missed,
+            "tw_contract": 202601,
         }
     )
 

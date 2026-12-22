@@ -59,19 +59,19 @@ def nyse_close_minute(date: str | dt.date) -> int:
     return 13 * 60 if early else 16 * 60
 
 
-def nyse_holes(stamps: pd.DatetimeIndex, now: pd.Timestamp) -> list[str]:
+def nyse_holes(stamps: pd.DatetimeIndex, now: pd.Timestamp) -> dict[pd.Timestamp, str]:
     """The sessions between a series' first and last bar that have no bars, or
-    whose bars stop more than five minutes before the close."""
+    whose bars stop more than five minutes before the close: date -> what is wrong."""
     local = stamps.tz_convert(NEW_YORK_TZ)
     last_bars = pd.Series(local, index=local.date).groupby(level=0).max()
-    holes = []
+    holes = {}
     for day in nyse_sessions(local.min().date(), local.max().date()):
         close = day.tz_localize(NEW_YORK_TZ) + pd.Timedelta(minutes=nyse_close_minute(day))
         last = last_bars.get(day.date())
         if close > now:
             continue
         if last is None:
-            holes.append(f"{day:%Y-%m-%d} has no bars")
+            holes[day] = f"{day:%Y-%m-%d} has no bars"
         elif last < close - pd.Timedelta(minutes=5):
-            holes.append(f"{day:%Y-%m-%d} stops at {last:%H:%M} New York")
+            holes[day] = f"{day:%Y-%m-%d} stops at {last:%H:%M} New York"
     return holes

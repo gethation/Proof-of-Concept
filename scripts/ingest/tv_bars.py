@@ -146,7 +146,7 @@ def main(argv: list[str]) -> int:
                 # dropped between two runs show as well.
                 stamps = pd.DatetimeIndex(read_taipei(written["timestamp"]))
                 first = max(stamps.searchsorted(frame["timestamp"].iloc[0]) - 1, 0)
-                for hole in nyse_holes(stamps[first:], pd.Timestamp.now(tz=TAIPEI_TZ)):
+                for hole in nyse_holes(stamps[first:], pd.Timestamp.now(tz=TAIPEI_TZ)).values():
                     print(f"WARNING: {label} {hole}")
     return 0
 

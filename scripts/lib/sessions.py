@@ -95,19 +95,18 @@ def after_close_bars(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
     return closed
 
 
-def roll_bars(
-    spec: PairSpec, index: pd.DatetimeIndex, tw_native: np.ndarray, contract: pd.Series | None
-) -> tuple[np.ndarray, np.ndarray]:
+def roll_bars(can_close: np.ndarray, contract: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     """(roll_close, roll_block) per bar, from the contract each bar's futures
-    price belongs to (the spread file's ``tw_contract``; None = not known).
+    price belongs to (the spread file's ``tw_contract``). ``can_close``: the
+    bars that have a futures print of their own and may close a position.
 
     The next month trades at another price: on the twelve rolls of 2026 it was
     above the old one every time, by up to 1.8%. A position held across books
     that step as profit or loss, so the book is flat at each roll.
 
-    ``roll_close`` marks the last bar on which the old contract PRINTED: the
-    forced close happens there, at a futures price and an overseas price of
-    the same minute. The bar just before the new contract's first is the wrong
+    ``roll_close`` marks the last such bar of the old contract: the forced
+    close happens there, at a futures price and an overseas price of the same
+    minute. The bar just before the new contract's first is the wrong
     place on a grid that forward-fills -- a thin contract's last print can be
     hours old by then, and closing against it books the overseas leg's move
     since as profit or loss. ``roll_block`` covers that bar through the last
@@ -115,19 +114,16 @@ def roll_bars(
     opens on the old contract's dying price and no order signalled on one
     contract fills on the other.
     """
-    n = len(index)
-    roll_close = np.zeros(n, dtype=bool)
-    roll_block = np.zeros(n, dtype=bool)
-    if contract is None:
-        return roll_close, roll_block
+    roll_close = np.zeros(len(can_close), dtype=bool)
+    roll_block = np.zeros(len(can_close), dtype=bool)
     known = contract.reset_index(drop=True).ffill()
     before = known.shift()
-    native = np.flatnonzero(np.asarray(tw_native, dtype=bool) & ~after_close_bars(spec, index))
+    closing = np.flatnonzero(can_close)
     for pos in np.flatnonzero((before.notna() & (known != before)).to_numpy(dtype=bool)):
-        printed = native[native < pos]
-        if len(printed) == 0:
-            continue  # the old contract never printed here: nothing to close
-        last = int(printed[-1])
+        k = int(closing.searchsorted(pos))
+        if k == 0:
+            continue  # no bar before it could close, so none opened either
+        last = int(closing[k - 1])
         roll_close[last] = True
         roll_block[last:pos] = True
     return roll_close, roll_block

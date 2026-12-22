@@ -119,6 +119,7 @@ REQUIRED_COLUMNS = [
     "fair",
     "spread",
     "sessions_missed",
+    "tw_contract",
 ]
 NON_NULL_COLUMNS = [
     "tw_close_filled",
@@ -128,6 +129,7 @@ NON_NULL_COLUMNS = [
     "fx_close",
     "spread",
     "sessions_missed",
+    "tw_contract",
 ]
 
 
@@ -349,8 +351,8 @@ class Prepared:
 
     @cached_property
     def roll(self) -> tuple[np.ndarray, np.ndarray]:
-        native = ~self.frame["tw_was_filled"].to_numpy(dtype=bool)
-        return self._shared(roll_bars(self.spec, self.index, native, self.frame.get("tw_contract")))
+        can_close = ~self.frame["tw_was_filled"].to_numpy(dtype=bool) & self.masks[2]
+        return self._shared(roll_bars(can_close, self.frame["tw_contract"]))
 
     @cached_property
     def is_night(self) -> np.ndarray:
@@ -1188,8 +1190,8 @@ def on_disk(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def record_files(result: dict) -> dict[str, str]:
-    """The run's tracked files as text, by name. main writes them;
-    reproduce.py --check compares them with the ones already there."""
+    """The run's tracked files as text, by name. write_run writes them;
+    reproduce.py compares them with the ones already there."""
     return {
         "trades.csv": on_disk(result["trades"]).to_csv(index=False, lineterminator="\n"),
         "summary.json": json.dumps(result["summary"], indent=2, default=str),

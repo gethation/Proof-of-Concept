@@ -32,7 +32,7 @@ def missed(spec, index) -> dict[str, int]:
 
 def test_missing_sessions():
     """a session one futures tape printed in and the frame lacks is missing; a holiday is not"""
-    held = ["2026-09-23 22:00", "2026-09-24 09:00", "2026-09-24 22:00", "2026-09-29 09:00", "2026-09-29 22:00", "2026-09-30 22:00"]
+    held = ["2026-09-23 22:00", "2026-09-24 09:00", "2026-09-24 22:00", "2026-09-29 09:00", "2026-09-29 22:00", "2026-09-30 09:00"]
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         bars(folder, "witness", dict.fromkeys(held, 1))
@@ -45,19 +45,34 @@ def test_missing_sessions():
         assert missed(shut, rows[0].append(rows[1:])) == {}
         whole = [minutes(start, 10) for start in held]
         assert missed(grid, whole[0].append(whole[1:])) == {}
-        # on the NYSE clock: two of the witness' nights lacking, one row in each is enough
+        # a night every file lost: its day says the date was held (the 30th's night, by its day)
+        after = minutes("2026-10-01 09:00", 10)
+        assert missed(grid, whole[0].append([*whole[1:], after])) == {"2026-10-01 09:00": 1}
+
+        # on the NYSE clock a night is New York's session of that date, 21:30 to 04:00
+        nights = [pd.date_range(f"2026-09-{day} 21:30", periods=390, freq="min", tz="Asia/Taipei") for day in (23, 24, 29, 30)]
         nyse = replace(grid, session_model="us_rth")
-        assert missed(nyse, whole[0].append(whole[5])) == {"2026-09-30 22:00": 2}
-        assert missed(replace(nyse, halted_nights=("2026-09-29",)), whole[0].append(whole[5])) == {"2026-09-30 22:00": 1}
-        assert missed(nyse, whole[0].append([whole[2][:1], whole[4], whole[5]])) == {}
-        # an overnight row is no NYSE session, so it does not stand in for the night after it
+        assert missed(nyse, nights[0].append(nights[1:])) == {}
+        assert missed(nyse, nights[0].append(nights[3])) == {"2026-09-30 21:30": 2}
+        assert missed(replace(nyse, halted_nights=("2026-09-29",)), nights[0].append(nights[3])) == {"2026-09-30 21:30": 1}
+        # the 24th stops at noon in New York: half a session is no session, wherever in the frame it is
+        assert missed(nyse, nights[0].append([nights[1][:150], nights[2]])) == {"2026-09-29 21:30": 1}
+        assert missed(nyse, nights[1][:150].append(nights[2])) == {"2026-09-29 21:30": 1}
+        # with the overnight window: the lost night falls before the next morning's window, not after it
         ovn = replace(grid, session_model="us_rth_ovn")
-        assert missed(ovn, whole[0].append([whole[1], whole[3], whole[4]])) == {"2026-09-29 09:00": 1}
+        windows = [minutes(f"2026-09-{day} 08:46", 10) for day in (24, 25, 30)]
+        assert missed(ovn, nights[0].append([windows[0], windows[1], nights[2]])) == {"2026-09-25 08:46": 1, "2026-09-29 21:30": 1}
+        assert missed(ovn, nights[0].append([windows[0], nights[1], windows[2], nights[3]])) == {"2026-09-30 08:46": 2}
+        # and a window lost between two whole nights is a session lost, unless New York was shut
+        assert missed(ovn, nights[0].append([windows[0], nights[1], minutes("2026-09-29 08:46", 10), nights[2], nights[3]])) == {
+            "2026-09-30 21:30": 1
+        }
         # Thanksgiving: TAIFEX trades and New York does not, so there was no session to miss
-        week = ["2026-11-25 22:30", "2026-11-26 22:30", "2026-11-27 22:30"]
+        week = ["2026-11-25 22:30", "2026-11-26 09:00", "2026-11-26 22:30", "2026-11-27 09:00"]
         bars(folder, "witness", dict.fromkeys(week, 1))
-        assert missed(nyse, minutes(week[0], 10).append(minutes(week[2], 10))) == {}
-        assert missed(grid, minutes(week[0], 10).append(minutes(week[2], 10))) == {"2026-11-27 22:30": 1}
+        wednesday = pd.date_range(week[0], periods=390, freq="min", tz="Asia/Taipei")
+        assert missed(nyse, wednesday.append(minutes("2026-11-27 22:30", 10))) == {}
+        assert missed(grid, wednesday.append(minutes(week[3], 10))) == {"2026-11-27 09:00": 2}
 
 
 def test_contract_of_each_row():
@@ -75,4 +90,9 @@ def test_contract_of_each_row():
             assert "2026-06-17 17:30" in str(exc)
         else:
             raise AssertionError("a roll inside unlabelled bars has no date")
-        assert contract_at(bars(folder, "own", {day: np.nan}), index) is None
+        try:
+            contract_at(bars(folder, "own", {day: np.nan}), index)
+        except RuntimeError as exc:
+            assert "names no contract month" in str(exc)
+        else:
+            raise AssertionError("without months the rolls cannot be seen")

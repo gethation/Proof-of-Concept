@@ -39,8 +39,15 @@ Two market structures decide what index the formula is evaluated on:
 Data contract (one row per minute, sorted, unique, tz-aware Taipei):
 
     timestamp, tw_close, tw_close_filled, tw_was_filled, tw_open,
-    overseas_open, overseas_close, fx_open, fx_close, fair, spread
-    [, tw_staleness_minutes, fx_staleness_minutes]        # us_rth only
+    overseas_open, overseas_close, fx_open, fx_close, fair, spread,
+    sessions_missed, tw_contract
+    [, tw_staleness_minutes, fx_staleness_minutes]        # NYSE clock only
+    [, overseas_half_spread]                              # us_rth_ovn only
+
+``sessions_missed`` counts the sessions held since the row before that this
+file lacks; the engine takes no signal from a window that reaches across one.
+``tw_contract`` is the futures month (YYYYMM) the row's price belongs to; the
+book is flat wherever it changes.
 
 ``tw_open`` is the native futures bar's open where one exists and NaN where it
 does not: it is the honest next-bar-open fill price, and its absence must stay
@@ -62,7 +69,7 @@ import pandas as pd  # noqa: E402
 
 from lib import paths  # noqa: E402
 from lib.barsio import read_ohlcv, write_frame_csv  # noqa: E402
-from lib.calendars import nyse_sessions  # noqa: E402
+from lib.calendars import nyse_holes, nyse_sessions  # noqa: E402
 from lib.fx import asof_fx, build_fx_series  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
 from lib.sessions import (  # noqa: E402
@@ -600,16 +607,16 @@ def build_us_rth_ovn(spec: PairSpec, args: argparse.Namespace) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 
 
-def contract_at(tw_bars: Path, index: pd.DatetimeIndex) -> pd.Series | None:
+def contract_at(tw_bars: Path, index: pd.DatetimeIndex) -> pd.Series:
     """The contract month behind the futures price at each row, as YYYYMM.
 
     As of the last bar that names one, like the price itself: where the series
     has moved to the next month but has not printed yet, the price still
-    standing is the old month's. None if the bars name no month at all.
+    standing is the old month's.
     """
     bars = pd.read_csv(tw_bars)
     if "contract_month" not in bars or bars["contract_month"].isna().all():
-        return None
+        raise RuntimeError(f"{tw_bars} names no contract month, so its rolls cannot be seen")
     month = bars["contract_month"]
     # Bars from a source without months (CCF, 2026-06-30 to 07-07) sit between
     # two that have one; the same month on both sides is that stretch's month.
@@ -639,33 +646,39 @@ def sessions_missed(spec: PairSpec, index: pd.DatetimeIndex) -> np.ndarray:
     frame having them: a feed that was down, not a market that was shut.
 
     There is no TAIFEX calendar here, but every product we hold bars of is a
-    witness: a session none of them printed in was a holiday, and one that any
-    of them did was held, unless the registry says TAIFEX shut this product.
-    On the NYSE clock both exchanges have to have been open. A session with a
-    single row counts as had.
+    witness: a session any of them printed in was held, and so was the other
+    half of its date, unless the registry says TAIFEX shut this product. A date
+    none of them has is taken for a holiday, so whole days lost from every
+    file go unseen. On the NYSE clock both exchanges have to have been open,
+    and a session whose bars stop well before New York's close is lacking too.
     """
     held: set[int] = set()
     for path in sorted(spec.tw_bars.parent.glob("*_1m.csv")):
         stamps = pd.DatetimeIndex(read_taipei(pd.read_csv(path, usecols=["timestamp"])["timestamp"]))
         held.update(np.unique(taifex_sessions(stamps)).tolist())
-    if spec.session_model == "taifex_grid":
-        rows = taifex_sessions(index)
-        have = set(rows.tolist())
-    else:
-        # A NYSE session runs inside the TAIFEX night of the same date. An
-        # overnight row belongs to the date before, so the order holds.
-        rows = date_number(index - pd.Timedelta(hours=12)) * 2 + 1
-        have = set(rows[~ovn_bars(index)].tolist())
-        days = nyse_sessions(index[0].date(), index[-1].date())
-        held &= set((date_number(days) * 2 + 1).tolist())
+    held |= {session ^ 1 for session in held}
     if spec.halted_nights:
         held -= set((date_number(pd.DatetimeIndex(spec.halted_nights)) * 2 + 1).tolist())
-    lacking = np.array(sorted(s for s in held - have if rows[0] < s < rows[-1]), dtype=np.int64)
+    if spec.session_model == "taifex_grid":
+        rows = taifex_sessions(index)
+        lacking = held - set(rows.tolist())
+    else:
+        # A NYSE session runs inside the TAIFEX night of the same date, an
+        # overnight window inside the day session before it.
+        overnight = ovn_bars(index)
+        rows = np.where(overnight, date_number(index) * 2, date_number(index - pd.Timedelta(hours=12)) * 2 + 1)
+        holes = pd.DatetimeIndex(list(nyse_holes(index[~overnight], index[-1])))
+        lacking = set((date_number(holes) * 2 + 1).tolist())
+        if overnight.any():
+            days = date_number(nyse_sessions(index[0].date(), index[-1].date())) * 2
+            lacking |= set(days.tolist()) - set(rows.tolist())
+        lacking &= held
+    lacking = np.array(sorted(s for s in lacking if rows[0] <= s < rows[-1]), dtype=np.int64)
     out = np.zeros(len(index), dtype=np.int64)
     np.add.at(out, np.searchsorted(rows, lacking, side="right"), 1)
     if len(lacking):
         names = [f"{pd.Timestamp(0) + pd.Timedelta(days=int(s // 2)):%Y-%m-%d}{' night' if s % 2 else ''}" for s in lacking]
-        print(f"MISSING: {len(names)} sessions were held and are not in this frame: {', '.join(names)}")
+        print(f"MISSING: {len(names)} sessions were held and are not whole in this frame: {', '.join(names)}")
     return out
 
 
@@ -717,11 +730,7 @@ def main(argv: list[str]) -> int:
 
     index = pd.DatetimeIndex(frame["timestamp"])
     frame["sessions_missed"] = sessions_missed(spec, index)
-    month = contract_at(spec.tw_bars, index)
-    if month is None:
-        print("NOTE: the futures bars name no contract month, so the engine cannot see the rolls")
-    else:
-        frame["tw_contract"] = month.to_numpy()
+    frame["tw_contract"] = contract_at(spec.tw_bars, index).to_numpy()
 
     check_output(frame, spec.share_ratio)
     write_frame_csv(frame, out_path)

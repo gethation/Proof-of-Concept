@@ -10,8 +10,9 @@ compares against old outputs. Instead:
 1. **Spread file vs raw bars.** Every row's leg prices are re-derived straight
    from the bar CSVs with an independent read path: exact-minute matches,
    forward-fill provenance, fair/spread arithmetic, session-clock membership,
-   and -- for the spliced FX pair -- proof that every FX close used had already
-   become known by the row's own close time (no hindsight leak).
+   no minute missing inside a session, the contract month and the count of
+   lost sessions, and every FX price from a bar that had already closed by the
+   row's own close (no hindsight leak).
 
 2. **Walk-forward invariance.** The engine is run on the full frame and on a
    truncated prefix. Every trade completed inside the prefix must be
@@ -40,12 +41,10 @@ import pandas as pd  # noqa: E402
 from backtest.engine import load_spread_frame, run_backtest  # noqa: E402
 from backtest.params import Params  # noqa: E402
 from lib import paths  # noqa: E402
+from lib.calendars import NEW_YORK_TZ, nyse_close_minute, nyse_sessions  # noqa: E402
 from lib.pairs import PairSpec, get_pair  # noqa: E402
 from lib.sessions import DAY_END_MINUTE, DAY_START_MINUTE, NIGHT_END_MINUTE, asi8_ns, ovn_bars  # noqa: E402
 from lib.timeutil import read_taipei  # noqa: E402
-
-FX_SAMPLE_ROWS = 800
-SEED = 20260901
 
 
 def read_bars_raw(path: Path) -> pd.DataFrame:
@@ -53,6 +52,40 @@ def read_bars_raw(path: Path) -> pd.DataFrame:
     frame = pd.read_csv(path)
     frame["timestamp"] = read_taipei(frame["timestamp"])
     return frame
+
+
+def session_labels(stamps: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """The TAIFEX session of each stamp: its date at 0:00 for a day session, at
+    12:00 for a night. Not features/spread.py's way: six hours earlier, both
+    halves of a date lie inside it, the day's before 8:00."""
+    early = stamps.tz_localize(None) - pd.Timedelta(hours=6)
+    return early.normalize() + pd.to_timedelta(np.where(early.hour < 8, 0, 12), unit="h")
+
+
+def sessions_lost(spec: PairSpec, index: pd.DatetimeIndex, ovn: np.ndarray) -> np.ndarray:
+    """What ``sessions_missed`` should read on every row, counted from the bar files."""
+    noon = pd.Timedelta(hours=12)
+    held: set[pd.Timestamp] = set()
+    for path in spec.tw_bars.parent.glob("*_1m.csv"):
+        dates = session_labels(pd.DatetimeIndex(read_bars_raw(path)["timestamp"])).normalize().unique()
+        held |= {*dates, *(dates + noon)}
+    held -= {pd.Timestamp(date) + noon for date in spec.halted_nights}
+    labels = session_labels(index)
+    if spec.session_model == "taifex_grid":
+        whole = set(labels)
+    else:
+        new_york = index.tz_convert(NEW_YORK_TZ).tz_localize(None)
+        labels = pd.DatetimeIndex(np.where(ovn, labels, new_york.normalize() + noon))
+        last = pd.Series(new_york[~ovn]).groupby(new_york[~ovn].normalize()).max()
+        whole = {
+            date + noon for date, end in last.items()
+            if end >= date + pd.Timedelta(minutes=nyse_close_minute(date) - 5)
+        } | set(labels[ovn])
+        open_dates = nyse_sessions(index[0].date(), index[-1].date())
+        held &= {*(open_dates + noon), *(open_dates if ovn.any() else [])}
+    lost = pd.DatetimeIndex(sorted(held - whole))
+    passed = lost.searchsorted(labels)
+    return np.diff(passed, prepend=passed[0])
 
 
 class Checker:
@@ -198,53 +231,51 @@ def validate_spread_against_bars(spec: PairSpec, frame: pd.DataFrame, c: Checker
             | (minute <= NIGHT_END_MINUTE)
         )
         c.ok(bool(in_session.all()), "every row sits inside the TAIFEX session clock")
-    elif overseas is not None:
+        rows = pd.Series(session_labels(index)).value_counts().sort_index().iloc[1:-1]
+        clock = np.where(rows.index.hour == 0, 301, 24 * 60 - spec.night_start_minute + 301)
+        c.ok(bool((rows == clock).all()), "every session but the first and last has all its minutes")
+    else:
+        traded = overseas.index
         c.ok(
-            bool(pd.Index(index[~ovn]).isin(overseas.index).all()),
+            bool(pd.Index(index[~ovn]).isin(traded).all()),
             "every non-overnight row is an actual overseas RTH bar (the binding session)",
         )
+        dates = index[~ovn].tz_convert(NEW_YORK_TZ).normalize().unique()
+        due = traded[traded.tz_convert(NEW_YORK_TZ).normalize().isin(dates) & (traded >= index[0]) & (traded <= index[-1])]
+        c.ok(bool(due.isin(index).all()), "every overseas bar of a session in the file is a row of it")
 
-    # FX: no hindsight. Each row's fx_close must come from a bar that had
-    # already CLOSED by the row's own close time (row timestamp + 1 minute).
-    rng = np.random.default_rng(SEED)
-    sample = np.sort(rng.choice(len(frame), size=min(FX_SAMPLE_ROWS, len(frame)), replace=False))
+    named = tw[tw["contract_month"].notna()].sort_values("timestamp")
+    month = pd.merge_asof(pd.DataFrame({"timestamp": index}), named[["timestamp", "contract_month"]], on="timestamp")
+    c.ok(
+        bool((month["contract_month"].to_numpy() == frame["tw_contract"].to_numpy()).all()),
+        f"tw_contract is the month of the futures bar behind each row ({frame['tw_contract'].nunique()} contracts)",
+    )
+    lost = sessions_lost(spec, index, ovn)
+    c.ok(
+        bool((lost == frame["sessions_missed"].to_numpy()).all()),
+        f"sessions_missed counts the {int(lost.sum())} sessions held and not whole here, each before the row that follows it",
+    )
+
+    # FX: no hindsight. The close is of the last bar to have CLOSED by the
+    # row's own close (row timestamp + 1 minute), the open of the last to have
+    # started by the row's start; of bars that start together the finest counts.
     if spec.fx_mode == "bars":
-        fx = read_bars_raw(spec.fx_bars).set_index("timestamp")
-        fx_close = fx["close"].reindex(index)
-        c.ok(
-            bool(
-                fx_close.notna().all()
-                and np.allclose(frame["fx_close"].to_numpy(), fx_close.to_numpy())
-            ),
-            "fx_close equals the same-minute FX bar close (known at the row's close)",
-        )
+        fx = read_bars_raw(spec.fx_bars).set_index("timestamp").reindex(index)
+        fx_open, fx_close = fx["open"], fx["close"]
     else:
-        pieces = []
-        for minutes, path in paths.FX_IDC_SPLICE:
-            piece = read_bars_raw(path)[["timestamp", "close"]].copy()
-            piece["known_time"] = piece["timestamp"] + pd.Timedelta(minutes=minutes)
-            pieces.append(piece)
-        fx_all = pd.concat(pieces, ignore_index=True)
-        known_ns = asi8_ns(pd.DatetimeIndex(fx_all["known_time"]))
-        closes = fx_all["close"].to_numpy()
-        row_close_ns = asi8_ns(index + pd.Timedelta(minutes=1))
-        fx_values = frame["fx_close"].to_numpy()
-        bad_value = 0
-        lookahead_only = 0
-        for i in sample:
-            already_known = closes[known_ns <= row_close_ns[i]]
-            value = fx_values[i]
-            if not np.isclose(already_known, value).any():
-                bad_value += 1
-                future = closes[known_ns > row_close_ns[i]]
-                if np.isclose(future, value).any():
-                    lookahead_only += 1
-        c.ok(
-            bad_value == 0,
-            f"sampled {len(sample)} rows: every fx_close was already known at the "
-            f"row's close ({bad_value} not found among known closes, "
-            f"{lookahead_only} explainable only by a future bar)",
-        )
+        pieces = [read_bars_raw(path).assign(minutes=minutes) for minutes, path in paths.FX_IDC_SPLICE if path.exists()]
+        fx = pd.concat(pieces).sort_values(["timestamp", "minutes"]).drop_duplicates("timestamp")
+        fx_open = fx.set_index("timestamp")["open"].reindex(index, method="ffill")
+        fx["known"] = fx["timestamp"] + pd.to_timedelta(fx["minutes"], unit="min")
+        known = fx.sort_values("known", kind="stable").drop_duplicates("known", keep="last").set_index("known")["close"]
+        fx_close = known.reindex(index + pd.Timedelta(minutes=1), method="ffill")
+    c.ok(
+        bool(
+            np.allclose(frame["fx_open"].to_numpy(), fx_open.to_numpy())
+            and np.allclose(frame["fx_close"].to_numpy(), fx_close.to_numpy())
+        ),
+        "fx_open and fx_close are the latest FX prices known at each row's start and close",
+    )
 
 
 # --------------------------------------------------------------------------
@@ -335,20 +366,15 @@ def validate_trade_invariants(
             f"{spec.halt_gap_hours:g}h (the hedge-integrity rule)",
         )
 
-    if "tw_contract" in frame:
-        contract = pd.Series(frame["tw_contract"].to_numpy(), index=index)
-        opened, closed = contract.reindex(trades["entry_ts"]), contract.reindex(trades["exit_ts"])
-        c.ok(
-            bool((opened.to_numpy() == closed.to_numpy()).all()),
-            f"every position closes on the contract it opened on ({contract.nunique()} contracts)",
-        )
-        native = ~frame["tw_was_filled"].to_numpy(dtype=bool)
-        rolls = trades[trades["exit_reason"] == "roll"]
-        on_print = all(bool(native[index.get_loc(ts)]) for ts in rolls["exit_ts"])
-        c.ok(
-            on_print,
-            f"all {len(rolls)} roll closes sit on a bar the old contract printed on",
-        )
+    contract = pd.Series(frame["tw_contract"].to_numpy(), index=index)
+    opened, closed = contract.reindex(trades["entry_ts"]), contract.reindex(trades["exit_ts"])
+    c.ok(
+        bool((opened.to_numpy() == closed.to_numpy()).all()),
+        f"every position closes on the contract it opened on ({contract.nunique()} contracts)",
+    )
+    native = pd.Series(~frame["tw_was_filled"].to_numpy(dtype=bool), index=index)
+    rolls = trades.loc[trades["exit_reason"] == "roll", "exit_ts"]
+    c.ok(bool(native.reindex(rolls).all()), f"all {len(rolls)} roll closes sit on a bar the old contract printed on")
 
     net = trades["net_pnl"]
     cost_columns = [

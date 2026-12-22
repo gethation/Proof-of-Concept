@@ -37,6 +37,7 @@ def tape(z, stamps) -> pd.DataFrame:
             "stat_mean": 0.0,
             "stat_std": 1.0,
             "overseas_half_spread": np.where(ovn_bars(stamps), 1e-4, np.nan),
+            "tw_contract": 202601,
         }
     )
 
@@ -183,6 +184,17 @@ def test_rth_only_exits():
     assert result["summary"]["cancelled_exits_window"] == 0
 
 
+def test_roll_closes_where_exits_may():
+    """a roll closes on the old contract's last print a position may close on: the night, under exits 'rth'"""
+    rth, window, later = minutes("2026-01-05 22:30", 10), minutes("2026-01-06 09:00", 10), minutes("2026-01-06 22:30", 10)
+    stamps = rth.append(window).append(later)
+    for exits, close in (("all", window[9]), ("rth", rth[9])):
+        trades, _, _ = run(
+            zs(30, b2=3), stamps, session_model="us_rth_ovn", entry_sessions="rth", exit_sessions=exits, rolls=[20]
+        )
+        assert [(t.exit_reason, t.exit_ts) for t in trades] == [("roll", close)]
+
+
 def test_exit_across_a_data_hole():
     """a window that spans a data hole blocks entries, not the exit of a position already held"""
     stamps = minutes("2026-01-05 08:45", 40).append(minutes("2026-01-12 08:45", 40))
@@ -218,13 +230,13 @@ def test_forced_close_labels():
 
 def test_pending_exit_dies_with_its_position():
     """an exit still pending when a forced close lands does not close the next position"""
-    rth, window, later = minutes("2026-01-05 22:30", 10), minutes("2026-01-06 09:00", 10), minutes("2026-01-06 22:30", 10)
-    # the last RTH bar signals the exit, the window may not fill it, and the roll closes there
+    rth, window, later = minutes("2026-01-08 22:30", 10), minutes("2026-01-09 09:00", 10), minutes("2026-01-13 22:30", 10)
+    # the last RTH bar signals the exit, the window may not fill it, and the halt closes there
     trades, result, _ = run(
         zs(30, b2=3, b9=-1, b22=3), rth.append(window).append(later), session_model="us_rth_ovn",
-        entry_sessions="rth", exit_sessions="rth", rolls=[20], max_entry_delay_minutes=1440.0,
+        entry_sessions="rth", exit_sessions="rth", weekend_force_close=True, max_entry_delay_minutes=1440.0,
     )
-    assert [(t.exit_reason, t.exit_ts) for t in trades] == [("roll", window[9]), ("end_of_data", later[-1])]
+    assert [(t.exit_reason, t.exit_ts) for t in trades] == [("halt", window[9]), ("end_of_data", later[-1])]
     assert result["summary"]["cancelled_exits_window"] == 0
 
 

@@ -193,10 +193,6 @@ def test_roll_break_closes_on_the_last_print():
     plain = run_backtest(frame, spec, params)["trades"]
     assert plain.iloc[0]["exit_ts"] > day[-1], "no roll, no forced close"
     assert not (plain["exit_reason"] == "roll").any()
-    # one contract throughout changes nothing, nor does one the file names late
-    for contract in (contracts(len(stamps)), np.where(np.arange(len(stamps)) < 40, np.nan, 202601)):
-        same = run_backtest(frame.assign(tw_contract=contract), spec, params)["trades"]
-        pd.testing.assert_frame_equal(same, plain)
 
 
 def test_roll_cancels_an_order_from_the_old_contract():
@@ -220,7 +216,7 @@ def test_roll_cancels_an_order_from_the_old_contract():
     plain = run_backtest(frame, synthetic_spec(session_model="taifex_grid"), params)
     assert len(plain["trades"]) == 1 and plain["trades"]["entry_ts"].iloc[0] == stamps[60]
     spec, contract = synthetic_spec(session_model="taifex_grid"), contracts(100, 63)
-    close_bar, block = roll_bars(spec, stamps, ~filled, pd.Series(contract))
+    close_bar, block = roll_bars(~filled, pd.Series(contract))
     assert np.flatnonzero(close_bar).tolist() == [60]
     assert np.flatnonzero(block).tolist() == [60, 61, 62]
     rolled = run_backtest(frame.assign(tw_contract=contract), spec, params)
@@ -1086,13 +1082,12 @@ def test_funding_boundaries():
     # only the one inside the hold does. Entry signals at 30, fills at 31.
     off, on, _, _ = _funding_case({31: 0.001, 35: 0.001, 59: 0.001}, side_up=False)
     trade = on["trades"].iloc[0]
-    exit_i = 37  # signal at 36, fill at 37
+    assert trade["exit_ts"] == on["equity"]["timestamp"].iloc[37], "the 59th bar's is after the exit"
     assert trade["funding_settlements"] == 1, (
         f"only the settlement strictly inside the hold counts, got "
         f"{trade['funding_settlements']}"
     )
     assert on["summary"]["funding_settlements"] == 1
-    assert exit_i < 59
 
 
 def test_funding_booked_at_next_bar():
