@@ -1976,180 +1976,151 @@ def audit_trades(
     book_cost: str = "regime",
 ) -> None:
     """Re-derive each trade's fills, costs and PnL from the input frame at the
-    trade's own fill timestamps -- independently of the fields the run recorded.
+    trade's own fill timestamps -- independently of the fields the run recorded
+    and of the functions the run used.
 
     The previous system's validator re-derived fees from values the engine had
     recorded on the trade, so a run charging the wrong bar's displacement
-    reproduced its own error and passed. This one looks the bars up fresh.
+    reproduced its own error and passed. This one looks the bars up fresh and
+    writes every formula out again, a column at a time where the engine goes a
+    fill at a time: nothing here calls fill_prices, fill_book or leg_costs, so
+    a mistake in one of them cannot be repeated by the check on it. Only the
+    IBKR fee table (lib.ibkr_fees) is read by both.
     """
     if trades.empty:
         return
+
+    def col(name: str) -> np.ndarray:
+        return frame[name].to_numpy(dtype=float)
+
+    def check(name: str, expected: np.ndarray, recorded, tolerance: float) -> None:
+        # written so that a NaN on either side fails
+        bad = np.flatnonzero(~(np.abs(expected - np.asarray(recorded, dtype=float)) <= tolerance))
+        if len(bad):
+            t = bad[0]
+            raise RuntimeError(
+                f"AUDIT: trade {t} {name} mismatch: recomputed {expected[t]}, "
+                f"run recorded {np.asarray(recorded)[t]}"
+            )
+
     index = pd.DatetimeIndex(frame["timestamp"])
+    entry_i = index.get_indexer(pd.DatetimeIndex(trades["entry_ts"]))
+    exit_i = index.get_indexer(pd.DatetimeIndex(trades["exit_ts"]))
+    if (entry_i < 0).any() or (exit_i < 0).any():
+        raise RuntimeError("AUDIT: a trade is stamped at a minute the frame does not have")
+
+    # Fill prices: the bar's open, except that a forced close takes the close
+    # and a futures leg with no print of its own takes the last known close.
+    tw_open, tw_close = col("tw_open"), col("tw_close_filled")
+    at_open = (trades["exit_reason"] == "signal").to_numpy()
+    entry_native = np.isfinite(tw_open[entry_i])
+    exit_native = at_open & np.isfinite(tw_open[exit_i])
+    tw_entry = np.where(entry_native, tw_open[entry_i], tw_close[entry_i])
+    tw_exit = np.where(exit_native, tw_open[exit_i], tw_close[exit_i])
+    os_entry, fx_entry = col("overseas_open")[entry_i], col("fx_open")[entry_i]
+    os_exit = np.where(at_open, col("overseas_open")[exit_i], col("overseas_close")[exit_i])
+    fx_exit = np.where(at_open, col("fx_open")[exit_i], col("fx_close")[exit_i])
+    for name, expected in (
+        ("tw_entry", tw_entry), ("tw_exit", tw_exit), ("os_entry", os_entry),
+        ("os_exit", os_exit), ("fx_entry", fx_entry), ("fx_exit", fx_exit),
+    ):
+        check(name, expected, trades[name], 1e-9)
+    for name, native in (("tw_entry_basis", entry_native), ("tw_exit_basis", exit_native)):
+        if (np.where(native, "open", "close") != trades[name].to_numpy()).any():
+            raise RuntimeError(f"AUDIT: {name} mislabels a fill")
+
+    # Size, from the registry's own terms.
+    if spec.tw_lots is not None:
+        contracts = np.full(len(trades), float(spec.tw_lots))
+    else:
+        contracts = np.round(spec.leg_notional_twd / (spec.multiplier * tw_entry))
+    check("contracts", contracts, trades["contracts"], 0.0)
+    notional = contracts * spec.multiplier * tw_entry
+    qty = notional / (os_entry * fx_entry)
+    check("entry_notional", notional, trades["entry_notional"], 1e-6)
+    check("qty", qty, trades["qty"], 1e-6)
+    os_dir = np.where(trades["side"] == "short", -1, 1)  # short the spread = short overseas
+
+    # The book each fill met: by date the fill bar's; by price the tier that
+    # holds the fill's own price (never the bar's close, which a fill at the
+    # open has not seen); as measured, the bar's width on the side it traded.
     disp_base, disp_ref, tick_size = resolve_displacement(spec, frame)
-    disp_base = disp_base * displacement_scale
-    audit_quote = overnight_quote(spec, frame)
-    frame_book = book_cost == "frame"
-    if frame_book:
-        audit_sell, audit_buy = frame_book_cost(frame, displacement_scale)
+    quote = overnight_quote(spec, frame)
+    if book_cost == "frame":
+        sell, buy = frame_book_cost(frame, displacement_scale)
 
-    def audit_width(i: int, overseas_is_sell: bool) -> float | None:
-        if not frame_book:
-            return None
-        return float(audit_sell[i]) if overseas_is_sell else float(audit_buy[i])
-
-    # Whether funding was charged is read off the run's own settlement counts
-    # rather than passed in, so the audit cannot be pointed at the wrong mode
-    # by a caller. The rates themselves are re-read from the funding file --
-    # deriving them from trade["funding_twd"] would reproduce any error the
-    # run made, which is exactly the trap this function exists to avoid.
-    funding_on = (
-        "funding_settlements" in trades.columns
-        and int(trades["funding_settlements"].fillna(0).sum()) > 0
-    )
-    audit_funding = load_funding(spec, index) if funding_on else None
-    # Account-level FX is likewise read off the run's own columns: those
-    # trades value the USD leg's PnL at exit FX and leave the notional's FX
-    # out, so their net is the notional net minus fx_term_twd.
-    fx_accounts = "fx_term_twd" in trades.columns
-    arrays = {
-        "tw_open": frame["tw_open"].to_numpy(dtype=float),
-        "tw_close_filled": frame["tw_close_filled"].to_numpy(dtype=float),
-        "overseas_open": frame["overseas_open"].to_numpy(dtype=float),
-        "overseas_close": frame["overseas_close"].to_numpy(dtype=float),
-        "fx_open": frame["fx_open"].to_numpy(dtype=float),
-        "fx_close": frame["fx_close"].to_numpy(dtype=float),
-    }
-
-    for t, trade in trades.iterrows():
-        entry_i = index.get_loc(trade["entry_ts"])
-        exit_i = index.get_loc(trade["exit_ts"])
-
-        tw_entry, entry_basis, os_entry, fx_entry = fill_prices(arrays, entry_i)
-        if trade["exit_reason"] == "signal":
-            tw_exit, exit_basis, os_exit, fx_exit = fill_prices(arrays, exit_i)
+    def crossing_and_tick(i: np.ndarray, price: np.ndarray, selling: np.ndarray):
+        if spec.price_tiers:
+            floors = np.array([t.price_floor for t in spec.price_tiers])
+            tier = np.searchsorted(floors, price, side="right") - 1
+            tick = np.array([t.tick_size_twd for t in spec.price_tiers])[tier]
+            percent = (
+                np.array([t.displacement * t.displacement_ref_price for t in spec.price_tiers])[tier]
+                / price
+            )
+            if quote is not None:
+                # an overnight bar: half the fill's own tick plus the bar's quote
+                percent = np.where(np.isfinite(quote[i]), (50.0 * tick + quote[i]) / price, percent)
         else:
-            tw_exit, exit_basis = float(arrays["tw_close_filled"][exit_i]), "close"
-            os_exit = float(arrays["overseas_close"][exit_i])
-            fx_exit = float(arrays["fx_close"][exit_i])
+            tick = tick_size[i]
+            percent = disp_base[i] * disp_ref[i] / price
+        percent = percent * displacement_scale
+        if book_cost == "frame":
+            percent = np.where(selling, sell[i], buy[i])
+        return contracts * spec.multiplier * price * percent / 100, tick
 
-        checks = {
-            "tw_entry": (tw_entry, trade["tw_entry"]),
-            "tw_exit": (tw_exit, trade["tw_exit"]),
-            "os_entry": (os_entry, trade["os_entry"]),
-            "os_exit": (os_exit, trade["os_exit"]),
-            "fx_entry": (fx_entry, trade["fx_entry"]),
-            "fx_exit": (fx_exit, trade["fx_exit"]),
-        }
-        for name, (expected, recorded) in checks.items():
-            if abs(expected - recorded) > 1e-9:
-                raise RuntimeError(
-                    f"AUDIT: trade {t} {name} mismatch: frame says {expected}, "
-                    f"run recorded {recorded}"
-                )
-        if entry_basis != trade["tw_entry_basis"] or exit_basis != trade["tw_exit_basis"]:
-            raise RuntimeError(f"AUDIT: trade {t} fill basis mislabelled")
+    def overseas_fee(price: np.ndarray, fx: np.ndarray, tw_price: np.ndarray, selling: np.ndarray):
+        if spec.overseas_fee_model == "bps":
+            return contracts * spec.multiplier * tw_price * spec.overseas_fee_bps / 10_000
+        usd = [ibkr_adr_fee_usd(q, p, is_sell=bool(s)) for q, p, s in zip(qty, price, selling)]
+        return np.array(usd) * fx
 
-        # sized here from the registry's own terms, not through contracts_at
-        contracts = (
-            int(spec.tw_lots)
-            if spec.tw_lots is not None
-            else int(round(spec.leg_notional_twd / (spec.multiplier * tw_entry)))
-        )
-        if contracts != trade["contracts"]:
-            raise RuntimeError(f"AUDIT: trade {t} contracts mismatch")
-        notional = contracts * spec.multiplier * tw_entry
-        qty = notional / (os_entry * fx_entry)
-        tw_dir, os_dir = (1, -1) if trade["side"] == "short" else (-1, 1)
+    total = np.zeros(len(trades))
+    for leg, i, tw_price, os_price, fx, selling in (
+        ("entry", entry_i, tw_entry, os_entry, fx_entry, os_dir < 0),
+        ("exit", exit_i, tw_exit, os_exit, fx_exit, os_dir > 0),
+    ):
+        crossing, tick = crossing_and_tick(i, tw_price, selling)
+        if leg == "entry":
+            # ticks are reported in the tick in force at the entry FILL
+            tick_value = tick * spec.multiplier
+        for item, expected in (
+            ("crossing", crossing),
+            ("taifex_fee", spec.taifex_fee_twd * contracts),
+            ("taifex_tax", np.round(tw_price * spec.multiplier * spec.taifex_tax_rate) * contracts),
+            ("overseas", overseas_fee(os_price, fx, tw_price, selling)),
+        ):
+            check(f"{leg}_cost_{item}", expected, trades[f"{leg}_cost_{item}"], 1e-6)
+            total += expected
 
-        # The book each fill met, looked up here and not through fill_book:
-        # by date the fill bar's, by price the tier holding the fill's own
-        # price (never the bar's close, which a fill at the open has not seen).
-        def book_at(i: int, tw_price: float) -> tuple[float, float]:
-            if spec.price_tiers:
-                tier = spec.tier_at(tw_price)
-                if audit_quote is not None and np.isfinite(audit_quote[i]):
-                    half_book = 100.0 * tier.tick_size_twd / 2.0 + float(audit_quote[i])
-                    return half_book * displacement_scale, 1.0
-                return tier.displacement * displacement_scale, tier.displacement_ref_price
-            return float(disp_base[i]), float(disp_ref[i])
+    gross = -os_dir * (tw_exit - tw_entry) * spec.multiplier * contracts
+    gross = gross + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
+    if "fx_term_twd" in trades.columns:
+        # Account-level FX, read off the run's own columns: those trades value
+        # the USD leg's PnL at exit FX and leave the notional's FX out.
+        fx_term = os_dir * qty * os_entry * (fx_exit - fx_entry)
+        check("os_pnl_usd", os_dir * qty * (os_exit - os_entry), trades["os_pnl_usd"], 1e-6)
+        check("fx_term_twd", fx_term, trades["fx_term_twd"], 1e-6)
+        gross = gross - fx_term
+    check("gross_pnl", gross, trades["gross_pnl"], 1e-6)
 
-        entry_base, entry_ref = book_at(entry_i, tw_entry)
-        exit_base, exit_ref = book_at(exit_i, tw_exit)
-        entry_costs = leg_costs(
-            spec,
-            tw_price=tw_entry,
-            overseas_price=os_entry,
-            fx=fx_entry,
-            contracts=contracts,
-            qty=qty,
-            disp_base=entry_base,
-            disp_ref=entry_ref,
-            overseas_is_sell=os_dir < 0,
-            displacement=audit_width(entry_i, os_dir < 0),
-        )
-        exit_costs = leg_costs(
-            spec,
-            tw_price=tw_exit,
-            overseas_price=os_exit,
-            fx=fx_exit,
-            contracts=contracts,
-            qty=qty,
-            disp_base=exit_base,
-            disp_ref=exit_ref,
-            overseas_is_sell=os_dir > 0,
-            displacement=audit_width(exit_i, os_dir > 0),
-        )
-        gross = (
-            (tw_exit - tw_entry) * spec.multiplier * contracts * tw_dir
-            + os_dir * qty * (os_exit * fx_exit - os_entry * fx_entry)
-        )
-        if fx_accounts:
-            os_pnl_usd = os_dir * qty * (os_exit - os_entry)
-            fx_term = os_dir * qty * os_entry * (fx_exit - fx_entry)
-            for name, expected in (("os_pnl_usd", os_pnl_usd), ("fx_term_twd", fx_term)):
-                if abs(expected - trade[name]) > 1e-6:
-                    raise RuntimeError(
-                        f"AUDIT: trade {t} {name} mismatch: recomputed {expected:.6f}, "
-                        f"recorded {trade[name]:.6f}"
-                    )
-            gross -= fx_term
-        funding_paid = 0.0
-        if audit_funding is not None:
-            for j in range(entry_i + 1, exit_i + 1):
-                if audit_funding["count"][j]:
-                    funding_paid += (
-                        os_dir
-                        * float(audit_funding["rate"][j])
-                        * qty
-                        * arrays["overseas_close"][j]
-                        * arrays["fx_close"][j]
-                    )
-            if abs(funding_paid - trade["funding_twd"]) > 1e-6:
-                raise RuntimeError(
-                    f"AUDIT: trade {t} funding mismatch: recomputed {funding_paid:.4f}, "
-                    f"recorded {trade['funding_twd']:.4f}"
-                )
-        elif "funding_twd" in trades.columns and abs(trade["funding_twd"]) > 0:
-            raise RuntimeError(
-                f"AUDIT: trade {t} recorded funding {trade['funding_twd']:.4f} but no "
-                "settlements were counted -- the two fields disagree"
-            )
-        net = gross - sum(entry_costs.values()) - sum(exit_costs.values()) - funding_paid
-        if abs(net - trade["net_pnl"]) > 1e-6:
-            raise RuntimeError(
-                f"AUDIT: trade {t} net PnL mismatch: recomputed {net:.4f}, "
-                f"recorded {trade['net_pnl']:.4f}"
-            )
-        # The tick in force at the entry FILL -- by date, or by the tier
-        # holding the fill's own price where the pair has a price schedule.
-        expected_tick_value = spec.tick_size_at(trade["entry_ts"], tw_entry) * spec.multiplier
-        if abs(expected_tick_value - trade["tick_value_twd"]) > 1e-9:
-            raise RuntimeError(
-                f"AUDIT: trade {t} tick value is not the one in force at entry"
-            )
-        expected_ticks = net / contracts / expected_tick_value
-        if abs(expected_ticks - trade["ticks"]) > 1e-9:
-            raise RuntimeError(f"AUDIT: trade {t} ticks mismatch")
+    # Funding. Whether it was charged is read off the run's own settlement
+    # counts rather than passed in, so the audit cannot be pointed at the wrong
+    # mode by a caller; the rates are re-read from the funding file.
+    funding_paid = np.zeros(len(trades))
+    if "funding_twd" in trades.columns:
+        if trades["funding_settlements"].sum() > 0:
+            table = load_funding(spec, index)
+            per_unit = np.cumsum(table["rate"] * col("overseas_close") * col("fx_close"))
+            funding_paid = os_dir * qty * (per_unit[exit_i] - per_unit[entry_i])
+            settled = np.cumsum(table["count"])
+            check("funding_settlements", settled[exit_i] - settled[entry_i], trades["funding_settlements"], 0.0)
+        check("funding_twd", funding_paid, trades["funding_twd"], 1e-6)
+
+    net = gross - total - funding_paid
+    check("net_pnl", net, trades["net_pnl"], 1e-6)
+    check("tick_value_twd", tick_value, trades["tick_value_twd"], 1e-9)
+    check("ticks", net / contracts / tick_value, trades["ticks"], 1e-9)
 
 
 # --------------------------------------------------------------------------
