@@ -32,7 +32,7 @@ REPO = TESTS.parent
 CACHE = TESTS / ".cache"
 
 # The last commit that moved a result, or the last one known to agree with it.
-REF = "87dea7c"
+REF = "60b4c41"
 RANDOM_CASES = 400
 TRACKED = ("ccf_umc_best", "qff_tsm_best", "qff_tsm_recommended")
 
