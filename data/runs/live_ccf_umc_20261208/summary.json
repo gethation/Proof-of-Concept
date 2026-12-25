@@ -1,0 +1,114 @@
+{
+  "pair": "ccf_umc_ovn",
+  "entry_sessions": "rth",
+  "exit_sessions": "rth",
+  "overseas_fee_model": "ibkr_adr",
+  "params": {
+    "window": 1560,
+    "entry_z": 1.25,
+    "exit_z": 0.5,
+    "night_entry_z": null,
+    "night_exit_z": null,
+    "mean_kind": "sma",
+    "sigma_kind": "sma",
+    "sigma_window": 1560,
+    "funding": false,
+    "fx": {
+      "accounting": "accounts",
+      "usd_capital_twd": 85000.0,
+      "sweep": "end",
+      "cost_bps": 0.0
+    },
+    "sigma_ddof": 0,
+    "hole_guard": false
+  },
+  "bars": 128103,
+  "sessions": 375,
+  "period_start": "2026-01-06 22:30:00+08:00",
+  "period_end": "2026-10-29 03:59:00+08:00",
+  "period_days": 295.2284722222222,
+  "n_trades": 110,
+  "cancelled_entries_delay": 123,
+  "cancelled_entries_size": 0,
+  "cancelled_exits_window": 2,
+  "displacement_provenance": "RTH: ccf_umc's book, tier by tier. Overnight: half a CCF tick (the tier of the fill's own price) plus each bar's quoted UMC half-spread on IBKR OVERNIGHT",
+  "max_drawdown_rth": -0.005001557959800342,
+  "tick_schedule": [
+    {
+      "price_floor": 10.0,
+      "tick_size_twd": 0.05,
+      "displacement": 0.1255900000000001,
+      "displacement_ref_price": 45.0
+    },
+    {
+      "price_floor": 50.0,
+      "tick_size_twd": 0.1,
+      "displacement": 0.1358591666666667,
+      "displacement_ref_price": 60.0
+    },
+    {
+      "price_floor": 100.0,
+      "tick_size_twd": 0.5,
+      "displacement": 0.2317,
+      "displacement_ref_price": 121.5
+    },
+    {
+      "price_floor": 500.0,
+      "tick_size_twd": 1.0,
+      "displacement": 0.08858591666666667,
+      "displacement_ref_price": 600.0
+    },
+    {
+      "price_floor": 1000.0,
+      "tick_size_twd": 5.0,
+      "displacement": 0.21095962500000004,
+      "displacement_ref_price": 1200.0
+    }
+  ],
+  "net_pnl_twd": 203512.91995446247,
+  "gross_pnl_twd": 336391.10780386557,
+  "total_costs_twd": 132878.18784940313,
+  "fill_costs_twd": 132878.18784940313,
+  "funding_twd": 0.0,
+  "funding_settlements": 0,
+  "funding_trades": 0,
+  "funding_paid_twd": 0.0,
+  "funding_received_twd": -0.0,
+  "crossing_cost_share": 0.7335050362852901,
+  "period_return": 0.10714525796258449,
+  "win_rate": 0.8545454545454545,
+  "median_ticks": 2.6803889091253534,
+  "mean_ticks": 2.7763589473958414,
+  "pct_trades_under_1_tick": 0.22727272727272727,
+  "sharpe_session": 6.109703407137689,
+  "max_drawdown": -0.017343171609514953,
+  "tw_entry_fill_close_basis": 0.2,
+  "tw_exit_fill_close_basis": 0.16363636363636364,
+  "exit_reasons": {
+    "signal": 109,
+    "end_of_data": 1
+  },
+  "entries_by_session": {
+    "rth": 110
+  },
+  "median_entry_delay_minutes": 1.0,
+  "tw_lots": 1,
+  "fx_accounts": {
+    "usd_capital_twd": 85000.0,
+    "usd_capital_usd": 2701.9294955338696,
+    "fx_start": 31.459,
+    "fx_end": 32.371,
+    "sweep": "end",
+    "cost_bps": 0.0,
+    "conversions": 2,
+    "conversion_cost_twd": 0.0,
+    "trade_net_twd": 203512.91995446247,
+    "fx_revaluation_twd": 10777.595970705268,
+    "fx_revaluation_principal_twd": 2464.159699926896,
+    "fx_revaluation_usd_pnl_twd": 8313.436270778373,
+    "notional_fx_term_twd": -892.3412485916472,
+    "usd_cash_min": 2662.2333375016165,
+    "usd_cash_max": 13116.756404561398
+  },
+  "account_pnl_twd": 214290.515925169
+}

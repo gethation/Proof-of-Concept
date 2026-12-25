@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volatility Minus Cost</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --text: #0b0b0b; --sec: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --base: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --s1: #2a78d6; --s2: #eb6834;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --sec: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --base: #383835; --border: rgba(255,255,255,0.10);
+      --s1: #3987e5; --s2: #d95926;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --text: #f0efec; --sec: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --base: #383835; --border: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926;
+  }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; box-sizing: border-box; }
+  h1 { font-size: 19px; font-weight: 650; margin: 0 0 6px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  .lead { font-size: 13px; color: var(--sec); line-height: 1.6; margin: 0 0 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 18px; }
+  .answer { font-size: 15px; line-height: 1.6; }
+  .answer b { font-weight: 650; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--sec); margin: 0 0 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .chart { position: relative; width: 100%; }
+  svg { display: block; overflow: visible; }
+  .tick { font-size: 10.5px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .axl { font-size: 11.5px; fill: var(--sec); }
+  .flab { font-size: 11.5px; fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: nowrap; display: none;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.14); font-variant-numeric: tabular-nums; line-height: 1.5; }
+  .tip .d { color: var(--sec); }
+  .tw { overflow-x: auto; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  th, td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--sec); font-weight: 500; }
+  td.em { font-weight: 650; }
+  ul { margin: 4px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.7; }
+  .note { font-size: 12px; color: var(--sec); line-height: 1.6; }
+  details { margin-top: 10px; font-size: 12.5px; } summary { cursor: pointer; color: var(--sec); }
+</style>
+</head>
+<body>
+<main>
+  <h1>(波動率 − 交易成本) 和報酬的關係</h1>
+  <p class="lead">每 2 週一個點。橫軸 = 台股期貨每日平均漲跌（日盤收盤對收盤，換月日不算）減掉一次來回的完整交易成本（過價差＋期交所手續費＋交易稅＋海外手續費，CCF 用正確的分價位 tick）；縱軸 = 那 2 週的報酬（占 2,000,000 TWD 資本）。資料到 2026-11-19。</p>
+
+  <section class="card">
+    <p class="answer" id="answer"></p>
+  </section>
+
+  <section class="card">
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="chart"><div class="tip" id="tip"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>相關係數：減掉成本有沒有幫助</h2>
+    <div class="tw" id="corr"></div>
+    <p class="note" style="margin-top:8px">Spearman 看排序（不怕極端值），Pearson 看直線關係。R² = Pearson² 表示 2 週報酬的起伏有多少比例能用這條直線解釋。</p>
+  </section>
+
+  <section class="card">
+    <h2>簡單說</h2>
+    <ul id="explain"></ul>
+    <details><summary>每 2 週的數字</summary><div class="tw" id="blocks"></div></details>
+  </section>
+</main>
+<script>
+const D = {"qff": [{"a": "2026-03-16", "b": "2026-03-29", "vol": 0.8716, "cost": 0.6095, "cross": 0.4101, "dev": 0.8786, "ret": 0.1623, "n": 3, "price": 1852.5, "days": 9}, {"a": "2026-03-30", "b": "2026-04-12", "vol": 2.8569, "cost": 0.6023, "cross": 0.4043, "dev": 0.7921, "ret": 0.9709, "n": 2, "price": 1881.9, "days": 8}, {"a": "2026-04-13", "b": "2026-04-26", "vol": 1.8608, "cost": 0.5538, "cross": 0.3653, "dev": 1.1713, "ret": 1.2399, "n": 6, "price": 2080.8, "days": 9}, {"a": "2026-04-27", "b": "2026-05-10", "vol": 2.4426, "cost": 0.5173, "cross": 0.3354, "dev": 1.0876, "ret": 2.6332, "n": 4, "price": 2265.5, "days": 9}, {"a": "2026-05-11", "b": "2026-05-24", "vol": 0.9122, "cost": 0.5208, "cross": 0.3384, "dev": 0.7299, "ret": 0.9991, "n": 5, "price": 2244.8, "days": 9}, {"a": "2026-05-25", "b": "2026-06-07", "vol": 1.5551, "cost": 0.497, "cross": 0.3189, "dev": 1.0563, "ret": 1.6947, "n": 4, "price": 2382.9, "days": 10}, {"a": "2026-06-08", "b": "2026-06-21", "vol": 1.7743, "cost": 0.5038, "cross": 0.3244, "dev": 0.9241, "ret": 3.7869, "n": 5, "price": 2343.2, "days": 8}, {"a": "2026-06-22", "b": "2026-07-05", "vol": 2.8903, "cost": 0.4867, "cross": 0.3107, "dev": 1.1868, "ret": 0.6764, "n": 3, "price": 2447.2, "days": 7}, {"a": "2026-07-06", "b": "2026-07-19", "vol": 2.0176, "cost": 0.3256, "cross": 0.1488, "dev": 1.0128, "ret": 0.7903, "n": 1, "price": 2425.5, "days": 6}, {"a": "2026-07-20", "b": "2026-08-02", "vol": 2.6109, "cost": 0.3335, "cross": 0.1542, "dev": 0.9627, "ret": 2.8954, "n": 6, "price": 2342.8, "days": 10}, {"a": "2026-08-03", "b": "2026-08-16", "vol": 1.2613, "cost": 0.3288, "cross": 0.151, "dev": 0.5613, "ret": 1.5179, "n": 6, "price": 2390.5, "days": 10}, {"a": "2026-08-17", "b": "2026-08-30", "vol": 0.8079, "cost": 0.3285, "cross": 0.1508, "dev": 0.5371, "ret": -0.15, "n": 4, "price": 2394.1, "days": 9}, {"a": "2026-08-31", "b": "2026-09-13", "vol": 1.0589, "cost": 0.3249, "cross": 0.1484, "dev": 0.752, "ret": -0.9707, "n": 4, "price": 2431.8, "days": 10}, {"a": "2026-09-14", "b": "2026-09-27", "vol": 0.8178, "cost": 0.3229, "cross": 0.1471, "dev": 0.7182, "ret": -0.8549, "n": 3, "price": 2454.2, "days": 8}, {"a": "2026-09-28", "b": "2026-10-11", "vol": 0.9746, "cost": 0.3143, "cross": 0.1414, "dev": 0.6314, "ret": 0.2402, "n": 1, "price": 2552.5, "days": 8}, {"a": "2026-10-12", "b": "2026-10-25", "vol": 0.852, "cost": 0.323, "cross": 0.1472, "dev": 1.1386, "ret": -0.7371, "n": 3, "price": 2453.2, "days": 8}, {"a": "2026-10-26", "b": "2026-11-08", "vol": 1.6294, "cost": 0.3359, "cross": 0.1558, "dev": 0.9009, "ret": 2.7212, "n": 5, "price": 2321.2, "days": 9}, {"a": "2026-11-09", "b": "2026-11-22", "vol": 2.8306, "cost": 0.3408, "cross": 0.1592, "dev": 0.7149, "ret": 3.6233, "n": 6, "price": 2270.5, "days": 8}], "ccf": [{"a": "2026-01-10", "b": "2026-01-23", "vol": 3.5523, "cost": 0.5255, "cross": 0.2681, "dev": 1.7191, "ret": 0.349, "n": 4, "price": 61.6, "days": 9}, {"a": "2026-01-24", "b": "2026-02-06", "vol": 4.2932, "cost": 0.4867, "cross": 0.2491, "dev": 1.2932, "ret": 1.9903, "n": 6, "price": 65.9, "days": 10}, {"a": "2026-02-07", "b": "2026-02-20", "vol": 1.2822, "cost": 0.5068, "cross": 0.2591, "dev": 0.4107, "ret": -0.355, "n": 0, "price": 62.9, "days": 3}, {"a": "2026-02-21", "b": "2026-03-06", "vol": 2.4767, "cost": 0.4997, "cross": 0.2555, "dev": 1.0735, "ret": 0.0, "n": 0, "price": 63.9, "days": 8}, {"a": "2026-03-07", "b": "2026-03-20", "vol": 1.7678, "cost": 0.5316, "cross": 0.2715, "dev": 0.4738, "ret": -0.0823, "n": 5, "price": 60.1, "days": 9}, {"a": "2026-03-21", "b": "2026-04-03", "vol": 2.4761, "cost": 0.5593, "cross": 0.2855, "dev": 0.7129, "ret": 0.4954, "n": 3, "price": 57.1, "days": 9}, {"a": "2026-04-04", "b": "2026-04-17", "vol": 3.9587, "cost": 0.5128, "cross": 0.2613, "dev": 0.814, "ret": -1.1242, "n": 2, "price": 62.6, "days": 8}, {"a": "2026-04-18", "b": "2026-05-01", "vol": 3.4346, "cost": 0.4134, "cross": 0.2102, "dev": 0.9063, "ret": 3.266, "n": 5, "price": 77.7, "days": 9}, {"a": "2026-05-02", "b": "2026-05-15", "vol": 5.6181, "cost": 0.4709, "cross": 0.3064, "dev": 1.2201, "ret": 2.5894, "n": 2, "price": 97.6, "days": 10}, {"a": "2026-05-16", "b": "2026-05-29", "vol": 4.1197, "cost": 0.5856, "cross": 0.4545, "dev": 0.9206, "ret": 1.6173, "n": 2, "price": 125.5, "days": 9}, {"a": "2026-05-30", "b": "2026-06-12", "vol": 5.9167, "cost": 0.5476, "cross": 0.4254, "dev": 1.319, "ret": 2.5383, "n": 5, "price": 132.9, "days": 10}, {"a": "2026-06-13", "b": "2026-06-26", "vol": 5.1847, "cost": 0.4591, "cross": 0.3554, "dev": 1.1133, "ret": 3.5307, "n": 3, "price": 160.1, "days": 8}, {"a": "2026-06-27", "b": "2026-07-10", "vol": 1.7295, "cost": 0.4413, "cross": 0.3412, "dev": 0.6846, "ret": 2.4729, "n": 4, "price": 165.2, "days": 3}, {"a": "2026-07-11", "b": "2026-07-24", "vol": 5.5336, "cost": 0.5068, "cross": 0.3924, "dev": 1.0006, "ret": 1.4758, "n": 2, "price": 144.2, "days": 9}, {"a": "2026-07-25", "b": "2026-08-07", "vol": 4.782, "cost": 0.6031, "cross": 0.4689, "dev": 1.0679, "ret": 5.6702, "n": 7, "price": 120.4, "days": 10}, {"a": "2026-08-08", "b": "2026-08-21", "vol": 1.8075, "cost": 0.6019, "cross": 0.4679, "dev": 0.8401, "ret": 0.2405, "n": 3, "price": 120.5, "days": 9}, {"a": "2026-08-22", "b": "2026-09-04", "vol": 3.7441, "cost": 0.5756, "cross": 0.447, "dev": 0.5892, "ret": 1.6677, "n": 6, "price": 126.1, "days": 10}, {"a": "2026-09-05", "b": "2026-09-18", "vol": 3.7117, "cost": 0.5058, "cross": 0.3922, "dev": 0.513, "ret": 0.5876, "n": 3, "price": 143.8, "days": 9}, {"a": "2026-09-19", "b": "2026-10-02", "vol": 1.5401, "cost": 0.4545, "cross": 0.352, "dev": 0.4663, "ret": 0.2919, "n": 1, "price": 160.0, "days": 8}, {"a": "2026-10-03", "b": "2026-10-16", "vol": 2.7441, "cost": 0.501, "cross": 0.3884, "dev": 0.5556, "ret": -0.0448, "n": 2, "price": 145.5, "days": 9}, {"a": "2026-10-17", "b": "2026-10-30", "vol": 3.8621, "cost": 0.585, "cross": 0.4541, "dev": 0.5377, "ret": 1.041, "n": 4, "price": 124.3, "days": 7}, {"a": "2026-10-31", "b": "2026-11-13", "vol": 4.068, "cost": 0.553, "cross": 0.3926, "dev": 0.6178, "ret": 2.4605, "n": 7, "price": 101.2, "days": 10}, {"a": "2026-11-14", "b": "2026-11-27", "vol": 3.3849, "cost": 0.4214, "cross": 0.2508, "dev": 0.4461, "ret": -0.5485, "n": 2, "price": 94.9, "days": 3}]};
+const EXPLAIN = ["<b>方向是對的：</b>標的波動大時，兩地價格比較容易被拉開，每筆賺得多、交易也多，所以點大致往右上走。", "<b>但只是中度相關：</b>R² 約 30～36%，也就是 2 週報酬的起伏只有大約三分之一能用這條線解釋。例如 CCF 4 月初那段，波動減成本有 3.4%，卻虧了 1.1%；6 月下旬只有 1.3%，反而賺了 2.5%。", "<b>扣不扣成本結果都差不多：</b>用正確的 tick 之後，成本占名目的比例幾乎固定（QFF 0.31～0.61%、CCF 0.41～0.60%），波動卻在 0.8～5.9% 之間跳動，所以排序幾乎全由波動決定。這也表示「停滯」不是成本造成的。", "QFF「只看成本」也是正相關，那只是巧合：7 月降 tick 之前成本較高，而那幾個月剛好波動也大；不代表成本高反而好。", "<b>剩下的差別主要是價差收不收得回來：</b>同樣大的波動，如果 ADR 溢價一路往同一邊走（價差收不回來），報酬就不好；這部分波動率看不出來。", "<b>單位提醒：</b>波動是「每天」的平均漲跌，成本是「一次來回」，兩者相減只是粗略的指標，不是真正的淨利；報酬含未平倉部位按市值計，2 週只有 18／23 個點，請當作描述性結果。"];
+const P = { qff: { name: "QFF / TSM", c: "var(--s1)", shape: "circle" }, ccf: { name: "CCF / UMC", c: "var(--s2)", shape: "square" } };
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; };
+const txt = (p, x, y, s, cls, a = "start") => { const t = el("text", { x, y, class: cls, "text-anchor": a }, p); t.textContent = s; return t; };
+const sgn = (v, d = 2) => (v >= 0 ? "+" : "") + v.toFixed(d);
+for (const k in D) D[k].forEach(b => b.x = b.vol - b.cost);
+
+function rank(a) { const s = a.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]), r = new Array(a.length);
+  for (let i = 0; i < s.length;) { let j = i; while (j + 1 < s.length && s[j + 1][0] === s[i][0]) j++;
+    for (let k = i; k <= j; k++) r[s[k][1]] = (i + j) / 2; i = j + 1; } return r; }
+function pearson(x, y) { const n = x.length, mx = x.reduce((a, b) => a + b) / n, my = y.reduce((a, b) => a + b) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; syy += (y[i] - my) ** 2; }
+  return sxy / Math.sqrt(sxx * syy); }
+const spearman = (x, y) => pearson(rank(x), rank(y));
+function fit(x, y) { const n = x.length, mx = x.reduce((a, b) => a + b) / n, my = y.reduce((a, b) => a + b) / n;
+  let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; }
+  const b = sxy / sxx; return { b, a: my - b * mx }; }
+
+const R = {};
+for (const k in D) { const x = D[k].map(b => b.x), y = D[k].map(b => b.ret);
+  R[k] = { n: x.length, sp: spearman(x, y), pe: pearson(x, y), f: fit(x, y),
+    vol: { sp: spearman(D[k].map(b => b.vol), y), pe: pearson(D[k].map(b => b.vol), y) },
+    cost: { sp: spearman(D[k].map(b => b.cost), y), pe: pearson(D[k].map(b => b.cost), y) },
+    crange: [Math.min(...D[k].map(b => b.cost)), Math.max(...D[k].map(b => b.cost))],
+    vrange: [Math.min(...D[k].map(b => b.vol)), Math.max(...D[k].map(b => b.vol))] }; }
+const all = [...D.qff, ...D.ccf], pooled = { sp: spearman(all.map(b => b.x), all.map(b => b.ret)), pe: pearson(all.map(b => b.x), all.map(b => b.ret)) };
+
+document.getElementById("answer").innerHTML =
+  `<b>是正相關，但只是中度，而且幾乎全部來自「波動率」那一半。</b>QFF 的 Spearman 相關是 <b>${sgn(R.qff.sp)}</b>、CCF 是 <b>${sgn(R.ccf.sp)}</b>；只看波動率不扣成本，分別是 ${sgn(R.qff.vol.sp)} 和 ${sgn(R.ccf.vol.sp)}，幾乎一樣。原因是成本占比變動很小（QFF ${R.qff.crange[0].toFixed(2)}～${R.qff.crange[1].toFixed(2)}%、CCF ${R.ccf.crange[0].toFixed(2)}～${R.ccf.crange[1].toFixed(2)}%），但每日波動在 ${R.qff.vrange[0].toFixed(1)}～${R.ccf.vrange[1].toFixed(1)}% 之間大幅變化，扣掉成本幾乎不改變排序。`;
+
+document.getElementById("legend").innerHTML = ["qff", "ccf"].map(k =>
+  `<span><svg width="12" height="12">${P[k].shape === "circle" ? `<circle cx="6" cy="6" r="5" fill="${P[k].c}"/>` : `<rect x="1" y="1" width="10" height="10" rx="2" fill="${P[k].c}"/>`}</svg>${P[k].name}（${R[k].n} 段，r = ${sgn(R[k].pe)}）</span>`).join("") +
+  `<span><svg width="18" height="4"><line x1="0" y1="2" x2="18" y2="2" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 3"/></svg>各自的趨勢線</span>`;
+
+const row = (lab, k, o) => `<td>${sgn(o.sp)}</td><td>${sgn(o.pe)}</td><td>${(o.pe ** 2 * 100).toFixed(0)}%</td>`;
+let h = `<table><thead><tr><th>橫軸用什麼</th><th>QFF Spearman</th><th>Pearson</th><th>R²</th><th>CCF Spearman</th><th>Pearson</th><th>R²</th></tr></thead><tbody>`;
+h += `<tr><td class="em">波動率 − 成本</td>${row("", "qff", { sp: R.qff.sp, pe: R.qff.pe })}${row("", "ccf", { sp: R.ccf.sp, pe: R.ccf.pe })}</tr>`;
+h += `<tr><td>只看波動率</td>${row("", "qff", R.qff.vol)}${row("", "ccf", R.ccf.vol)}</tr>`;
+h += `<tr><td>只看成本</td>${row("", "qff", R.qff.cost)}${row("", "ccf", R.ccf.cost)}</tr>`;
+h += `</tbody></table><p class="note" style="margin-top:6px">兩組合在一起（${all.length} 段）：Spearman ${sgn(pooled.sp)}、Pearson ${sgn(pooled.pe)}。</p>`;
+document.getElementById("corr").innerHTML = h;
+document.getElementById("explain").innerHTML = EXPLAIN.map(s => `<li>${s}</li>`).join("");
+let bt = `<table><thead><tr><th>期間</th><th>Pair</th><th>每日波動</th><th>來回成本</th><th>波動 − 成本</th><th>2 週報酬</th><th>交易筆數</th></tr></thead><tbody>`;
+["qff", "ccf"].forEach(k => D[k].forEach(b => { bt += `<tr><td>${b.a} → ${b.b.slice(5)}</td><td>${P[k].name}</td><td>${b.vol.toFixed(2)}%</td><td>${b.cost.toFixed(2)}%</td><td>${b.x.toFixed(2)}%</td><td>${sgn(b.ret)}%</td><td>${b.n}</td></tr>`; }));
+document.getElementById("blocks").innerHTML = bt + `</tbody></table>`;
+
+const wrap = document.getElementById("chart"), tip = document.getElementById("tip");
+function draw() {
+  wrap.querySelectorAll("svg").forEach(s => s.remove());
+  const W = Math.max(300, wrap.clientWidth), narrow = W < 600, H = narrow ? 320 : 440;
+  const m = { l: 46, r: 14, t: 12, b: 44 };
+  const svg = el("svg", { width: W, height: H, role: "img", "aria-label": "波動率減交易成本與 2 週報酬的散點圖" }); wrap.insertBefore(svg, tip);
+  const xs = all.map(b => b.x), ys = all.map(b => b.ret);
+  const xlo = Math.min(0, Math.floor(Math.min(...xs))), xhi = Math.ceil(Math.max(...xs));
+  const ylo = Math.floor(Math.min(...ys)), yhi = Math.ceil(Math.max(...ys));
+  const x = v => m.l + (v - xlo) / (xhi - xlo) * (W - m.l - m.r), y = v => m.t + (yhi - v) / (yhi - ylo) * (H - m.t - m.b);
+  for (let q = ylo; q <= yhi; q++) { el("line", { x1: m.l, x2: W - m.r, y1: y(q), y2: y(q), stroke: q === 0 ? "var(--base)" : "var(--grid)", "stroke-width": q === 0 ? 1.4 : 1 }, svg);
+    txt(svg, m.l - 6, y(q) + 3.5, (q > 0 ? "+" : "") + q + "%", "tick", "end"); }
+  for (let q = xlo; q <= xhi; q++) { el("line", { x1: x(q), x2: x(q), y1: m.t, y2: H - m.b, stroke: "var(--grid)" }, svg);
+    txt(svg, x(q), H - m.b + 15, q + "%", "tick", "middle"); }
+  txt(svg, (m.l + W - m.r) / 2, H - 6, "每日平均波動 − 一次來回交易成本（%）", "axl", "middle");
+  const yl = txt(svg, 12, (m.t + H - m.b) / 2, "2 週報酬（%）", "axl", "middle"); yl.setAttribute("transform", `rotate(-90 12 ${(m.t + H - m.b) / 2})`);
+  // fit lines over each pair's own x range; labels drawn after the marks so they sit on top
+  const labels = [];
+  for (const k of ["qff", "ccf"]) { const f = R[k].f, xx = D[k].map(b => b.x), a = Math.min(...xx), b = Math.max(...xx);
+    el("line", { x1: x(a), y1: y(f.a + f.b * a), x2: x(b), y2: y(f.a + f.b * b), stroke: P[k].c, "stroke-width": 2, "stroke-dasharray": "6 4", opacity: 0.9 }, svg);
+    const lx = x(b), ly = y(f.a + f.b * b), lab = `${P[k].name.split(" ")[0]} r=${R[k].pe.toFixed(2)}`;
+    labels.push(lx + 90 < W - m.r ? [lx + 6, ly + 4, lab, "start"] : [lx - 4, ly + 18, lab, "end"]); }
+  const marks = [];
+  for (const k of ["qff", "ccf"]) D[k].forEach(b => {
+    const cx = x(b.x), cy = y(b.ret);
+    const mk = P[k].shape === "circle" ? el("circle", { cx, cy, r: 5.5, fill: P[k].c, stroke: "var(--surface)", "stroke-width": 2 }, svg)
+      : el("rect", { x: cx - 5, y: cy - 5, width: 10, height: 10, rx: 2, fill: P[k].c, stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    marks.push({ k, b, cx, cy, mk });
+  });
+  if (!narrow) labels.forEach(([lx, ly, s, a]) => txt(svg, lx, ly, s, "flab", a));
+  marks.forEach(({ k, b, cx, cy, mk }) => {
+    const hit = el("circle", { cx, cy, r: 11, fill: "transparent" }, svg);
+    hit.addEventListener("pointerenter", () => {
+      mk.setAttribute("stroke", "var(--text)");
+      tip.innerHTML = `<div class="d">${P[k].name}　${b.a} → ${b.b}</div>
+        <div>2 週報酬 <b>${sgn(b.ret)}%</b>　交易 <b>${b.n}</b> 筆</div>
+        <div>每日波動 <b>${b.vol.toFixed(2)}%</b> − 成本 <b>${b.cost.toFixed(2)}%</b> = <b>${b.x.toFixed(2)}%</b></div>
+        <div class="d">${k === "ccf" ? "CCF" : "QFF"} 均價 ${b.price}</div>`;
+      tip.style.display = "block"; const tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(W - tw, cx - tw / 2)) + "px"; tip.style.top = Math.max(0, cy - tip.offsetHeight - 14) + "px";
+    });
+    hit.addEventListener("pointerleave", () => { mk.setAttribute("stroke", "var(--surface)"); tip.style.display = "none"; });
+  });
+}
+draw();
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 120); });
+</script>
+</body>
+</html>
