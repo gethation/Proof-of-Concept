@@ -17,15 +17,15 @@ believe any edge smaller than the cost of crossing two order books.
 
 ## Branches and tags
 
-`main` carries the core and nothing beyond it: the pair registry, the ingest
-and feature pipeline, the engine, the reports,
+The code on `main` is the core and nothing beyond it: the pair registry, the
+ingest and feature pipeline, the engine, the reports,
 and `walk_forward.py` -- no strategy claim in this repo should be made
 without it. Every knob here defaults to the behaviour without it and is
 pinned by a self-test that proves the default path is bit-identical. A knob
 whose study says no leaves `main` when the study's tag is cut: the tag keeps
 it working, and `main` keeps only what something runs on.
 
-The only runs tracked here are the three that are configuration:
+Three of the runs tracked here are configuration:
 
 | run | pair | what it is |
 |---|---|---|
@@ -33,12 +33,28 @@ The only runs tracked here are the three that are configuration:
 | `qff_tsm_best` | qff_tsm | the baseline -- the same shape as ccf_umc's (one threshold pair, level sigma, no night rule) at qff's own parameters |
 | `ccf_umc_best` | ccf_umc | ccf_umc's configuration (w1560, 1.5 / 0.5), unchanged since it was first found: the highest net on its grid, but not the highest Sharpe (w3900, 2.0 / 0) and too many trades under one tick for the screen; costed on TAIFEX's price-tiered tick since 2026-11-21 |
 
-`docs/strategy_report.html` draws all three and puts their numbers in one
+`docs/strategy_report.html` draws these three and puts their numbers in one
 table — trades, net, return, drawdown, Sharpe, win rate, median ticks, the
 share under one tick, and the share of cost that is crossing. It is tracked,
 and `scripts/report/chart.py --report` rebuilds it from the runs after any
 change that moves them. The pairs get separate panels because their trading
 clocks are different and a shared x-axis would be a lie.
+
+Beside them `data/runs` holds a record that is not configuration. A number in
+it belongs to the bars and the engine it ran on:
+
+| in `data/runs` | what it is |
+|---|---|
+| `ccf_umc_best_20261208`, `_20261219`, `_20261223` | the `ccf_umc_best` cell as it came out on those dates |
+| `qff_tsm_best_20261219`, `qff_tsm_recommended_20261219`, `_20261223` | the same for the two qff_tsm cells |
+| `live_ccf_umc_20261208` | a backtest, not the live record: `ccf_umc_ovn` at w1560, 1.25 / 0.5, trading NYSE hours only, one lot, the account FX book, `--sigma-ddof 0 --no-hole-guard`; bars to 2026-10-29 |
+| `live_params` | a backtest as well: `ccf_umc` at w2500, 1.0 / 0.25; bars to 2026-09-19 |
+| `grid_qff_tsm_weekend_on_off` | qff_tsm with the halt/weekend rule on and off, and the script that ran it |
+| twelve `*.html` pages | analyses, dated 2026-11-19 to 2026-12-23 but for one, most of them in Chinese; three cover TMF against the EWT perpetual, a pair that lives on the branch `tx-ewt` and is not in this registry |
+
+The two `_20261223` runs are today's engine's. The other dated runs and the two
+`live_*` ones predate its rules of 2026-12-22 and carry the older
+`sharpe_session`, so they do not compare with the three above.
 
 A strategy variant gets its own branch off `main`. What makes it an
 experiment is the parameters it runs and the conclusion it reaches, not new
@@ -65,8 +81,8 @@ its original path.
 Everything runs in the `ConceptProof` conda env (see `requirements.txt`). A
 clone is complete and needs no extra tooling.
 
-Two directories are deliberately absent from a clone and are rebuilt, not
-recovered — see the comments in `.gitignore`:
+`data/features` is deliberately absent from a clone and is rebuilt, not
+recovered:
 
 ```
 conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm   # data/features
@@ -75,15 +91,15 @@ conda run -n ConceptProof python scripts/features/spread.py --pair qff_tsm_binan
 conda run -n ConceptProof python scripts/features/spread.py --pair ccf_umc_ovn       # and tests/run.py --full
 ```
 
-Per-run `equity.csv` comes back with `reproduce.py --write`; every
-`summary.json` beside it is tracked, so the numbers are checkable without
-rebuilding anything.
+Every run's `summary.json` is tracked, so the numbers are checkable without
+rebuilding anything, and so is the `equity.csv` of the eleven single runs. Those
+were added past the rule in `.gitignore`, which still leaves out a new run's.
 
 ```
 conda run -n ConceptProof python tests/run.py                      # after every edit: ~3 s, needs no data
 conda run -n ConceptProof python tests/run.py --full               # before a commit: ~8 s, everything below included
 conda run -n ConceptProof python scripts/report/validate.py --pair qff_tsm
-conda run -n ConceptProof python scripts/report/reproduce.py       # do the three tracked runs still reproduce?
+conda run -n ConceptProof python scripts/report/reproduce.py       # does every tracked run still reproduce? (not today: see below)
 conda run -n ConceptProof python scripts/report/grid.py --pair qff_tsm
 conda run -n ConceptProof python scripts/research/walk_forward.py --pair ccf_umc   # does picking on the past pay on the month after?
 conda run -n ConceptProof python scripts/backtest/engine.py --profile live --pair ccf_umc   # what the live system trades
@@ -111,6 +127,16 @@ settings to share a default directory.
 four pairs' spread files: `tests/parity.py`, which holds this tree to a pinned
 commit's engine bit for bit; the tracked runs, compared in memory; and
 `validate.py`.
+
+**`--full` does not pass as `main` stands, on `reproduce.py` alone.** That script
+takes every tracked name under `data/runs` for a run, and 2 of 24 come back
+byte for byte, the two `_20261223` ones. The three configuration runs were
+written on bars to 2026-12-19 and the bars now reach 2026-12-23; the older
+dated and `live_*` runs came from an older engine; the pages and the grid are
+not runs. The self-tests, parity and `validate.py` all pass, so read a change
+off those. Do not run `reproduce.py --write` meanwhile: it would overwrite the
+dated runs with today's results, and `--only` matches by substring, so
+`ccf_umc_best` cannot be picked without its dated copies.
 
 - **A change that must not move a number** is done when `--full` passes.
   `parity.py --show <case>` prints the first difference of a case that fails.
@@ -164,7 +190,7 @@ scripts/
               exit_sessions pick whether the window may trade)
   report/     grid.py (parameter sweep + tick-based screen)
               chart.py (one run, several overlaid on one interactive chart,
-              or the page over the three tracked runs)
+              or the page over the three configuration runs)
               validate.py, reproduce.py (first principles; do the tracked
               runs come back byte for byte?)
               live_parity.py (this engine against Project Lux's live record,
@@ -186,17 +212,20 @@ data/
   raw/        TAIFEX daily time-&-sales zips, byte-for-byte      tracked
   bars/       canonical 1m series per venue, append-merged        tracked
   features/   spread files (pure function of bars)                rebuilt
-  runs/       the three configuration runs above                 tracked
-              their equity.csv                                    rebuilt
+  runs/       the three configuration runs, and the dated runs,
+              grid and pages listed above                         tracked
+              a new run's equity.csv                              ignored
 ```
 
 Tracked or not follows one question: can this be got back? `data/raw` and
 `data/bars` cannot — TAIFEX publishes 30 trading days, tvdatafeed's
 anonymous endpoint about 19, OKX not much more — so they are source, and
 history exists only because the updaters run on a schedule and append-merge.
-Everything under `data/features`, plus each run's `equity.csv`, is a pure
-function of the above and of parameters that are themselves recorded, so it
-is rebuilt on demand.
+Everything under `data/features` is a pure function of the above and is rebuilt
+on demand. A run's `equity.csv` is one too, of the bars, the engine and the
+parameters it records, which is why new ones stay ignored. The eleven tracked
+ones are the exception, and 62 of the 66 MB under `data/runs`; today's engine
+does not give back those of the older dated runs.
 
 Ordinary Git holds all of it; Git LFS was tried and reverted. The bar series
 are the case LFS is worst at: an append-merge rewrites the whole file, but
@@ -302,7 +331,7 @@ series is neither.
   reproduces on history (the T-5 contract switch with re-seeded statistics,
   decisions on live quotes, same-minute fills, uptime); those gaps are
   measured, not assumed, by `scripts/report/live_parity.py`. The registry,
-  the defaults and the three tracked runs do not move.
+  the defaults and the three configuration runs do not move.
 - **Parity with live is measured in layers, never as one total.**
   `scripts/report/live_parity.py` opens Project Lux's store read-only and
   reports four things apart: (A) live's sigma recomputed from its own bars,
