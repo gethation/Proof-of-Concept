@@ -80,6 +80,78 @@ Cell w2000 e2.0 x0.5, funding charged, 179 days, capital 900k, not annualised; S
 - Across the 18 cells the ranking holds: the w2000 cells stay best (w2000 e1.5 x0.5 112.8k at +5m,
   e2.0 x0.5 95.7k, e2.5 x0.5 99.9k); window 300 is negative in 5 of its 6 cells, as registered.
 
+## 2026-12-27: the whole dry-run, in TWD
+
+`scripts/research/tmf_ewtperp_dryrun_fit.py --store <Lux dry-run store>` puts the backtest beside
+all 17,928 bars and 10 trades of 2026-11-30 .. 12-24. Output: `data/runs/study_tmf_ewtperp_dryrun_fit/`.
+
+**What Lux made.** At mid, the dry-run's own `net_pnl_twd`, +15,787 TWD. At the prices its simulated
+orders filled at, **+4,398**: crossing the book cost about 1,100 a trade. The store's
+`executed_net_pnl_twd` adds up to +454,659 and is not usable: it multiplied an EWT price already in
+TWD by the FX rate again. Lux fixed that on 2026-12-24 (`46485ba`); the rows were written before.
+
+**Fed the record, the engine is the dry-run.** Lux's statistics, each bar's own book, one lot, 4 bps,
+filled at the signal (`Params.fill_at="signal"`, new, off by default): the same 10 trades, entry and
+exit on the same minutes, the worst one 12 TWD off, 26 in all. With the engine's own window in place
+of Lux's statistics nothing changes.
+
+**What a backtest without the record misses**, giving up one thing at a time (net at the fills,
+before funding; Lux +4,398):
+
+| | trades | same entry and exit | net TWD | worst trade in common |
+|---|---|---|---|---|
+| the record; or the engine's own window | 10 | 10 | 4,372 | 12 |
+| filled at the next open (first quote, about 1 s on) | 10 | 10 | 5,800 | 1,612 |
+| filled one minute later | 10 | 10 | -5,849 | 3,926 |
+| filled five minutes later | 10 | 10 | -11,880 | 5,606 |
+| the book from a clock table of the dry-run itself (in-sample) | 9 | 6 | 1,573 | 522 |
+| the book from the three sessions above | 10 | 7 | 5,139 | 540 |
+| the registered 12 bps and 5 bps fee | 10 | 6 | 6,334 | 546 |
+
+- The moment of the fill matters most. A minute costs about 10,200 TWD over ten trades, spread over
+  most of them; without the false trade of 12-15 (below) the other nine go from about 16,100 to 9,800.
+- A table of widths gets the total about right and the trades wrong: 2 of Lux's 10 entries are
+  missed and others appear, because the width decides which minute crosses the threshold.
+
+**The history with the book the dry-run met** (18 weekday sessions in place of 3, TMF's own bid and
+ask in it; the 16:00-17:00 New York hour still has no measurement):
+
+| w2000 e2.0 x0.5, funding, 179 days | trades | next open | +1m | +5m |
+|---|---|---|---|---|
+| registered | 108 | 27.4% | 22.2% | 13.5% |
+| three sessions' book, fee 4 (the study above) | 95 | 23.8% | 17.7% | 10.6% |
+| the dry-run's book, fee 4 | 97 | 24.7% | 19.3% | 10.9% |
+
+**What cannot be matched.** The fills are simulated on both sides: no real order has been sent, so
+its delay and its slippage are not in here. The first 2,000 bars of the first contract have no seed
+in the store (it keeps the last start's only), so the engine's own window is compared from bar 2,000
+on; Lux took no trade before that. Lux books no funding in a dry-run, and the backtest would add
++3,129 TWD over these trades. Ten trades are too few to say what the strategy earns.
+
+## The ex-dividend
+
+EWT's perpetual went ex-dividend on 2026-12-15 at 09:00:01: the price lost 9.16%, settled to longs as
+a special funding, and TMF did not move. The spread fell about 9.6 at once and the 2,000-bar mean took
+until its window had turned over to follow. The dry-run bought the drop at 09:00 (trade 9, -11,735)
+and entered nothing else until 12-22.
+
+- `PairSpec.ex_events` lists the dates (the live system's list); `ordinary_funding_cap` (2%) is what
+  tells a dividend from an ordinary funding. The rate is read from the funding file. The 12-30 dates
+  are only reserved by the issuer and may pay nothing.
+- The dividend is charged on the last close before the event. The engine had used the bar that books
+  it, whose price is already 9% lower. No earlier result holds an ex-dividend, so none changes.
+- `Params.ex_settle_minutes` (`--ex-settle-minutes 60`, Lux's setting; off by default): the event's
+  own bar is judged on the old base; after it the window's earlier bars have their fair times
+  `1 + rate`. No entry from that day's 08:45 until 60 minutes after the event, or, when no dividend
+  was settled, until the window has turned over. Exits are never held back.
+- `scripts/ingest/funding.py` refused any rate past 5% and could not have fetched this one; a feed
+  marked `pays_dividends` takes down to -50%.
+
+Against Lux's own version, replayed on the same quotes: 7,631 bars from 12-15 08:54, the mean within
+4e-14 and z within 2e-11, the same three trades on the same minutes. On the record, with the rule, trade 9 goes and two
+appear (12-15 11:01, +5,018; 12-16 09:54, +6,131): +27,262 in place of +4,372. **That is one
+ex-dividend**, and the rule was written after seeing it.
+
 ## Not modelled
 
 The fill itself: the walked price at the decision is charged, but a live market order lands seconds
@@ -92,6 +164,7 @@ as before.
     python scripts/backtest/engine.py --self-test
     python scripts/research/tmf_ewtperp_realistic.py --until "2026-12-02 12:30"
     python scripts/research/tmf_ewtperp_dryrun_check.py --store <...>/live_tmf_ewtperp_dryrun.sqlite3
+    python scripts/research/tmf_ewtperp_dryrun_fit.py --store <...>/live_tmf_ewtperp_dryrun.sqlite3
 
 The S0 CSVs under `data/raw/ewtperp_books/` from 2026-11-29 on are not committed yet (the sampler
 still writes the current day); the table needs them. Rebuild the table as S0 grows -- ten weekday

@@ -138,6 +138,16 @@ class PairSpec:
     # is ever booked as PnL. Empty = no rolls marked: every pair whose series
     # switches contract at expiry, where the two prices have converged.
     roll_breaks: tuple[str, ...] = ()
+    # Taipei timestamps at which the overseas leg goes ex-dividend, or may: a
+    # date the issuer only reserves is listed too. The venue takes the dividend
+    # off the perp's price there and settles it as a special funding; the TW leg
+    # does not move, so the spread changes base. How much is not written here:
+    # the engine reads it from ``funding_bars`` (engine.ex_dividends). Empty =
+    # none known, and a funding past ``ordinary_funding_cap`` is then refused.
+    ex_events: tuple[str, ...] = ()
+    # The venue's cap on an ordinary funding, as a fraction. None = not looked
+    # up, and nothing is checked against it.
+    ordinary_funding_cap: float | None = None
 
     # The overnight window (us_rth_ovn only). UMC's overnight session -- IBKR
     # exchange OVERNIGHT, 20:00-03:50 New York -- is the only ADR price while
@@ -390,6 +400,16 @@ PAIRS: dict[str, PairSpec] = {
         fx_mode="bars",
         fx_bars=paths.USDTTWD_1M,
         funding_bars=paths.FUNDING / "binance_ewtusdtp.csv",
+        # The live system's list (Project Lux, trading_calendar.us_leg_ex_dates),
+        # from the issuer's distribution schedule. The mid-December dates are the
+        # yearly distribution; the 12-30s are only reserved for an extra one.
+        ex_events=(
+            "2026-12-15 09:00",
+            "2026-12-30 09:00",
+            "2027-12-14 09:00",
+            "2027-12-30 09:00",
+        ),
+        ordinary_funding_cap=0.02,
         overseas_fee_model="bps",
         overseas_fee_bps=5.0,
         taifex_fee_twd=20.0,

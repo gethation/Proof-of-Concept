@@ -133,7 +133,11 @@ scripts/
               session_flat closes whatever is open at the end of every
               session, and book_cost="frame" reads the book width from the
               spread file, bar by bar and side by side (disp_sell /
-              disp_buy), instead of from the registry; every default is the
+              disp_buy), instead of from the registry, and
+              ex_settle_minutes puts the statistics on the new base when the
+              overseas perpetual goes ex-dividend, and fill_at="signal"
+              fills at the signal bar's own close, as the live system's
+              dry-run does, instead of the next open; every default is the
               original engine bit for bit)
               scaled.py (1-3 tranches on the frozen entry frame; day/night
               rung lists; split vs add-on sizing; a close rung that adds the
@@ -214,6 +218,14 @@ series is neither.
   registry line it did not read, and the fingerprint is in its default tag,
   so two measurements of one pair cannot land in one directory. No pair's
   default frame carries the columns; a study builds its own.
+- **An ex-dividend is listed before it is charged.** A perpetual's venue takes
+  the dividend off the price and settles it as a funding past its own cap. The
+  dates are `PairSpec.ex_events`; the rate is read from the funding file. A rate
+  past `ordinary_funding_cap` at a time not listed, or a funding file that ends
+  before a listed date inside the bars, stops the run. It is charged on the last
+  close before the event, the price it came off. `--ex-settle-minutes 60` also
+  puts the window on the new base and holds entries back
+  (`docs/tmf_ewtperp_realism.md`).
 - **A roll is closed on a print.** A pair that marks its contract rolls
   (`PairSpec.roll_breaks`, the first bar on each new front contract) is flat
   before every one: the engine closes at the last bar on which the old

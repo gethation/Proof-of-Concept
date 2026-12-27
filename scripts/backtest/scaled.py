@@ -190,6 +190,10 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
         raise ValueError("scaled.py has no session_flat; it lives in engine.py")
     if spec.roll_breaks:
         raise ValueError("scaled.py does not implement roll_breaks; engine.py does")
+    if params.ex_settle_minutes is not None:
+        raise ValueError("scaled.py has no ex_settle_minutes; it lives in engine.py")
+    if params.fill_at != "next_open":
+        raise ValueError("scaled.py fills at the next open; fill_at='signal' lives in engine.py")
     if spec.tw_lots is not None:
         raise ValueError("scaled.py sizes tranches by notional weight; tw_lots lives in engine.py")
     if params.book_cost != "regime":
@@ -238,6 +242,8 @@ def run_scaled(frame: pd.DataFrame, spec: PairSpec, params: Params, ladder: Ladd
             f"--funding was asked for but {spec.name} declares no funding series."
         )
     funding = load_funding(spec, index) if params.funding else None
+    if funding is not None and funding["dividend"].any():
+        raise ValueError("scaled.py does not book a dividend settled as funding; engine.py does")
 
     positions: list[dict] = []
     fills: list[dict] = []

@@ -1,6 +1,7 @@
 """Does the engine decide what the Lux dry-run decided, on the dry-run's own minutes?
 
     python scripts/research/tmf_ewtperp_dryrun_check.py --store <live_tmf_ewtperp_dryrun.sqlite3> [--until ...]
+        [--ex-settle-minutes 60]
 
 docs/tmf_ewtperp_realism.md. Read-only on the Lux store (sqlite mode=ro). Two
 checks on the bars since the dry-run's last start:
@@ -16,6 +17,11 @@ checks on the bars since the dry-run's last start:
 2. The cost table. The same minutes with the width taken from S0's table
    (tmf_ewtperp_realistic.py) instead of the bar's own book: how far the table
    is from the book it stands for, and whether the decisions change.
+
+A store whose bars cross an ex-dividend needs the rule that Lux ran with:
+--ex-settle-minutes is its trading_calendar.us_leg_ex_settle_minutes, and left
+out means a Lux whose window averaged across the drop, as the dry-run's did on
+2026-12-15. The store keeps every bar as it was quoted either way.
 
 The fills here are not priced (the frame carries fair, not the perp and FX
 separately, so FX is 1 and the perp leg is fair x 0.074); only decisions and z
@@ -83,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--store", type=Path, required=True)
     parser.add_argument("--until", default=None, help="S0 cut for the cost table (Taipei time)")
+    parser.add_argument("--ex-settle-minutes", type=float, default=None,
+                        help="Lux's us_leg_ex_settle_minutes, if it was set (default: not)")
     args = parser.parse_args(argv)
     realistic.UNTIL = pd.Timestamp(args.until, tz=TAIPEI_TZ) if args.until else None
 
@@ -95,7 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     f = frame_of(seed, live, spec.share_ratio)
     if (f.loc[f["live"], ["disp_sell", "disp_buy"]] <= 0).any().any():
         raise SystemExit("a live bar whose book is inside its own mid: refusing")
-    params = Params(window, entry_z, exit_z, book_cost="frame")
+    params = Params(window, entry_z, exit_z, book_cost="frame", ex_settle_minutes=args.ex_settle_minutes,
+                    funding=args.ex_settle_minutes is not None)  # the rule needs it; nothing here is priced
     sig = compute_signals(f.drop(columns="live"), spec, params)
     is_live = f["live"].to_numpy()
     n = window

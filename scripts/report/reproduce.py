@@ -146,6 +146,12 @@ def threshold_args(params: dict) -> list[str]:
     stats_source = left.pop("stats_source", "rolling")
     if stats_source != "rolling":
         out += ["--stats-source", stats_source]
+    ex_settle_minutes = left.pop("ex_settle_minutes", None)
+    if ex_settle_minutes is not None:
+        out += ["--ex-settle-minutes", fmt(ex_settle_minutes)]
+    fill_at = left.pop("fill_at", "next_open")
+    if fill_at != "next_open":
+        out += ["--fill-at", fill_at]
     # Account-level FX is recorded only when in use (engine.recorded_extras).
     fx = left.pop("fx", None)
     if fx:
@@ -253,6 +259,7 @@ def self_test() -> None:
         "fx_accounting": "accounts", "usd_capital_twd": 764000.0, "fx_sweep": "monthly",
         "fx_cost_bps": 1.5, "ovn_exit_z": -1.0, "session_flat": True, "book_cost": "frame",
         "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame",
+        "ex_settle_minutes": 60.0, "fill_at": "signal",
     }
     base = Params(window=1560, entry_z=1.5, exit_z=0.5)
     required = {"window", "entry_z", "exit_z"}
