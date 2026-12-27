@@ -1,0 +1,26 @@
+three rules undone: 54 runs of the old grid, the worst 0 TWD off
+
+w2000 e2 x0.5, funding charged
+         rules      fill  trades    net_twd  return_pct  max_dd_pct  sharpe_daily  rolls
+the old engine next open     108 247,000.99       27.44       -1.21          9.57      0
+the old engine       +1m     108 199,879.99       22.21       -1.29          9.36      0
+the old engine       +5m     108 121,591.72       13.51       -1.79          6.34      0
+        + roll next open     107 238,506.66       26.50       -1.22          9.31      2
+        + roll       +1m     107 192,111.56       21.35       -1.30          9.08      2
+        + roll       +5m     107 117,985.22       13.11       -1.79          6.11      2
+ + after close next open     107 246,346.37       27.37       -1.21          9.55      0
+ + after close       +1m     107 198,353.27       22.04       -1.29          9.32      0
+ + after close       +5m     107 122,134.10       13.57       -1.79          6.31      0
+       + holes next open     111 250,450.21       27.83       -1.21          9.70      0
+       + holes       +1m     111 204,329.65       22.70       -1.28          9.56      0
+       + holes       +5m     111 124,886.62       13.88       -1.79          6.43      0
+ main's engine next open     110 243,341.83       27.04       -1.25          9.47      2
+ main's engine       +1m     110 197,219.42       21.91       -1.30          9.25      2
+ main's engine       +5m     110 120,838.03       13.43       -1.82          6.13      2
+
+the spread's jump at each roll, 30-bar medians: 06-17 -0.07, 07-15 -0.75, 08-19 +0.32, 09-16 -0.17, 10-21 +0.00, 11-18 -0.57
+the same break on other days: 0.28 at the median, 0.63 at the 90th percentile, either way
+trades entered within 2000 bars after a roll (10.3% of the bars):
+  next open: 17 of 110, 27,566 of 243,342 TWD
+        +1m: 17 of 110, 21,517 of 197,219 TWD
+        +5m: 17 of 110, 10,531 of 120,838 TWD

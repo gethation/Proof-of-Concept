@@ -50,7 +50,8 @@ it belongs to the bars and the engine it ran on:
 | `live_ccf_umc_20261208` | a backtest, not the live record: `ccf_umc_ovn` at w1560, 1.25 / 0.5, trading NYSE hours only, one lot, the account FX book, `--sigma-ddof 0 --no-hole-guard`; bars to 2026-10-29 |
 | `live_params` | a backtest as well: `ccf_umc` at w2500, 1.0 / 0.25; bars to 2026-09-19 |
 | `grid_qff_tsm_weekend_on_off` | qff_tsm with the halt/weekend rule on and off, and the script that ran it |
-| twelve `*.html` pages | analyses, dated 2026-11-19 to 2026-12-23 but for one, most of them in Chinese; three cover TMF against the EWT perpetual, a pair that lives on the branch `tx-ewt` and is not in this registry |
+| twelve `*.html` pages | analyses, dated 2026-11-19 to 2026-12-23 but for one, most of them in Chinese; three cover TMF against the EWT perpetual and are of the branch `tx-ewt`; the pair as this engine runs it is `tmf_ewtperp`, below |
+| `study_tmf_ewtperp`, `study_tmf_ewtperp_dryrun_fit` | `tmf_ewtperp` on this engine: the grid and its checks, and the backtest beside the live system's dry-run; bars to 2026-11-27. [docs/tmf_ewtperp_main_engine.md](docs/tmf_ewtperp_main_engine.md) |
 
 The two `_20261223` runs are today's engine's. The other dated runs and the two
 `live_*` ones predate its rules of 2026-12-22 and carry the older
@@ -182,8 +183,10 @@ scripts/
               sigma estimator (sigma_kind, sigma_window), night thresholds,
               FX per cash account (fx_accounting, usd_capital_twd), a book
               width or statistics read from the spread file (book_cost,
-              stats_source), and what the live system does differently
-              (sigma_ddof, hole_guard). A pair may follow a price-tier tick
+              stats_source), what the live system does differently
+              (sigma_ddof, hole_guard, fill_at), and the statistics on the
+              new base after the overseas leg's ex-dividend
+              (ex_settle_minutes, PairSpec.ex_events). A pair may follow a price-tier tick
               schedule (PairSpec.price_tiers) or be declared on us_rth_ovn,
               which adds the overseas leg's overnight window, 08:45-13:45
               Taipei, to its NYSE hours (ccf_umc_ovn; entry_sessions /
@@ -203,7 +206,7 @@ scripts/
               docs/index.md)
   update_data.py  runs the updaters in dependency order, then the spreads
 tests/        run.py (all of them; --full adds the real data)
-              test_engine / test_loop / test_events / test_cli /
+              test_engine / test_loop / test_events / test_dividend / test_cli /
               test_features / test_walk_forward / test_chart / test_ingest /
               test_timeutil
               parity.py (this engine against a pinned commit's, bit for bit)

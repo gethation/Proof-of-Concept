@@ -12,7 +12,9 @@ were asked around them.
 
 Two experiments are still open and live on branches, not tags: `b0p-forward`
 (B0p on one frozen cell, forward; judged at the first refresh reaching
-2026-12-28) and `tx-ewt` (TAIFEX TMF against the EWT ETF perpetual).
+2026-12-28) and TAIFEX TMF against the EWT ETF perpetual: `tx-ewt`, on the
+engine of 2026-12-05, and `tmf-ewtperp`, the same pair on today's
+([tmf_ewtperp_main_engine.md](tmf_ewtperp_main_engine.md)).
 
 A study's numbers belong to the bars it ran on, so each row names them.
 `main` moves forward with every data refresh; a figure measured on older bars
