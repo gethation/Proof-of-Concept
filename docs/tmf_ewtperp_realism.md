@@ -108,10 +108,35 @@ before funding; Lux +4,398):
 | the book from the three sessions above | 10 | 7 | 5,139 | 540 |
 | the registered 12 bps and 5 bps fee | 10 | 6 | 6,334 | 546 |
 
-- The moment of the fill matters most. A minute costs about 10,200 TWD over ten trades, spread over
-  most of them; without the false trade of 12-15 (below) the other nine go from about 16,100 to 9,800.
+- A fill a whole minute late moves these ten trades most: about 10,200 TWD, worse on eight of them.
+  Two trades (12-14 09:00 and the false one of 12-15) are 7,400 of it, and over more signals the same
+  minute costs far less. A few seconds cost little: see the next section.
 - A table of widths gets the total about right and the trades wrong: 2 of Lux's 10 entries are
   missed and others appear, because the width decides which minute crosses the threshold.
+
+### A few seconds late
+
+A real order meets the book one to three seconds after the decision. Lux recorded both legs' bid and
+ask about every 1.04 s, so `scripts/research/tmf_ewtperp_delay_cost.py` reads the later price instead
+of modelling it. At no delay all 20 fills are Lux's own prices exactly. TWD lost, one lot; negative is
+a better price:
+
+| | +1 s | +3 s | +10 s | +60 s |
+|---|---|---|---|---|
+| a round trip, over more signals (entry at z 1.5, 236; exit at 0.5, 440) | 32 +-12 | 63 +-13 | 83 +-14 | 157 +-28 |
+| the same with the entry at the real 2.0 (64 signals) | -12 +-32 | 25 +-29 | 52 +-33 | 111 +-72 |
+| the dry-run's ten trades, all together | -2,394 | -2,326 | -2,158 | 10,392 |
+| of those, without 12-09 08:45 and 12-15 09:00 | -241 | 230 | 1,162 | 6,848 |
+
+- Up to ten seconds a round trip loses under a tenth of what crossing the book costs (about 1,140).
+- The ten trades gained by waiting because of two: an entry on the first bar of a session and the
+  false trade of the ex-dividend. They say nothing about waiting in general.
+- The entry at 1.5 buys the sample; at 2.0 there are too few signals to tell the cost from zero. The
+  worst tenth of entries at 1.5 lose at least 125, 234 and 265 TWD at 1, 3 and 10 s.
+- Bars from 12-15 08:45 until the window had turned over are left out. Random minutes and sides cost
+  2 to 5 TWD a fill. The +-, one standard error, takes the signals as independent.
+- Both legs are taken from the same moment. An order that fills one leg first carries a risk that is
+  not in here.
 
 **The history with the book the dry-run met** (18 weekday sessions in place of 3, TMF's own bid and
 ask in it; the 16:00-17:00 New York hour still has no measurement):
@@ -123,7 +148,7 @@ ask in it; the 16:00-17:00 New York hour still has no measurement):
 | the dry-run's book, fee 4 | 97 | 24.7% | 19.3% | 10.9% |
 
 **What cannot be matched.** The fills are simulated on both sides: no real order has been sent, so
-its delay and its slippage are not in here. The first 2,000 bars of the first contract have no seed
+how late it fills, and whether both legs do, is not known. The first 2,000 bars of the first contract have no seed
 in the store (it keeps the last start's only), so the engine's own window is compared from bar 2,000
 on; Lux took no trade before that. Lux books no funding in a dry-run, and the backtest would add
 +3,129 TWD over these trades. Ten trades are too few to say what the strategy earns.
@@ -165,6 +190,7 @@ as before.
     python scripts/research/tmf_ewtperp_realistic.py --until "2026-12-02 12:30"
     python scripts/research/tmf_ewtperp_dryrun_check.py --store <...>/live_tmf_ewtperp_dryrun.sqlite3
     python scripts/research/tmf_ewtperp_dryrun_fit.py --store <...>/live_tmf_ewtperp_dryrun.sqlite3
+    python scripts/research/tmf_ewtperp_delay_cost.py --store <...>/live_tmf_ewtperp_dryrun.sqlite3
 
 The S0 CSVs under `data/raw/ewtperp_books/` from 2026-11-29 on are not committed yet (the sampler
 still writes the current day); the table needs them. Rebuild the table as S0 grows -- ten weekday

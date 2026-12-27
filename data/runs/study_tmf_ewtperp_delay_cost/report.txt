@@ -1,0 +1,67 @@
+store live_tmf_ewtperp_dryrun.sqlite3: 17,928 bars 2026-11-30T23:14:00+08:00 .. 2026-12-24T23:58:00+08:00, quotes 1.04 s apart
+TWD lost by filling later than the deciding quotes; negative is a better price
+
+1. the dry-run's own fills (at no delay every leg is Lux's price exactly)
+ trade   leg      minute spread    +1s    +3s   +10s  +60s
+     1 entry 12-04 02:49   sell     27     36     57    69
+     1  exit 12-04 12:10    buy    -40    -70    -63   790
+     2 entry 12-07 09:30    buy   -393   -505   -343  -500
+     2  exit 12-08 11:20   sell    -18    -18     -9  -199
+     3 entry 12-09 08:45   sell -1,797 -1,383 -1,317  -733
+     3  exit 12-09 21:43    buy     79    126   -214   176
+     4 entry 12-10 08:45   sell      0    170    -39   319
+     4  exit 12-10 09:07    buy     70    -44     88   523
+     5 entry 12-10 09:29   sell     21    232    167   301
+     5  exit 12-11 08:45    buy    121    245     73    87
+     6 entry 12-11 08:48    buy     -3   -133     92   297
+     6  exit 12-11 23:04   sell      3     -1    -65   219
+     7 entry 12-14 09:00   sell     77    470    673 3,519
+     7  exit 12-14 09:02    buy     62    -97    113  -191
+     8 entry 12-14 09:10    buy    -63   -161   -210   642
+     8  exit 12-15 08:52   sell    -58    143    316   369
+     9 entry 12-15 09:00    buy   -365   -850 -1,660 3,858
+     9  exit 12-17 09:09   sell    -68   -449   -128   243
+    10 entry 12-22 11:46    buy    -54    105    135   -76
+    10  exit 12-24 09:06   sell      7   -142    176   680
+
+by trade
+         +1s    +3s   +10s  +60s
+trade                           
+1        -13    -34     -5   859
+2       -412   -523   -352  -699
+3     -1,719 -1,258 -1,531  -558
+4         70    126     49   842
+5        142    477    240   388
+6          0   -134     27   515
+7        139    373    787 3,328
+8       -121    -18    106 1,011
+9       -434 -1,299 -1,789 4,101
+10       -47    -37    311   604
+all  +1s -2,394  +3s -2,326  +10s -2,158  +60s 10,392
+
+2. and 3. every signal, per fill of one lot (2,014 bars around an ex-dividend left out)
+        signal delay  fills  mean  se  median  p90
+  z passes 0.5   +1s    440    16   6       0  110
+  z passes 0.5   +3s    439    27   7      15  165
+  z passes 0.5  +10s    440    40   8      30  220
+  z passes 0.5  +60s    440    66  13      52  391
+    z passes 1   +1s    374    15   7       0  107
+    z passes 1   +3s    373    23   7      10  165
+    z passes 1  +10s    374    41  10      23  232
+    z passes 1  +60s    373    77  15      51  396
+  z passes 1.5   +1s    236    16  10       6  125
+  z passes 1.5   +3s    236    36  11      17  234
+  z passes 1.5  +10s    236    42  12      27  265
+  z passes 1.5  +60s    236    91  24      61  440
+    z passes 2   +1s     64   -29  31       7  100
+    z passes 2   +3s     64    -2  28      19  167
+    z passes 2  +10s     64    12  32      37  186
+    z passes 2  +60s     64    46  71      42  539
+random minutes   +1s   3000     5   2       0   74
+random minutes   +3s   2995     5   2       1  118
+random minutes  +10s   2998     4   3       2  147
+random minutes  +60s   2994     2   4       3  232
+
+               round trip      +1s     +3s    +10s     +60s
+entry at 1.5, exit at 0.5  32 +-12 63 +-13 83 +-14 157 +-28
+  entry at 2, exit at 0.5 -12 +-32 25 +-29 52 +-33 111 +-72
