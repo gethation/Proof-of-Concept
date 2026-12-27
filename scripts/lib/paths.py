@@ -57,8 +57,10 @@ def ibkr_overnight(symbol: str, what: str) -> Path:
 UMC_OVN_BIDASK_1M = ibkr_overnight("UMC", "bidask")
 OKX_TSMUSDTP_1M = OKX / "tsmusdtp_1m.csv"
 BINANCE_TSMUSDTP_1M = BINANCE / "tsmusdtp_1m.csv"
+BINANCE_EWTUSDTP_1M = BINANCE / "ewtusdtp_1m.csv"
 OKX_TSMUSDTP_FUNDING = FUNDING / "okx_tsmusdtp.csv"
 BINANCE_TSMUSDTP_FUNDING = FUNDING / "binance_tsmusdtp.csv"
+BINANCE_EWTUSDTP_FUNDING = FUNDING / "binance_ewtusdtp.csv"
 USDTTWD_1M = BITOPRO / "usdttwd_1m.csv"
 
 # FX_IDC splice inputs, finest interval first (see lib.fx.build_fx_series).

@@ -130,6 +130,16 @@ class PairSpec:
     # they start: https://www.taifex.com.tw/cht/3/tradeHaltAH lists them. The
     # other products trade on, so without this such a night reads as lost bars.
     halted_nights: tuple[str, ...] = ()
+    # Taipei timestamps at which the overseas leg goes ex-dividend, or may: a
+    # date the issuer only reserves is listed too. The venue takes the dividend
+    # off the perp's price there and settles it as a special funding; the TW leg
+    # does not move, so the spread changes base. How much is not written here:
+    # the engine reads it from ``funding_bars`` (book.ex_dividends). Empty =
+    # none known, and a funding past ``ordinary_funding_cap`` is then refused.
+    ex_events: tuple[str, ...] = ()
+    # The venue's cap on an ordinary funding, as a fraction. None = not looked
+    # up, and nothing is checked against it.
+    ordinary_funding_cap: float | None = None
 
     # The overnight window (us_rth_ovn only). UMC's overnight session -- IBKR
     # exchange OVERNIGHT, 20:00-03:50 New York -- is the only ADR price while
@@ -279,6 +289,56 @@ PAIRS: dict[str, PairSpec] = {
             "understated until re-measured on OKX"
         ),
         weekend_force_close=True,
+    ),
+    # TAIFEX TMF (micro TAIEX futures, 10 TWD a point) vs Binance's EWTUSDT
+    # perpetual (iShares MSCI Taiwan, a TradFi perp listed 2026-06-01);
+    # docs/tmf_ewtperp_plan.md. share_ratio is a units constant, not a share
+    # count: perp x USDT/TWD runs at 0.072-0.075 of the TMF price (median 0.074,
+    # 2026-06..11), so fair stays within a few percent of TMF and one spread
+    # unit stays ~1% of notional. The clock is the stock-futures one, so TMF's
+    # 15:00-17:24 night minutes are not used.
+    "tmf_ewtperp": PairSpec(
+        name="tmf_ewtperp",
+        session_model="taifex_grid",
+        share_ratio=0.074,
+        multiplier=10,
+        regimes=(
+            Regime(
+                effective="2000-01-01",
+                tick_size_twd=1.0,
+                displacement=0.1213,
+                displacement_ref_price=39363.0,
+            ),
+        ),
+        # Not named like the *_1m.csv files beside it, which every pair reads as
+        # witnesses of the sessions TAIFEX held.
+        tw_bars=paths.TAIFEX / "tmf1_1m_ticks2026.csv",
+        overseas_bars=paths.BINANCE_EWTUSDTP_1M,
+        fx_mode="bars",
+        fx_bars=paths.USDTTWD_1M,
+        funding_bars=paths.BINANCE_EWTUSDTP_FUNDING,
+        # The live system's list (Project Lux, trading_calendar.us_leg_ex_dates),
+        # from the issuer's distribution schedule. The mid-December dates are the
+        # yearly distribution; the 12-30s are only reserved for an extra one.
+        ex_events=(
+            "2026-12-15 09:00",
+            "2026-12-30 09:00",
+            "2027-12-14 09:00",
+            "2027-12-30 09:00",
+        ),
+        ordinary_funding_cap=0.02,
+        overseas_fee_model="bps",
+        overseas_fee_bps=5.0,
+        taifex_fee_twd=20.0,
+        displacement_provenance=(
+            "OBSERVED ONCE, ON A WEEKEND: Binance EWTUSDT book walked for $13.5k "
+            "(one TMF) on Saturday 2026-11-28, 12.0 bps to mid (buy 13.3, sell "
+            "10.8), plus half a TMF tick; Binance's archive has no best-bid/ask "
+            "history for this symbol, so weekday books are unmeasured"
+        ),
+        weekend_force_close=True,
+        capital_twd=900_000.0,
+        leg_notional_twd=450_000.0,
     ),
 }
 

@@ -11,7 +11,7 @@ from dataclasses import fields, replace
 import numpy as np
 
 from backtest.engine import NOT_IN_SIGNALS, Params, Prepared, compute_signals, run_backtest
-from synthetic import assert_same_run, base_spread, minutes, synthetic_frame, synthetic_spec
+from synthetic import assert_same_run, base_spread, minutes, synthetic_frame, synthetic_funding, synthetic_spec
 from tapes import random_case
 
 TAPES = 40  # `tests/run.py --full` runs more
@@ -35,8 +35,9 @@ OTHER = {
     "displacement_scale": 3000.0, "fx_accounting": "accounts", "book_cost": "frame",
     "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame", "funding": False,
     "night_entry_z": 1.0, "night_exit_z": 1.0, "usd_capital_twd": 1e5,
+    "ex_settle_minutes": 5.0, "fill_at": "signal",
 }
-WITH = {"usd_capital_twd": {"fx_accounting": "accounts"}}
+WITH = {"usd_capital_twd": {"fx_accounting": "accounts"}, "ex_settle_minutes": {"funding": True}}
 
 
 def _variants():
@@ -56,9 +57,17 @@ def _frame():
     return synthetic_frame(s, stamps, missed=(60,)).assign(stat_mean=0.05, stat_std=0.7, disp_sell=0.2, disp_buy=0.3)
 
 
+def _spec():
+    # a dividend at the second day's open, so ex_settle_minutes has something to decide
+    due = minutes("2026-01-12 22:30", 1)
+    return synthetic_spec(
+        funding_bars=synthetic_funding(due, [-0.01]), ex_events=("2026-01-12 22:30",), ordinary_funding_cap=0.005
+    )
+
+
 def test_shared_prepared_changes_nothing():
     """a sweep over every knob through one Prepared equals a fresh run of each"""
-    frame, spec = _frame(), synthetic_spec()
+    frame, spec = _frame(), _spec()
     shared = Prepared(frame, spec)
     taifex_only = {"night_entry_z", "night_exit_z"}  # refused on this pair's clock
     for name, params in [v for v in _variants() if v[0] not in taifex_only] * 2:
@@ -67,7 +76,7 @@ def test_shared_prepared_changes_nothing():
 
 def test_signal_cache_key():
     """every knob either changes nothing in the signals or is part of their cache key"""
-    frame, spec = _frame(), synthetic_spec()
+    frame, spec = _frame(), _spec()
     variants = dict(_variants())
     base = compute_signals(frame, spec, variants["base"])
     unseen = []

@@ -54,8 +54,10 @@ class Auditor:
         *,
         displacement_scale: float = 1.0,
         book_cost: str = "regime",
+        fill_at: str = "next_open",
     ) -> None:
         self.spec = spec
+        self.fill_at = fill_at
         self.scale = displacement_scale
         self.index = pd.DatetimeIndex(frame["timestamp"])
         names = ("tw_open", "tw_close_filled", "overseas_open", "overseas_close", "fx_open", "fx_close")
@@ -121,14 +123,25 @@ class Auditor:
 
         # Fill prices: the bar's open, except that a forced close takes the
         # close and a futures leg with no print of its own takes the last
-        # known close.
+        # known close. A run that fills at the signal takes every close, and
+        # each order's bar is then the bar that signalled it.
         tw_open, tw_close = col["tw_open"], col["tw_close_filled"]
-        at_open = (trades["exit_reason"] == "signal").to_numpy()
-        entry_native = np.isfinite(tw_open[entry_i])
+        signalled = (trades["exit_reason"] == "signal").to_numpy()
+        at_signal = self.fill_at == "signal"
+        if at_signal:
+            same_bar = (trades["entry_ts"] == trades["entry_signal_ts"]).to_numpy() & (
+                ~signalled | (trades["exit_ts"] == trades["exit_signal_ts"]).to_numpy()
+            )
+            if not same_bar.all():
+                raise RuntimeError(f"AUDIT: trade {np.argmin(same_bar)} did not fill on the bar that signalled it")
+        entry_open = np.full(len(trades), not at_signal)
+        at_open = signalled & entry_open
+        entry_native = entry_open & np.isfinite(tw_open[entry_i])
         exit_native = at_open & np.isfinite(tw_open[exit_i])
         tw_entry = np.where(entry_native, tw_open[entry_i], tw_close[entry_i])
         tw_exit = np.where(exit_native, tw_open[exit_i], tw_close[exit_i])
-        os_entry, fx_entry = col["overseas_open"][entry_i], col["fx_open"][entry_i]
+        os_entry = np.where(entry_open, col["overseas_open"][entry_i], col["overseas_close"][entry_i])
+        fx_entry = np.where(entry_open, col["fx_open"][entry_i], col["fx_close"][entry_i])
         os_exit = np.where(at_open, col["overseas_open"][exit_i], col["overseas_close"][exit_i])
         fx_exit = np.where(at_open, col["fx_open"][exit_i], col["fx_close"][exit_i])
         for name, expected in (
@@ -187,8 +200,10 @@ class Auditor:
         funding_paid = np.zeros(len(trades))
         if "funding_twd" in trades.columns:
             if trades["funding_settlements"].sum() > 0:
-                table = load_funding(spec, self.index)
-                per_unit = np.cumsum(table["rate"] * col["overseas_close"] * col["fx_close"])
+                table = load_funding(spec, self.index, self.fill_at)
+                paid = table["rate"] * col["overseas_close"]
+                paid = paid + table["dividend"] * col["overseas_close"][table["dividend_mark"]]
+                per_unit = np.cumsum(paid * col["fx_close"])
                 funding_paid = os_dir * qty * (per_unit[exit_i] - per_unit[entry_i])
                 settled = np.cumsum(table["count"])
                 same("funding_settlements", settled[exit_i] - settled[entry_i], 0.0)
@@ -207,7 +222,10 @@ def audit_trades(
     *,
     displacement_scale: float = 1.0,
     book_cost: str = "regime",
+    fill_at: str = "next_open",
 ) -> None:
     """Check one run's trades; see Auditor."""
     if not trades.empty:
-        Auditor(frame, spec, displacement_scale=displacement_scale, book_cost=book_cost).check(trades)
+        Auditor(
+            frame, spec, displacement_scale=displacement_scale, book_cost=book_cost, fill_at=fill_at
+        ).check(trades)

@@ -17,6 +17,7 @@ SIGMA_KINDS = ("sma", "dev_ewm")
 FX_ACCOUNTINGS = ("notional", "accounts")
 BOOK_COSTS = ("regime", "frame")
 STATS_SOURCES = ("rolling", "frame")
+FILL_ATS = ("next_open", "signal")
 
 
 def typed(value) -> str:
@@ -149,6 +150,29 @@ class Params:
         "rolling: mean and sigma computed from the spread. frame: read from the spread file's "
         "stat_mean / stat_std columns.",
         choices=STATS_SOURCES,
+    )
+
+    # When the overseas perpetual goes ex-dividend (PairSpec.ex_events) its
+    # price drops by the dividend and the TW leg does not move: the spread is on
+    # a new base, and a rolling mean takes its whole window to walk there. A
+    # number here puts the bars from before the event on the new base for the
+    # statistics and takes entries again that many minutes after it. Needs
+    # ``funding``: the drop is paid back by the special funding.
+    ex_settle_minutes: float | None = knob(
+        None, "--ex-settle-minutes",
+        "At an ex-dividend of the overseas leg, put the statistics on the new base and hold entries "
+        "back this many minutes (default: the window averages across the drop). Needs --funding.",
+        tag="ex{}", type=float,
+    )
+    # An order fills at the next bar's open. "signal" fills it at the close of
+    # the bar that gave it, on that bar's own book, which is how the live
+    # system's dry-run fills. It is for comparing with that record: on a history
+    # of last trades the close is not a quote anybody could still take.
+    fill_at: str = knob(
+        "next_open", "--fill-at",
+        "next_open: the bar after the signal, at its open. signal: the signal bar's own close, as the "
+        "live system's dry-run fills -- for comparing with that record only.",
+        tag="at{}", choices=FILL_ATS,
     )
 
     @property

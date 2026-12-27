@@ -50,6 +50,10 @@ COLUMNS = ["timestamp", "symbol", "funding_rate"]
 # A settlement beyond this is a data error, not a market: the venues cap
 # funding well inside it, and the widest observed here is 65 bps.
 SANE_ABS_RATE = 0.05  # 500 bps
+# Except a dividend, which Binance settles as a funding past its own cap, always
+# negative (longs receive it): EWT's on 2026-12-15 was -9.1649%. The bound for a
+# feed that pays them.
+SANE_DIVIDEND = 0.5
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,12 @@ class Feed:
     # Where the venue's history begins, for the coverage report only.
     horizon_note: str
     similar: list[str] = field(default_factory=list)
+    # The underlying pays dividends that the venue settles as a funding.
+    pays_dividends: bool = False
+
+    @property
+    def lowest_rate(self) -> float:
+        return -SANE_DIVIDEND if self.pays_dividends else -SANE_ABS_RATE
 
 
 FEEDS: dict[str, Feed] = {
@@ -76,6 +86,14 @@ FEEDS: dict[str, Feed] = {
         out=paths.BINANCE_TSMUSDTP_FUNDING,
         horizon_note="back to listing (2026-04-03 for TSM/USDT)",
         similar=["TSM"],
+    ),
+    "binance_ewtusdtp": Feed(
+        exchange="binance",
+        symbol="EWT/USDT:USDT",
+        out=paths.BINANCE_EWTUSDTP_FUNDING,
+        horizon_note="back to listing (2026-06-01 for EWT/USDT)",
+        similar=["EWT"],
+        pays_dividends=True,
     ),
 }
 
@@ -184,7 +202,7 @@ def collapse_amendments(frame: pd.DataFrame) -> pd.DataFrame:
     return out.drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)
 
 
-def validate(frame: pd.DataFrame, label: str) -> None:
+def validate(frame: pd.DataFrame, label: str, lowest_rate: float = -SANE_ABS_RATE) -> None:
     if frame.empty:
         raise RuntimeError(f"{label} returned no settlements")
     stamps = pd.DatetimeIndex(frame["timestamp"])
@@ -197,12 +215,16 @@ def validate(frame: pd.DataFrame, label: str) -> None:
     rate = pd.to_numeric(frame["funding_rate"], errors="coerce")
     if rate.isna().any():
         raise RuntimeError(f"{label} has non-numeric funding rates")
-    if (rate.abs() > SANE_ABS_RATE).any():
-        worst = rate.abs().max()
+    outside = rate[(rate > SANE_ABS_RATE) | (rate < lowest_rate)]
+    if not outside.empty:
+        worst = outside.loc[outside.abs().idxmax()]
         raise RuntimeError(
-            f"{label} has a funding rate of {worst:.4%}, beyond the {SANE_ABS_RATE:.0%} "
-            "sanity bound -- suspect a units or scaling error, not a market move"
+            f"{label} has a funding rate of {worst:.4%}, outside the {lowest_rate:.0%} .. "
+            f"{SANE_ABS_RATE:.0%} sanity bounds -- suspect a units or scaling error, not a "
+            "market move"
         )
+    for stamp, dividend in zip(stamps[rate < -SANE_ABS_RATE], rate[rate < -SANE_ABS_RATE]):
+        print(f"  dividend settled at {stamp}: {dividend:.4%}")
 
 
 def report(frame: pd.DataFrame, feed: Feed, sample: tuple[pd.Timestamp, pd.Timestamp]) -> None:
@@ -278,7 +300,7 @@ def main(argv: list[str]) -> int:
     fetched = fetch_all(
         exchange, feed, symbol, since, args.limit, args.max_retries, args.max_pages
     )
-    validate(fetched, f"{args.feed} fetch")
+    validate(fetched, f"{args.feed} fetch", feed.lowest_rate)
     print(f"  fetched {len(fetched):,} settlements")
 
     output = fetched.copy()
@@ -293,7 +315,7 @@ def main(argv: list[str]) -> int:
     on_disk["timestamp"] = pd.to_datetime(on_disk["timestamp"], utc=True, format="mixed").dt.tz_convert(
         TAIPEI_TZ
     )
-    validate(on_disk, f"{out.name} on disk")
+    validate(on_disk, f"{out.name} on disk", feed.lowest_rate)
     report(on_disk, feed, (lo, hi))
     print(f"Wrote {out}")
     return 0

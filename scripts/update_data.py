@@ -50,6 +50,8 @@ STEPS: list[tuple[str, list[str]]] = [
     # The two pairs the live profile runs on.
     ("spread", [str(SCRIPTS / "features" / "spread.py"), "--pair", "qff_tsm_binance"]),
     ("spread", [str(SCRIPTS / "features" / "spread.py"), "--pair", "ccf_umc_ovn"]),
+    # No updater here yet for its TMF and EWT bars: they end 2026-11-27.
+    ("spread", [str(SCRIPTS / "features" / "spread.py"), "--pair", "tmf_ewtperp"]),
 ]
 DEFAULT_SKIP = {"ibkr"}
 GROUPS = sorted({name for name, _ in STEPS})

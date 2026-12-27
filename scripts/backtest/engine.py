@@ -57,6 +57,12 @@ Other rules carried from the measured system (see docs and lib.pairs):
   overseas venue funded once at the first bar. The overseas leg's PnL stays in
   USD and only becomes TWD at a conversion, so the trade carries the FX
   exposure its USD-priced leg really has and the USD principal is marked too.
+* A perpetual that goes ex-dividend (``PairSpec.ex_events``) drops by the
+  dividend while the TW leg stands still. The dividend is settled as a funding
+  and charged as one. With ``Params.ex_settle_minutes`` the statistics move to
+  the new base with it: the bars from before the event count with their fair
+  times ``1 + rate``, and entries wait that many minutes. None by default. The
+  live system does the same (Project Lux, core/ex_dividend.py).
 """
 from __future__ import annotations
 
@@ -74,6 +80,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backtest.audit import audit_fx_ledger, audit_trades  # noqa: E402
 from backtest.book import (  # noqa: E402
+    ExDividend,
+    ex_dividends,
     fill_book,
     fill_prices,
     frame_book_cost,
@@ -86,6 +94,7 @@ from backtest.book import (  # noqa: E402
 from backtest.cli import overrides_tag, params_from_args, parse_args, spec_from_args, stamp_overrides  # noqa: E402
 from backtest.params import (  # noqa: E402
     BOOK_COSTS,
+    FILL_ATS,
     FX_ACCOUNTINGS,
     SIGMA_KINDS,
     STATS_SOURCES,
@@ -95,6 +104,7 @@ from backtest.params import (  # noqa: E402
 from lib import paths  # noqa: E402
 from lib.pairs import PairSpec  # noqa: E402
 from lib.sessions import (  # noqa: E402
+    DAY_START_MINUTE,
     asi8_ns,
     build_masks,
     ovn_bars,
@@ -290,11 +300,61 @@ def signal_stats(spread: np.ndarray, params: Params) -> tuple[np.ndarray, np.nda
     return mean, sigma, np.maximum(np.arange(n) - reach + 1, -1)
 
 
+def ex_dividend_stats(
+    frame: pd.DataFrame, params: Params, index: pd.DatetimeIndex, events: list[ExDividend], stats: tuple
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``stats`` with every bar after an ex-dividend reading a window that is on
+    the base after it.
+
+    The first bar at or after the event is still judged on the old base: the
+    dividend is settled during that minute, and the live system rescales once
+    the bar is done. Each later bar's window holds the earlier bars with their
+    fair times ``1 + rate``; no bar's own spread is changed.
+    """
+    tw = frame["tw_close_filled"].to_numpy(dtype=float)
+    fair = frame["fair"].to_numpy(dtype=float).copy()
+    spread = frame["spread"].to_numpy(dtype=float).copy()
+    kept = [values.copy() for values in stats]
+    for event in events:
+        if event.rate is None:
+            continue
+        cut = int(index.searchsorted(event.at, side="left"))
+        fair[:cut] *= 1.0 + event.rate
+        spread[:cut] = (fair[:cut] - tw[:cut]) / (fair[:cut] + tw[:cut]) * 200
+        for values, rebased in zip(kept, signal_stats(spread, params)):
+            values[cut + 1 :] = rebased[cut + 1 :]
+    return tuple(kept)
+
+
+def ex_dividend_block(
+    index: pd.DatetimeIndex, first_used: np.ndarray, events: list[ExDividend], settle_minutes: float
+) -> np.ndarray:
+    """Bars that take no entry signal around an ex-dividend.
+
+    From the event day's 08:45 open -- the venue takes no opening order just
+    before the event -- until ``settle_minutes`` after it. An event with no
+    dividend settled blocks until the bars from before it have left the
+    statistics: a reserved date looks the same as a dividend listed late.
+    """
+    blocked = np.zeros(len(index), dtype=bool)
+    oldest = index[np.maximum(first_used, 0)]
+    for event in events:
+        day_open = event.at.normalize() + pd.Timedelta(minutes=DAY_START_MINUTE)
+        bars = np.asarray((index >= day_open) & (oldest < event.at))
+        if event.rate is not None:
+            bars &= np.asarray(index < event.at + pd.Timedelta(minutes=settle_minutes))
+        blocked |= bars
+    return blocked
+
+
 # Params fields compute_signals does not read. Prepared.signals is keyed on every
 # other field, so a new knob is part of the key until it is listed here:
 # forgetting to list one costs time, never a stale signal.
 NOT_IN_SIGNALS = frozenset(
-    {"entry_z", "exit_z", "night_entry_z", "night_exit_z", "funding", "fx_accounting", "usd_capital_twd"}
+    {
+        "entry_z", "exit_z", "night_entry_z", "night_exit_z", "funding", "fx_accounting", "usd_capital_twd",
+        "fill_at",
+    }
 )
 SIGNAL_FIELDS = tuple(f.name for f in fields(Params) if f.name not in NOT_IN_SIGNALS)
 
@@ -321,6 +381,7 @@ class Prepared:
         self.frame = frame
         self.spec = spec
         self._signals: dict[tuple, dict] = {}
+        self._funding: dict[str, dict] = {}
 
     @staticmethod
     def _shared(arrays):
@@ -387,9 +448,11 @@ class Prepared:
         Wednesday is missing with no gap longer than any weekend."""
         return np.cumsum(self.column("sessions_missed"))
 
-    @cached_property
-    def funding(self) -> dict:
-        return load_funding(self.spec, self.index)
+    def funding(self, fill_at: str) -> dict:
+        """Which bar books a settlement depends on where in a bar orders fill."""
+        if fill_at not in self._funding:
+            self._funding[fill_at] = load_funding(self.spec, self.index, fill_at)
+        return self._funding[fill_at]
 
     def signals(self, params: Params) -> dict:
         key = tuple(getattr(params, name) for name in SIGNAL_FIELDS)
@@ -417,7 +480,18 @@ def compute_signals(
 
     if params.stats_source not in STATS_SOURCES:
         raise ValueError(f"Unknown stats_source {params.stats_source!r}; expected {STATS_SOURCES}")
-    spans_hole = np.zeros(n, dtype=bool)
+    events: list[ExDividend] = []
+    if params.ex_settle_minutes is not None:
+        if not np.isfinite(params.ex_settle_minutes) or params.ex_settle_minutes < 0:
+            raise ValueError("ex_settle_minutes must be finite and >= 0")
+        if params.stats_source == "frame":
+            raise ValueError(
+                "ex_settle_minutes rebuilds this engine's own statistics; stats_source='frame' reads somebody else's"
+            )
+        if not spec.ex_events:
+            raise ValueError(f"ex_settle_minutes: {spec.name} lists no ex-dividend (ex_events)")
+        events = ex_dividends(spec, index)
+    spans_hole = ex_blocked = np.zeros(n, dtype=bool)
     if params.stats_source == "frame":
         # Statistics somebody else kept. Their reach is not known here, so the
         # hole rule has nothing to test; a bar with no statistic has no finite
@@ -425,6 +499,9 @@ def compute_signals(
         mean, std = frame_stats(frame)
     else:
         mean, std, first_used = signal_stats(spread, params)
+        if events:
+            mean, std, first_used = ex_dividend_stats(frame, params, index, events, (mean, std, first_used))
+            ex_blocked = ex_dividend_block(index, first_used, events, params.ex_settle_minutes)
         defined = first_used >= 0
         if not defined.any():
             raise ValueError(f"the estimators' footprint exceeds the {n} available bars")
@@ -435,6 +512,7 @@ def compute_signals(
             # The statistics at bar i cover rows [first_used[i], i]; the holes
             # inside are the ones counted at i and not yet at first_used.
             holes = prepared.holes_before
+            spans_hole = np.zeros(n, dtype=bool)
             spans_hole[defined] = (holes[defined] - holes[first_used[defined]]) > 0
 
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -472,7 +550,7 @@ def compute_signals(
         z_long = z + gap_long
 
     valid = (
-        np.isfinite(z) & np.isfinite(gap_short) & np.isfinite(gap_long) & (std > 0) & ~spans_hole
+        np.isfinite(z) & np.isfinite(gap_short) & np.isfinite(gap_long) & (std > 0) & ~spans_hole & ~ex_blocked
     )
 
     return {
@@ -491,6 +569,7 @@ def compute_signals(
         "disp_ref": disp_ref,
         "tick_size": tick_size,
         "ovn_quote": prepared.ovn_quote,
+        "ex_dividends": events,
     }
 
 
@@ -534,6 +613,13 @@ def run_backtest(
         prepared = Prepared(frame, spec)
     elif prepared.frame is not frame or prepared.spec != spec:
         raise ValueError("prepared belongs to another frame or another pair spec")
+    if params.fill_at not in FILL_ATS:
+        raise ValueError(f"Unknown fill_at {params.fill_at!r}; expected {FILL_ATS}")
+    if params.ex_settle_minutes is not None and not params.funding:
+        raise ValueError(
+            "ex_settle_minutes needs funding: the dividend is paid as one, and the price drop "
+            "without it is a profit or a loss nobody made"
+        )
     sig = prepared.signals(params)
     index = prepared.index
     n = len(frame)
@@ -571,7 +657,7 @@ def run_backtest(
             f"--funding was asked for but {spec.name} declares no funding series. "
             "Its overseas leg is not a perpetual, or the registry is incomplete."
         )
-    funding = prepared.funding if params.funding else None
+    funding = prepared.funding(params.fill_at) if params.funding else None
 
     trades: list[dict] = []  # bars by number until trades_table
     equity = np.empty(n, dtype=float)
@@ -599,8 +685,8 @@ def run_backtest(
         realized = -usd_capital_twd
         usd_low = usd_high = principal_usd
 
-    def open_position(i: int, side: int, signal_i: int) -> dict | None:
-        tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+    def open_position(i: int, side: int, signal_i: int, *, at_close: bool = False) -> dict | None:
+        tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i, at_close=at_close)
         contracts = spec.contracts_at(tw_price)
         if contracts < 1:
             return None
@@ -650,6 +736,20 @@ def run_backtest(
             "funding_settlements": 0,
         }
 
+    def book_entry(pos: dict | None) -> None:
+        """Entry costs hit the ledger at the entry fill; None is an order too small to size."""
+        nonlocal realized, cancelled_size
+        if pos is None:
+            cancelled_size += 1
+        elif accounts:
+            # the overseas fee is paid from the USD account
+            c = pos["entry_costs"]
+            realized -= c["crossing"] + c["taifex_fee"] + c["taifex_tax"]
+            fxa["usd"] -= c["overseas_fee"] / pos["fx_entry"]
+            fxa["valued_in"] -= c["overseas_fee"]
+        else:
+            realized -= sum(pos["entry_costs"].values())
+
     def close_position(
         pos: dict,
         i: int,
@@ -659,12 +759,7 @@ def run_backtest(
         exit_signal_i: int | None,
     ) -> None:
         nonlocal realized
-        if at_close:
-            tw_price, tw_basis = float(arrays["tw_close_filled"][i]), "close"
-            os_price = float(arrays["overseas_close"][i])
-            fx_rate = float(arrays["fx_close"][i])
-        else:
-            tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i)
+        tw_price, tw_basis, os_price, fx_rate = fill_prices(arrays, i, at_close=at_close)
         book_base, book_ref, _ = fill_book(
             spec, i, tw_price, disp_base, disp_ref, tick_size, params.displacement_scale, ovn_quote
         )
@@ -880,6 +975,12 @@ def run_backtest(
             )
             # Positive rate: longs pay shorts. os_dir is +1 long, -1 short.
             paid = position["os_dir"] * rate * perp_notional
+            if funding["dividend"][i]:
+                before = arrays["overseas_close"][funding["dividend_mark"][i]]
+                paid += (
+                    position["os_dir"] * float(funding["dividend"][i]) * position["qty"] * before
+                    * arrays["fx_close"][i]
+                )
             if accounts:
                 # settled in the perp's margin currency, valued at this bar
                 fxa["usd"] -= paid / arrays["fx_close"][i]
@@ -919,17 +1020,7 @@ def run_backtest(
                 cancelled_delay += 1
             elif entry_allowed[i]:
                 position = open_position(i, pending_entry["side"], pending_entry["signal_i"])
-                if position is None:
-                    cancelled_size += 1
-                elif accounts:
-                    # the overseas fee is paid from the USD account
-                    c = position["entry_costs"]
-                    realized -= c["crossing"] + c["taifex_fee"] + c["taifex_tax"]
-                    fxa["usd"] -= c["overseas_fee"] / position["fx_entry"]
-                    fxa["valued_in"] -= c["overseas_fee"]
-                else:
-                    # entry costs hit the ledger at the entry fill
-                    realized -= sum(position["entry_costs"].values())
+                book_entry(position)
                 pending_entry = None
 
         # 3. signals at this bar's close
@@ -950,6 +1041,19 @@ def run_backtest(
                 position["side"] > 0 and np.isfinite(zs) and zs > exit_thr
             ):
                 pending_exit = {"signal_i": i}
+
+        # 3b. fill_at="signal": the order goes out on the bar that gave it and
+        # fills at its close. A bar that may not open a position sends none, and
+        # neither does one that closes everything at its end.
+        if params.fill_at == "signal":
+            if pending_exit is not None:
+                close_position(position, i, at_close=True, reason="signal", exit_signal_i=i)
+                position = pending_exit = None
+            elif pending_entry is not None:
+                if entry_allowed[i] and not force_close[i]:
+                    position = open_position(i, pending_entry["side"], i, at_close=True)
+                    book_entry(position)
+                pending_entry = None
 
         # 4. forced close at this bar's end
         if position is not None and force_close[i]:
@@ -1005,6 +1109,8 @@ def run_backtest(
         }
     if params.stats_source == "frame":
         summary["statistics"] = frame_stats_record(frame)
+    if params.ex_settle_minutes is not None:
+        summary["ex_dividends"] = [{"at": str(event.at), "rate": event.rate} for event in sig["ex_dividends"]]
     if frame_book:
         record = frame_book_record(frame)
         summary["book"] = record
@@ -1181,6 +1287,7 @@ def run_from_args(args: argparse.Namespace, load=load_spread_frame) -> tuple[dic
         result["trades"],
         displacement_scale=params.displacement_scale,
         book_cost=params.book_cost,
+        fill_at=params.fill_at,
     )
     audit_fx_ledger(result, spec)
     stamp_overrides(result["summary"], args)

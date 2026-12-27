@@ -135,7 +135,7 @@ def main(argv: list[str]) -> int:
 
     rows, summary = [], {}
     prepared = Prepared(frame, spec)
-    auditor = Auditor(frame, spec, displacement_scale=base.displacement_scale, book_cost=base.book_cost)
+    auditor = Auditor(frame, spec, displacement_scale=base.displacement_scale, book_cost=base.book_cost, fill_at=base.fill_at)
     for window, entry_z, exit_z in cells:
         result = run_backtest(frame, spec, replace(base, window=window, entry_z=entry_z, exit_z=exit_z), prepared)
         auditor.check(result["trades"])

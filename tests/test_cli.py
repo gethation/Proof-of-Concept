@@ -22,6 +22,7 @@ OTHER = {
     "night_entry_z": 2.5, "night_exit_z": 0.25, "sigma_kind": "dev_ewm", "sigma_window": 995, "funding": True,
     "fx_accounting": "accounts", "usd_capital_twd": 764123.456789, "book_cost": "frame",
     "displacement_scale": 0.123456789, "sigma_ddof": 0, "hole_guard": False, "stats_source": "frame",
+    "ex_settle_minutes": 60.0, "fill_at": "signal",
 }
 WITH = {"usd_capital_twd": {"fx_accounting": "accounts"}}
 FLAGS = {
